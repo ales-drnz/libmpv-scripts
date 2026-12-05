@@ -49,7 +49,7 @@ else
   python3 "$ROOT/patches/ffmpeg/patch_ffmpeg_filter_bounds.py" "$SRC"
 fi
 
-FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,chorus,compand,crossfeed,dynaudnorm,mcompand,pan"
+FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,chorus,compand,crossfeed,dynaudnorm,mcompand,pan"
 (
   cd "$WORK/build"
   "$SRC/configure" --prefix="$WORK/prefix" --cc="$CC" --toolchain="${FFMPEG_TOOLCHAIN:-clang-asan}" \

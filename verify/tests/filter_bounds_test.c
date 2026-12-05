@@ -71,6 +71,7 @@ static const struct testcase cases[] = {
     {"adrc-transfer-commands", "adrc", "", CMDS_OK, "transfer", {"p*0.5", "p*0.6", "p*0.7"}},
     // A block size past what is left at the end: the last block comes short.
     {"crossfeed-short-last-block", "crossfeed", "block_size=32768", FINITE},
+    {"anlmdn-short-last-block", "anlmdn", "", FINITE},
     // Values that must keep working.
     {"compand-valid", "compand", "attacks=0.3|0.3:decays=0.8|0.8:points=-90/-90|-70/-70|-30/-9|0/-3", FINITE},
     {"aiir-valid", "aiir", "zeros=0.5+0i 0.5-0i:poles=0.2+0.1i 0.2-0.1i", FINITE},

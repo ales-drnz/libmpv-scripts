@@ -1194,8 +1194,9 @@ apply_ffmpeg_patches() {
   fi
 
   # The FFmpeg side of read_error, one toggle with the mpv side: http.c ends
-  # a body cut short with EIO and not as a complete file (a reconnect that
-  # gets an error reply, a chunked body without its last chunk), and the
+  # a body cut short with EIO after the reconnects, even when one of them
+  # gets an error reply (a chunked body without its last chunk is EIO
+  # upstream from FFmpeg 9.0.3), and the
   # HLS and DASH demuxers count the segments they lose in the read-only
   # skipped_segments option mpv reads. After dash_keepalive, whose anchors
   # in dashdec.c it leaves alone.

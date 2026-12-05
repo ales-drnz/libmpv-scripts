@@ -200,7 +200,7 @@ PY
   local entry marker desc
   for entry in "${FFMPEG_PATCH_MARKERS[@]}" "makblob|webio protocols (http, https, blob: through fetch)"; do
     marker="${entry%%|*}" desc="${entry#*|}"
-    [[ "$marker" == libsmb2 || "$marker" == "Chunked stream ends"* ]] && continue
+    [[ "$marker" == libsmb2 || "$marker" == "New request failed"* ]] && continue
     if grep -qF "$marker" <<<"$str_text"; then
       pass "ffmpeg patch present: $desc"
     else

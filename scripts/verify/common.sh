@@ -71,14 +71,14 @@ MPV_PATCHED_PROPS=(
 # mov.c (upstream has advanced_editlist itself, so that name proves nothing).
 # "ended on a read error" is the warning patch_ffmpeg_segment_skips.py adds to
 # hls.c and dashdec.c; its option name is no marker, since mpv reads it.
-# "Chunked stream ends without its last chunk" is the error
+# "New request failed, the old connection goes on" is the warning
 # patch_ffmpeg_http_read_errors.py adds to http.c, which the web build has
 # not (webio reads http there).
 FFMPEG_PATCH_MARKERS=(
   "libsmb2|libsmb2 SMB2 protocol patch"
   "mak_frag_editlist|mov demuxer fragmented-MP4 editlist patch"
   "ended on a read error|HLS and DASH segment count (read_error)"
-  "Chunked stream ends without its last chunk|http read errors (read_error)"
+  "New request failed, the old connection goes on|http read errors (read_error)"
 )
 
 # FFmpeg components the kit relies on outside the decoder and filter lists:
@@ -146,6 +146,7 @@ detect_version_in_binary() {
       found=$(grep -oE 'FFmpeg version [0-9]+\.[0-9]+(\.[0-9]+)?'  <<<"$str" | head -1 | awk '{print $3}')
       [[ -z "$found" ]] && found=$(grep -oE 'Lavc[0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | sed 's/^Lavc//' | (
         read v; case "$v" in
+          63.1.103)  echo "9.0.3" ;;
           63.1.102)  echo "9.0.2" ;;
           62.28.101) echo "8.1.1" ;;
           61.19.100) echo "7.1.1" ;;
