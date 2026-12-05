@@ -4,11 +4,13 @@
 # Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
 # Checks the audio session edits of patches/mpv/ios/patch_ios_audio_stubs.py
-# on pristine mpv. It must drop the MixWithOthers block of ao_audiounit.m
-# (F62) and mpv's setMode:MoviePlayback from ao_audiounit.m and
-# ao_avfoundation.m (F187), keep setCategory and setActive, and run a second
-# time without effect. When the block or a setMode call is not in the shape
-# it removes, it must fail and write no file.
+# on pristine mpv. It must replace the MixWithOthers block of ao_audiounit.m
+# (F62) with the mix options the app put on the session, give the same
+# options to the setCategory of ao_avfoundation.m, which set none, drop
+# mpv's setMode:MoviePlayback from both files (F187), keep setCategory and
+# setActive, and run a second time without effect. When the block, the
+# avfoundation setCategory or a setMode call is not in the shape it edits,
+# it must fail and write no file.
 #
 # Usage: bash verify/tests/patches/ios_audio_stubs_patch_test.sh <pristine mpv source dir> <work dir>
 
@@ -49,7 +51,15 @@ MODE='    [instance setMode:AVAudioSessionModeMoviePlayback error:nil];
 # control: pristine tree.
 tree ok
 python3 -B "$P" "$T/ok" > "$T/ok.log" 2>&1; check $? "pristine: the patch applies"
-! grep -q AVAudioSessionCategoryOptionMixWithOthers "$T/ok/$AU"; check $? "pristine: MixWithOthers is gone"
+! grep -q 'AO_INIT_EXCLUSIVE' "$T/ok/$AU"; check $? "pristine: the MixWithOthers block of audiounit is gone"
+grep -q '    options = instance.categoryOptions & MAK_SESSION_MIX_OPTIONS;' "$T/ok/$AU"
+check $? "pristine: audiounit keeps the mix options of the session"
+grep -q 'withOptions:instance.categoryOptions & MAK_SESSION_MIX_OPTIONS' "$T/ok/$AVF"
+check $? "pristine: avfoundation keeps the mix options of the session"
+for f in $AU $AVF; do
+  grep -q 'define MAK_SESSION_MIX_OPTIONS (AVAudioSessionCategoryOptionMixWithOthers | AVAudioSessionCategoryOptionDuckOthers | AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers)' "$T/ok/$f"
+  check $? "pristine: the mix options are the three of mixing in $(basename $f)"
+done
 for f in $AU $AVF; do
   ! grep -q 'setMode:' "$T/ok/$f"; check $? "pristine: no setMode left in $(basename $f)"
   grep -q 'setCategory:AVAudioSessionCategoryPlayback' "$T/ok/$f"; check $? "pristine: setCategory kept in $(basename $f)"
@@ -70,6 +80,13 @@ tree mix-twice
 edit "$T/mix-twice/$AU" "$BLOCK" "$BLOCK"'    if (p->mix) options |= AVAudioSessionCategoryOptionMixWithOthers;
 '
 broken mix-twice
+
+# The avfoundation setCategory changed shape.
+tree avf-category
+edit "$T/avf-category/$AVF" '    [instance setCategory:AVAudioSessionCategoryPlayback error:nil];
+' '    [instance setCategory:AVAudioSessionCategoryPlayback error:&err];
+'
+broken avf-category
 
 # The audiounit setMode takes an error pointer.
 tree mode-err
