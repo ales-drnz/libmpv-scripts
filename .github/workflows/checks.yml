@@ -128,7 +128,9 @@ jobs:
   # with every mpv patch, built against Ubuntu's FFmpeg 6.1, runs the C and
   # white-box tests of verify/tests/native and the patch script tests of
   # verify/tests/patches (run.sh); then, each on a minimal FFmpeg 9.0.3, the
-  # filter bounds check, and the SMB and TLS checks against impacket's server
+  # filter bounds check, the sweep of every filter of the release over the
+  # effect corners of mpv_audio_kit (kit_af_corners.tsv, written by the
+  # kit's tool/asan/af_corners.sh), and the SMB and TLS checks against impacket's server
   # with the read errors of http, HLS and DASH (network_test.sh). In the
   # needs of Build's release, unlike tui. A failure uploads the logs as
   # native-test-logs.
@@ -167,6 +169,12 @@ jobs:
       - name: FFmpeg filter bounds
         if: ${{ !cancelled() }}
         run: CC=gcc FFMPEG_TOOLCHAIN=gcc-asan JOBS=4 bash verify/tests/filter_bounds_test.sh builds/filter-bounds
+      # apad pads forever at some corners: 20 s are enough to list it.
+      - name: FFmpeg filters on the kit's effect corners
+        if: ${{ !cancelled() }}
+        run: |
+          CC=gcc FFMPEG_TOOLCHAIN=gcc-asan JOBS=4 SWEEP_TIMEOUT=20 \
+            bash verify/tests/filter_bounds_test.sh --sweep verify/tests/kit_af_corners.tsv builds/filter-sweep
       # impacket is the SMB server of the test, pinned, in a venv of its own.
       - name: FFmpeg SMB, TLS and read errors
         if: ${{ !cancelled() }}
@@ -183,6 +191,8 @@ jobs:
             builds/native-tests/runs/*.log
             builds/filter-bounds/*.log
             builds/filter-bounds/*.err
+            builds/filter-sweep/*.log
+            builds/filter-sweep/sweep/*.err
             builds/network/logs/
             builds/network/runs/*.log*
           if-no-files-found: ignore

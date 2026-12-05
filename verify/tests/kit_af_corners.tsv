@@ -1,0 +1,733 @@
+acompressor.attack=attackMin	acompressor	attack=0.010
+acompressor.attack=attackMax	acompressor	attack=2000.000
+acompressor.knee=kneeMin	acompressor	knee=1.000
+acompressor.knee=kneeMax	acompressor	knee=8.000
+acompressor.level_in=levelInMin	acompressor	level_in=0.015625
+acompressor.level_in=levelInMax	acompressor	level_in=64.000
+acompressor.level_sc=levelScMin	acompressor	level_sc=0.015625
+acompressor.level_sc=levelScMax	acompressor	level_sc=64.000
+acompressor.makeup=makeupMin	acompressor	
+acompressor.makeup=makeupMax	acompressor	makeup=64.000
+acompressor.mix=mixMin	acompressor	mix=0.000
+acompressor.ratio=ratioMin	acompressor	ratio=1.000
+acompressor.ratio=ratioMax	acompressor	ratio=20.000
+acompressor.release=releaseMin	acompressor	release=0.010
+acompressor.release=releaseMax	acompressor	release=9000.000
+acompressor.threshold=thresholdMin	acompressor	threshold=9.76563e-4
+acompressor.threshold=thresholdMax	acompressor	threshold=1.000
+acontrast.contrast=contrastMin	acontrast	contrast=0.000
+acontrast.contrast=contrastMax	acontrast	contrast=100.000
+acrusher.aa=aaMin	acrusher	aa=0.000
+acrusher.aa=aaMax	acrusher	aa=1.000
+acrusher.bits=bitsMin	acrusher	bits=1.000
+acrusher.bits=bitsMax	acrusher	bits=64.000
+acrusher.dc=dcMin	acrusher	dc=0.250
+acrusher.dc=dcMax	acrusher	dc=4.000
+acrusher.level_in=levelInMin	acrusher	level_in=0.015625
+acrusher.level_in=levelInMax	acrusher	level_in=64.000
+acrusher.level_out=levelOutMin	acrusher	level_out=0.015625
+acrusher.level_out=levelOutMax	acrusher	level_out=64.000
+acrusher.lforange=lforangeMin	acrusher	lforange=1.000
+acrusher.lforange=lforangeMax	acrusher	lforange=250.000
+acrusher.lforate=lforateMin	acrusher	lforate=0.010
+acrusher.lforate=lforateMax	acrusher	lforate=200.000
+acrusher.mix=mixMin	acrusher	mix=0.000
+acrusher.mix=mixMax	acrusher	mix=1.000
+acrusher.samples=samplesMin	acrusher	
+acrusher.samples=samplesMax	acrusher	samples=250.000
+adeclick.arorder=arorderMin	adeclick	arorder=0.000
+adeclick.arorder=arorderMax	adeclick	arorder=25.000
+adeclick.burst=burstMin	adeclick	burst=0.000
+adeclick.burst=burstMax	adeclick	burst=10.000
+adeclick.overlap=overlapMin	adeclick	overlap=50.000
+adeclick.overlap=overlapMax	adeclick	overlap=95.000
+adeclick.threshold=thresholdMin	adeclick	threshold=1.000
+adeclick.threshold=thresholdMax	adeclick	threshold=100.000
+adeclick.window=windowMin	adeclick	window=10.000
+adeclick.window=windowMax	adeclick	window=100.000
+adeclip.arorder=arorderMin	adeclip	arorder=0.000
+adeclip.arorder=arorderMax	adeclip	arorder=25.000
+adeclip.hsize=hsizeMin	adeclip	hsize=100
+adeclip.hsize=hsizeMax	adeclip	hsize=9999
+adeclip.overlap=overlapMin	adeclip	overlap=50.000
+adeclip.overlap=overlapMax	adeclip	overlap=95.000
+adeclip.threshold=thresholdMin	adeclip	threshold=1.000
+adeclip.threshold=thresholdMax	adeclip	threshold=100.000
+adeclip.window=windowMin	adeclip	window=10.000
+adeclip.window=windowMax	adeclip	window=100.000
+adecorrelate.seed=seedMin	adecorrelate	
+adecorrelate.seed=seedMax	adecorrelate	seed=4294967295
+adecorrelate.stages=stagesMin	adecorrelate	stages=1
+adecorrelate.stages=stagesMax	adecorrelate	stages=16
+adenorm.level=levelMin	adenorm	level=-451.000
+adenorm.level=levelMax	adenorm	level=-90.000
+adrc.attack=attackMin	adrc	attack=1.000
+adrc.attack=attackMax	adrc	attack=1000.000
+adrc.release=releaseMin	adrc	release=5.000
+adrc.release=releaseMax	adrc	release=2000.000
+adynamicequalizer.attack=attackMin	adynamicequalizer	attack=0.010
+adynamicequalizer.attack=attackMax	adynamicequalizer	attack=2000.000
+adynamicequalizer.dfrequency=dfrequencyMin	adynamicequalizer	dfrequency=2.000
+adynamicequalizer.dfrequency=dfrequencyMax	adynamicequalizer	dfrequency=1000000.000
+adynamicequalizer.dqfactor=dqfactorMin	adynamicequalizer	dqfactor=0.001
+adynamicequalizer.dqfactor=dqfactorMax	adynamicequalizer	dqfactor=1000.000
+adynamicequalizer.makeup=makeupMin	adynamicequalizer	
+adynamicequalizer.makeup=makeupMax	adynamicequalizer	makeup=1000.000
+adynamicequalizer.range=rangeMin	adynamicequalizer	range=1.000
+adynamicequalizer.range=rangeMax	adynamicequalizer	range=2000.000
+adynamicequalizer.ratio=ratioMin	adynamicequalizer	ratio=0.000
+adynamicequalizer.ratio=ratioMax	adynamicequalizer	ratio=30.000
+adynamicequalizer.release=releaseMin	adynamicequalizer	release=0.010
+adynamicequalizer.release=releaseMax	adynamicequalizer	release=2000.000
+adynamicequalizer.tfrequency=tfrequencyMin	adynamicequalizer	tfrequency=2.000
+adynamicequalizer.tfrequency=tfrequencyMax	adynamicequalizer	tfrequency=1000000.000
+adynamicequalizer.threshold=thresholdMax	adynamicequalizer	threshold=100.000
+adynamicequalizer.tqfactor=tqfactorMin	adynamicequalizer	tqfactor=0.001
+adynamicequalizer.tqfactor=tqfactorMax	adynamicequalizer	tqfactor=1000.000
+adynamicsmooth.basefreq=basefreqMin	adynamicsmooth	basefreq=2.000
+adynamicsmooth.basefreq=basefreqMax	adynamicsmooth	basefreq=1000000.000
+adynamicsmooth.sensitivity=sensitivityMin	adynamicsmooth	sensitivity=0.000
+adynamicsmooth.sensitivity=sensitivityMax	adynamicsmooth	sensitivity=1000000.000
+aecho.in_gain=inGainMin	aecho	in_gain=0.000
+aecho.in_gain=inGainMax	aecho	in_gain=1.000
+aecho.out_gain=outGainMin	aecho	out_gain=0.000
+aecho.out_gain=outGainMax	aecho	out_gain=1.000
+aemphasis.level_in=levelInMin	aemphasis	level_in=0.000
+aemphasis.level_in=levelInMax	aemphasis	level_in=64.000
+aemphasis.level_out=levelOutMin	aemphasis	level_out=0.000
+aemphasis.level_out=levelOutMax	aemphasis	level_out=64.000
+aexciter.amount=amountMin	aexciter	amount=0.000
+aexciter.amount=amountMax	aexciter	amount=64.000
+aexciter.blend=blendMin	aexciter	blend=-10.000
+aexciter.blend=blendMax	aexciter	blend=10.000
+aexciter.ceil=ceilMin	aexciter	
+aexciter.ceil=ceilMax	aexciter	ceil=20000.000
+aexciter.drive=driveMin	aexciter	drive=0.100
+aexciter.drive=driveMax	aexciter	drive=10.000
+aexciter.freq=freqMin	aexciter	freq=2000.000
+aexciter.freq=freqMax	aexciter	freq=12000.000
+aexciter.level_in=levelInMin	aexciter	level_in=0.000
+aexciter.level_in=levelInMax	aexciter	level_in=64.000
+aexciter.level_out=levelOutMin	aexciter	level_out=0.000
+aexciter.level_out=levelOutMax	aexciter	level_out=64.000
+afade.duration=500us	afade	duration=0.000500
+afade.nb_samples=nbSamplesMin	afade	nb_samples=1
+afade.nb_samples=nbSamplesMax	afade	nb_samples=9223372036854775807
+afade.silence=silenceMin	afade	
+afade.silence=silenceMax	afade	silence=1.000
+afade.start_sample=startSampleMax	afade	start_sample=9223372036854775807
+afade.start_time=500us	afade	start_time=0.000500
+afade.unity=unityMin	afade	unity=0.000
+afftdn.adaptivity=adaptivityMin	afftdn	adaptivity=0.000
+afftdn.adaptivity=adaptivityMax	afftdn	adaptivity=1.000
+afftdn.band_multiplier=bandMultiplierMin	afftdn	band_multiplier=0.200
+afftdn.band_multiplier=bandMultiplierMax	afftdn	band_multiplier=5.000
+afftdn.floor_offset=floorOffsetMin	afftdn	floor_offset=-2.000
+afftdn.floor_offset=floorOffsetMax	afftdn	floor_offset=2.000
+afftdn.gain_smooth=gainSmoothMin	afftdn	
+afftdn.gain_smooth=gainSmoothMax	afftdn	gain_smooth=50
+afftdn.noise_floor=noiseFloorMin	afftdn	noise_floor=-80.000
+afftdn.noise_floor=noiseFloorMax	afftdn	noise_floor=-20.000
+afftdn.noise_reduction=noiseReductionMin	afftdn	noise_reduction=0.010
+afftdn.noise_reduction=noiseReductionMax	afftdn	noise_reduction=97.000
+afftdn.residual_floor=residualFloorMin	afftdn	residual_floor=-80.000
+afftdn.residual_floor=residualFloorMax	afftdn	residual_floor=-20.000
+afftfilt.overlap=overlapMin	afftfilt	overlap=0.000
+afftfilt.overlap=overlapMax	afftfilt	overlap=1.000
+afftfilt.win_size=winSizeMin	afftfilt	win_size=16
+afftfilt.win_size=winSizeMax	afftfilt	win_size=131072
+afreqshift.level=levelMin	afreqshift	level=0.000
+afreqshift.level=levelMax	afreqshift	
+afreqshift.order=orderMin	afreqshift	order=1
+afreqshift.order=orderMax	afreqshift	order=16
+afreqshift.shift=shiftMin	afreqshift	shift=-2147483647.000
+afreqshift.shift=shiftMax	afreqshift	shift=2147483647.000
+afwtdn.levels=levelsMin	afwtdn	levels=1
+afwtdn.levels=levelsMax	afwtdn	levels=12
+afwtdn.percent=percentMin	afwtdn	percent=0.000
+afwtdn.percent=percentMax	afwtdn	percent=100.000
+afwtdn.samples=samplesMin	afwtdn	samples=512
+afwtdn.samples=samplesMax	afwtdn	samples=65536
+afwtdn.sigma=sigmaMin	afwtdn	
+afwtdn.sigma=sigmaMax	afwtdn	sigma=1.000
+afwtdn.softness=softnessMin	afwtdn	softness=0.000
+afwtdn.softness=softnessMax	afwtdn	softness=10.000
+agate.attack=attackMin	agate	attack=0.010
+agate.attack=attackMax	agate	attack=9000.000
+agate.knee=kneeMin	agate	knee=1.000
+agate.knee=kneeMax	agate	knee=8.000
+agate.level_in=levelInMin	agate	level_in=0.015625
+agate.level_in=levelInMax	agate	level_in=64.000
+agate.level_sc=levelScMin	agate	level_sc=0.015625
+agate.level_sc=levelScMax	agate	level_sc=64.000
+agate.makeup=makeupMin	agate	
+agate.makeup=makeupMax	agate	makeup=64.000
+agate.range=rangeMin	agate	range=0.000
+agate.range=rangeMax	agate	range=1.000
+agate.ratio=ratioMin	agate	ratio=1.000
+agate.ratio=ratioMax	agate	ratio=9000.000
+agate.release=releaseMin	agate	release=0.010
+agate.release=releaseMax	agate	release=9000.000
+agate.threshold=thresholdMin	agate	threshold=0.000
+agate.threshold=thresholdMax	agate	threshold=1.000
+aiir.channel=channelMin	aiir	
+aiir.channel=channelMax	aiir	channel=1024
+aiir.dry=dryMin	aiir	dry=0.000
+aiir.mix=mixMin	aiir	mix=0.000
+aiir.wet=wetMin	aiir	wet=0.000
+alimiter.asc_level=ascLevelMin	alimiter	asc_level=0.000
+alimiter.asc_level=ascLevelMax	alimiter	asc_level=1.000
+alimiter.attack=attackMin	alimiter	attack=0.100
+alimiter.attack=attackMax	alimiter	attack=80.000
+alimiter.level_in=levelInMin	alimiter	level_in=0.015625
+alimiter.level_in=levelInMax	alimiter	level_in=64.000
+alimiter.level_out=levelOutMin	alimiter	level_out=0.015625
+alimiter.level_out=levelOutMax	alimiter	level_out=64.000
+alimiter.limit=limitMin	alimiter	limit=0.062500
+alimiter.limit=limitMax	alimiter	
+alimiter.release=releaseMin	alimiter	release=1.000
+alimiter.release=releaseMax	alimiter	release=8000.000
+allpass.frequency=frequencyMin	allpass	frequency=0.000
+allpass.frequency=frequencyMax	allpass	frequency=999999.000
+allpass.mix=mixMin	allpass	mix=0.000
+allpass.mix=mixMax	allpass	
+allpass.order=orderMin	allpass	order=1
+allpass.width=widthMin	allpass	width=0.000
+allpass.width=widthMax	allpass	width=99999.000
+anequalizer.mgain=mgainMin	anequalizer	mgain=-900.000
+anequalizer.mgain=mgainMax	anequalizer	mgain=900.000
+anlmdn.smooth=smoothMin	anlmdn	smooth=1.000
+anlmdn.smooth=smoothMax	anlmdn	smooth=1000.000
+anlmdn.strength=strengthMin	anlmdn	
+anlmdn.strength=strengthMax	anlmdn	strength=10000.000
+apad.packet_size=packetSizeMin	apad	packet_size=0
+apad.packet_size=packetSizeMax	apad	packet_size=2147483647
+apad.pad_dur=500us	apad	pad_dur=0.000500
+apad.pad_len=padLenMin	apad	
+apad.pad_len=padLenMax	apad	pad_len=9223372036854775807
+apad.whole_dur=500us	apad	whole_dur=0.000500
+apad.whole_len=wholeLenMax	apad	whole_len=9223372036854775807
+aphaser.decay=decayMin	aphaser	decay=0.000
+aphaser.decay=decayMax	aphaser	decay=0.990
+aphaser.delay=delayMin	aphaser	delay=0.100
+aphaser.delay=delayMax	aphaser	delay=5.000
+aphaser.in_gain=inGainMin	aphaser	in_gain=0.000
+aphaser.in_gain=inGainMax	aphaser	in_gain=1.000
+aphaser.out_gain=outGainMin	aphaser	out_gain=0.000
+aphaser.out_gain=outGainMax	aphaser	out_gain=1000000000.000
+aphaser.speed=speedMin	aphaser	speed=0.100
+aphaser.speed=speedMax	aphaser	speed=2.000
+aphaseshift.level=levelMin	aphaseshift	level=0.000
+aphaseshift.level=levelMax	aphaseshift	
+aphaseshift.order=orderMin	aphaseshift	order=1
+aphaseshift.order=orderMax	aphaseshift	order=16
+aphaseshift.shift=shiftMin	aphaseshift	shift=-1.000
+aphaseshift.shift=shiftMax	aphaseshift	shift=1.000
+apsyclip.adaptive=adaptiveMin	apsyclip	adaptive=0.000
+apsyclip.adaptive=adaptiveMax	apsyclip	adaptive=1.000
+apsyclip.clip=clipMin	apsyclip	clip=0.015625
+apsyclip.clip=clipMax	apsyclip	
+apsyclip.iterations=iterationsMin	apsyclip	iterations=1
+apsyclip.iterations=iterationsMax	apsyclip	iterations=20
+apsyclip.level_in=levelInMin	apsyclip	level_in=0.015625
+apsyclip.level_in=levelInMax	apsyclip	level_in=64.000
+apsyclip.level_out=levelOutMin	apsyclip	level_out=0.015625
+apsyclip.level_out=levelOutMax	apsyclip	level_out=64.000
+apulsator.amount=amountMin	apulsator	amount=0.000
+apulsator.amount=amountMax	apulsator	
+apulsator.bpm=bpmMin	apulsator	bpm=30.000
+apulsator.bpm=bpmMax	apulsator	bpm=300.000
+apulsator.hz=hzMin	apulsator	hz=0.010
+apulsator.hz=hzMax	apulsator	hz=100.000
+apulsator.level_in=levelInMin	apulsator	level_in=0.015625
+apulsator.level_in=levelInMax	apulsator	level_in=64.000
+apulsator.level_out=levelOutMin	apulsator	level_out=0.015625
+apulsator.level_out=levelOutMax	apulsator	level_out=64.000
+apulsator.ms=msMin	apulsator	ms=10
+apulsator.ms=msMax	apulsator	ms=2000
+apulsator.offset_l=offsetLMax	apulsator	offset_l=1.000
+apulsator.offset_r=offsetRMin	apulsator	offset_r=0.000
+apulsator.offset_r=offsetRMax	apulsator	offset_r=1.000
+apulsator.width=widthMin	apulsator	width=0.000
+apulsator.width=widthMax	apulsator	width=2.000
+aresample.sample_rate=sampleRateMin	aresample	
+aresample.sample_rate=sampleRateMax	aresample	sample_rate=768000
+arnndn.mix=mixMin	arnndn	mix=-1.000:model=''
+arnndn.mix=mixMax	arnndn	model=''
+asoftclip.output=outputMin	asoftclip	output=1e-6
+asoftclip.output=outputMax	asoftclip	output=16.000
+asoftclip.oversample=oversampleMin	asoftclip	
+asoftclip.oversample=oversampleMax	asoftclip	oversample=64
+asoftclip.param=paramMin	asoftclip	param=0.010
+asoftclip.param=paramMax	asoftclip	param=3.000
+asoftclip.threshold=thresholdMin	asoftclip	threshold=1e-6
+asubboost.boost=boostMin	asubboost	boost=1.000
+asubboost.boost=boostMax	asubboost	boost=12.000
+asubboost.cutoff=cutoffMin	asubboost	cutoff=50.000
+asubboost.cutoff=cutoffMax	asubboost	cutoff=900.000
+asubboost.decay=decayMin	asubboost	
+asubboost.decay=decayMax	asubboost	decay=1.000
+asubboost.delay=delayMin	asubboost	delay=1.000
+asubboost.delay=delayMax	asubboost	delay=100.000
+asubboost.dry=dryMin	asubboost	dry=0.000
+asubboost.feedback=feedbackMin	asubboost	feedback=0.000
+asubboost.feedback=feedbackMax	asubboost	feedback=1.000
+asubboost.slope=slopeMin	asubboost	slope=1e-4
+asubboost.slope=slopeMax	asubboost	slope=1.000
+asubboost.wet=wetMin	asubboost	wet=0.000
+asubcut.cutoff=cutoffMin	asubcut	cutoff=2.000
+asubcut.cutoff=cutoffMax	asubcut	cutoff=200.000
+asubcut.level=levelMin	asubcut	level=0.000
+asubcut.level=levelMax	asubcut	
+asubcut.order=orderMin	asubcut	order=3
+asubcut.order=orderMax	asubcut	order=20
+asupercut.cutoff=cutoffMin	asupercut	
+asupercut.cutoff=cutoffMax	asupercut	cutoff=192000.000
+asupercut.level=levelMin	asupercut	level=0.000
+asupercut.order=orderMin	asupercut	order=3
+asupercut.order=orderMax	asupercut	order=20
+asuperpass.centerf=centerfMin	asuperpass	centerf=2.000
+asuperpass.centerf=centerfMax	asuperpass	centerf=999999.000
+asuperpass.level=levelMin	asuperpass	level=0.000
+asuperpass.level=levelMax	asuperpass	level=2.000
+asuperpass.order=orderMin	asuperpass	
+asuperpass.order=orderMax	asuperpass	order=20
+asuperpass.qfactor=qfactorMin	asuperpass	qfactor=0.010
+asuperpass.qfactor=qfactorMax	asuperpass	qfactor=100.000
+asuperstop.centerf=centerfMin	asuperstop	centerf=2.000
+asuperstop.centerf=centerfMax	asuperstop	centerf=999999.000
+asuperstop.level=levelMin	asuperstop	level=0.000
+asuperstop.level=levelMax	asuperstop	level=2.000
+asuperstop.order=orderMin	asuperstop	
+asuperstop.order=orderMax	asuperstop	order=20
+asuperstop.qfactor=qfactorMin	asuperstop	qfactor=0.010
+asuperstop.qfactor=qfactorMax	asuperstop	qfactor=100.000
+atempo.tempo=tempoMin	atempo	tempo=0.500
+atempo.tempo=tempoMax	atempo	tempo=100.000
+atilt.freq=freqMin	atilt	freq=20.000
+atilt.freq=freqMax	atilt	freq=192000.000
+atilt.level=levelMin	atilt	level=0.000
+atilt.level=levelMax	atilt	level=4.000
+atilt.order=orderMin	atilt	order=2
+atilt.order=orderMax	atilt	order=30
+atilt.slope=slopeMin	atilt	slope=-1.000
+atilt.slope=slopeMax	atilt	slope=1.000
+atilt.width=widthMin	atilt	width=100.000
+atilt.width=widthMax	atilt	width=10000.000
+bandpass.blocksize=blocksizeMin	bandpass	
+bandpass.blocksize=blocksizeMax	bandpass	blocksize=32768
+bandpass.frequency=frequencyMin	bandpass	frequency=0.000
+bandpass.frequency=frequencyMax	bandpass	frequency=999999.000
+bandpass.mix=mixMin	bandpass	mix=0.000
+bandpass.width=widthMin	bandpass	width=0.000
+bandpass.width=widthMax	bandpass	width=99999.000
+bandreject.blocksize=blocksizeMin	bandreject	
+bandreject.blocksize=blocksizeMax	bandreject	blocksize=32768
+bandreject.frequency=frequencyMin	bandreject	frequency=0.000
+bandreject.frequency=frequencyMax	bandreject	frequency=999999.000
+bandreject.mix=mixMin	bandreject	mix=0.000
+bandreject.width=widthMin	bandreject	width=0.000
+bandreject.width=widthMax	bandreject	width=99999.000
+bass.blocksize=blocksizeMin	bass	
+bass.blocksize=blocksizeMax	bass	blocksize=32768
+bass.frequency=frequencyMin	bass	frequency=0.000
+bass.frequency=frequencyMax	bass	frequency=999999.000
+bass.gain=gainMin	bass	gain=-900.000
+bass.gain=gainMax	bass	gain=900.000
+bass.mix=mixMin	bass	mix=0.000
+bass.poles=polesMin	bass	poles=1
+bass.width=widthMin	bass	width=0.000
+bass.width=widthMax	bass	width=99999.000
+biquad.a0=a0Min	biquad	a0=-2147483648.000
+biquad.a0=a0Max	biquad	a0=2147483647.000
+biquad.a1=a1Min	biquad	a1=-2147483648.000
+biquad.a1=a1Max	biquad	a1=2147483647.000
+biquad.a2=a2Min	biquad	a2=-2147483648.000
+biquad.a2=a2Max	biquad	a2=2147483647.000
+biquad.b0=b0Min	biquad	b0=-2147483648.000
+biquad.b0=b0Max	biquad	b0=2147483647.000
+biquad.b1=b1Min	biquad	b1=-2147483648.000
+biquad.b1=b1Max	biquad	b1=2147483647.000
+biquad.b2=b2Min	biquad	b2=-2147483648.000
+biquad.b2=b2Max	biquad	b2=2147483647.000
+biquad.blocksize=blocksizeMin	biquad	
+biquad.blocksize=blocksizeMax	biquad	blocksize=32768
+biquad.mix=mixMin	biquad	mix=0.000
+chorus.in_gain=inGainMin	chorus	decays=0.4|0.32:delays=55|60:depths=2|1.3:in_gain=0.000:speeds=0.25|0.4
+chorus.in_gain=inGainMax	chorus	decays=0.4|0.32:delays=55|60:depths=2|1.3:in_gain=1.000:speeds=0.25|0.4
+chorus.out_gain=outGainMin	chorus	decays=0.4|0.32:delays=55|60:depths=2|1.3:out_gain=0.000:speeds=0.25|0.4
+chorus.out_gain=outGainMax	chorus	decays=0.4|0.32:delays=55|60:depths=2|1.3:out_gain=1.000:speeds=0.25|0.4
+compand.delay=delayMin	compand	
+compand.delay=delayMax	compand	delay=20.000
+compand.gain=gainMin	compand	gain=-900.000
+compand.gain=gainMax	compand	gain=900.000
+compand.volume=volumeMin	compand	volume=-900.000
+compensationdelay.cm=cmMin	compensationdelay	
+compensationdelay.cm=cmMax	compensationdelay	cm=100
+compensationdelay.dry=dryMax	compensationdelay	dry=1.000
+compensationdelay.m=mMax	compensationdelay	m=100
+compensationdelay.mm=mmMax	compensationdelay	mm=10
+compensationdelay.temp=tempMin	compensationdelay	temp=-50
+compensationdelay.temp=tempMax	compensationdelay	temp=50
+compensationdelay.wet=wetMin	compensationdelay	wet=0.000
+crossfeed.block_size=blockSizeMin	crossfeed	
+crossfeed.block_size=blockSizeMax	crossfeed	block_size=32768
+crossfeed.level_in=levelInMin	crossfeed	level_in=0.000
+crossfeed.level_in=levelInMax	crossfeed	level_in=1.000
+crossfeed.level_out=levelOutMin	crossfeed	level_out=0.000
+crossfeed.range=rangeMin	crossfeed	range=0.000
+crossfeed.range=rangeMax	crossfeed	range=1.000
+crossfeed.slope=slopeMin	crossfeed	slope=0.010
+crossfeed.slope=slopeMax	crossfeed	slope=1.000
+crossfeed.strength=strengthMin	crossfeed	strength=0.000
+crossfeed.strength=strengthMax	crossfeed	strength=1.000
+crystalizer.i=iMin	crystalizer	i=-10.000
+crystalizer.i=iMax	crystalizer	i=10.000
+dcshift.limitergain=limitergainMin	dcshift	
+dcshift.limitergain=limitergainMax	dcshift	limitergain=1.000
+dcshift.shift=shiftMin	dcshift	shift=-1.000
+dcshift.shift=shiftMax	dcshift	shift=1.000
+deesser.f=fMin	deesser	f=0.000
+deesser.f=fMax	deesser	f=1.000
+deesser.i=iMin	deesser	
+deesser.i=iMax	deesser	i=1.000
+deesser.m=mMin	deesser	m=0.000
+deesser.m=mMax	deesser	m=1.000
+dialoguenhance.enhance=enhanceMin	dialoguenhance	enhance=0.000
+dialoguenhance.enhance=enhanceMax	dialoguenhance	enhance=3.000
+dialoguenhance.original=originalMin	dialoguenhance	original=0.000
+dialoguenhance.original=originalMax	dialoguenhance	
+dialoguenhance.voice=voiceMax	dialoguenhance	voice=32.000
+drmeter.length=lengthMin	drmeter	length=0.010
+drmeter.length=lengthMax	drmeter	length=10.000
+dynaudnorm.compress=compressMin	dynaudnorm	
+dynaudnorm.compress=compressMax	dynaudnorm	compress=30.000
+dynaudnorm.framelen=framelenMin	dynaudnorm	framelen=10
+dynaudnorm.framelen=framelenMax	dynaudnorm	framelen=8000
+dynaudnorm.gausssize=gausssizeMin	dynaudnorm	gausssize=3
+dynaudnorm.gausssize=gausssizeMax	dynaudnorm	gausssize=301
+dynaudnorm.maxgain=maxgainMin	dynaudnorm	maxgain=1.000
+dynaudnorm.maxgain=maxgainMax	dynaudnorm	maxgain=100.000
+dynaudnorm.overlap=overlapMax	dynaudnorm	overlap=1.000
+dynaudnorm.peak=peakMin	dynaudnorm	peak=0.000
+dynaudnorm.peak=peakMax	dynaudnorm	peak=1.000
+dynaudnorm.targetrms=targetrmsMax	dynaudnorm	targetrms=1.000
+dynaudnorm.threshold=thresholdMax	dynaudnorm	threshold=1.000
+ebur128.meter=meterMin	ebur128	
+ebur128.meter=meterMax	ebur128	meter=18
+ebur128.panlaw=panlawMin	ebur128	panlaw=-10.000
+ebur128.panlaw=panlawMax	ebur128	panlaw=0.000
+ebur128.target=targetMax	ebur128	target=0
+equalizer.blocksize=blocksizeMin	equalizer	
+equalizer.blocksize=blocksizeMax	equalizer	blocksize=32768
+equalizer.frequency=frequencyMax	equalizer	frequency=999999.000
+equalizer.gain=gainMin	equalizer	gain=-900.000
+equalizer.gain=gainMax	equalizer	gain=900.000
+equalizer.mix=mixMin	equalizer	mix=0.000
+equalizer.width=widthMin	equalizer	width=0.000
+equalizer.width=widthMax	equalizer	width=99999.000
+extrastereo.m=mMin	extrastereo	m=-10.000
+extrastereo.m=mMax	extrastereo	m=10.000
+firequalizer.accuracy=accuracyMin	firequalizer	accuracy=3.000
+firequalizer.accuracy=accuracyMax	firequalizer	accuracy=10000000000.000
+firequalizer.delay=delayMin	firequalizer	delay=0.000
+firequalizer.delay=delayMax	firequalizer	delay=10000000000.000
+flanger.delay=delayMin	flanger	
+flanger.delay=delayMax	flanger	delay=30.000
+flanger.depth=depthMin	flanger	depth=0.000
+flanger.depth=depthMax	flanger	depth=10.000
+flanger.phase=phaseMin	flanger	phase=0.000
+flanger.phase=phaseMax	flanger	phase=100.000
+flanger.regen=regenMin	flanger	regen=-95.000
+flanger.regen=regenMax	flanger	regen=95.000
+flanger.speed=speedMin	flanger	speed=0.100
+flanger.speed=speedMax	flanger	speed=10.000
+flanger.width=widthMin	flanger	width=0.000
+flanger.width=widthMax	flanger	width=100.000
+haas.left_balance=leftBalanceMin	haas	
+haas.left_balance=leftBalanceMax	haas	left_balance=1.000
+haas.left_delay=leftDelayMin	haas	left_delay=0.000
+haas.left_delay=leftDelayMax	haas	left_delay=40.000
+haas.left_gain=leftGainMin	haas	left_gain=0.015625
+haas.left_gain=leftGainMax	haas	left_gain=64.000
+haas.level_in=levelInMin	haas	level_in=0.015625
+haas.level_in=levelInMax	haas	level_in=64.000
+haas.level_out=levelOutMin	haas	level_out=0.015625
+haas.level_out=levelOutMax	haas	level_out=64.000
+haas.right_balance=rightBalanceMin	haas	right_balance=-1.000
+haas.right_delay=rightDelayMin	haas	right_delay=0.000
+haas.right_delay=rightDelayMax	haas	right_delay=40.000
+haas.right_gain=rightGainMin	haas	right_gain=0.015625
+haas.right_gain=rightGainMax	haas	right_gain=64.000
+haas.side_gain=sideGainMin	haas	side_gain=0.015625
+haas.side_gain=sideGainMax	haas	side_gain=64.000
+hdcd.cdt_ms=cdtMsMin	hdcd	cdt_ms=100
+hdcd.cdt_ms=cdtMsMax	hdcd	cdt_ms=60000
+highpass.blocksize=blocksizeMin	highpass	
+highpass.blocksize=blocksizeMax	highpass	blocksize=32768
+highpass.frequency=frequencyMin	highpass	frequency=0.000
+highpass.frequency=frequencyMax	highpass	frequency=999999.000
+highpass.mix=mixMin	highpass	mix=0.000
+highpass.poles=polesMin	highpass	poles=1
+highpass.width=widthMin	highpass	width=0.000
+highpass.width=widthMax	highpass	width=99999.000
+highshelf.blocksize=blocksizeMin	highshelf	
+highshelf.blocksize=blocksizeMax	highshelf	blocksize=32768
+highshelf.frequency=frequencyMin	highshelf	frequency=0.000
+highshelf.frequency=frequencyMax	highshelf	frequency=999999.000
+highshelf.gain=gainMin	highshelf	gain=-900.000
+highshelf.gain=gainMax	highshelf	gain=900.000
+highshelf.mix=mixMin	highshelf	mix=0.000
+highshelf.poles=polesMin	highshelf	poles=1
+highshelf.width=widthMin	highshelf	width=0.000
+highshelf.width=widthMax	highshelf	width=99999.000
+loudnorm.i=iMin	loudnorm	i=-70.000
+loudnorm.i=iMax	loudnorm	i=-5.000
+loudnorm.lra=lraMin	loudnorm	lra=1.000
+loudnorm.lra=lraMax	loudnorm	lra=50.000
+loudnorm.measured_i=measuredIMin	loudnorm	measured_i=-99.000
+loudnorm.measured_i=measuredIMax	loudnorm	
+loudnorm.measured_lra=measuredLraMax	loudnorm	measured_lra=99.000
+loudnorm.measured_thresh=measuredThreshMin	loudnorm	measured_thresh=-99.000
+loudnorm.measured_thresh=measuredThreshMax	loudnorm	measured_thresh=0.000
+loudnorm.measured_tp=measuredTpMin	loudnorm	measured_tp=-99.000
+loudnorm.offset=offsetMin	loudnorm	offset=-99.000
+loudnorm.offset=offsetMax	loudnorm	offset=99.000
+loudnorm.tp=tpMin	loudnorm	tp=-9.000
+loudnorm.tp=tpMax	loudnorm	tp=0.000
+lowpass.blocksize=blocksizeMin	lowpass	
+lowpass.blocksize=blocksizeMax	lowpass	blocksize=32768
+lowpass.frequency=frequencyMin	lowpass	frequency=0.000
+lowpass.frequency=frequencyMax	lowpass	frequency=999999.000
+lowpass.mix=mixMin	lowpass	mix=0.000
+lowpass.poles=polesMin	lowpass	poles=1
+lowpass.width=widthMin	lowpass	width=0.000
+lowpass.width=widthMax	lowpass	width=99999.000
+lowshelf.blocksize=blocksizeMin	lowshelf	
+lowshelf.blocksize=blocksizeMax	lowshelf	blocksize=32768
+lowshelf.frequency=frequencyMin	lowshelf	frequency=0.000
+lowshelf.frequency=frequencyMax	lowshelf	frequency=999999.000
+lowshelf.gain=gainMin	lowshelf	gain=-900.000
+lowshelf.gain=gainMax	lowshelf	gain=900.000
+lowshelf.mix=mixMin	lowshelf	mix=0.000
+lowshelf.poles=polesMin	lowshelf	poles=1
+lowshelf.width=widthMin	lowshelf	width=0.000
+lowshelf.width=widthMax	lowshelf	width=99999.000
+silenceremove.start_duration=500us	silenceremove	start_duration=0.000500
+silenceremove.start_periods=startPeriodsMin	silenceremove	
+silenceremove.start_periods=startPeriodsMax	silenceremove	start_periods=9000
+silenceremove.start_silence=500us	silenceremove	start_silence=0.000500
+silenceremove.start_threshold=startThresholdMax	silenceremove	start_threshold=1.7976931348623157e+308
+silenceremove.stop_duration=500us	silenceremove	stop_duration=0.000500
+silenceremove.stop_periods=stopPeriodsMin	silenceremove	stop_periods=-9000
+silenceremove.stop_periods=stopPeriodsMax	silenceremove	stop_periods=9000
+silenceremove.stop_silence=500us	silenceremove	stop_silence=0.000500
+silenceremove.stop_threshold=stopThresholdMax	silenceremove	stop_threshold=1.7976931348623157e+308
+silenceremove.window=500us	silenceremove	window=0.000500
+speechnorm.compression=compressionMin	speechnorm	compression=1.000
+speechnorm.compression=compressionMax	speechnorm	compression=50.000
+speechnorm.expansion=expansionMin	speechnorm	expansion=1.000
+speechnorm.expansion=expansionMax	speechnorm	expansion=50.000
+speechnorm.fall=fallMin	speechnorm	fall=0.000
+speechnorm.fall=fallMax	speechnorm	fall=1.000
+speechnorm.peak=peakMin	speechnorm	peak=0.000
+speechnorm.peak=peakMax	speechnorm	peak=1.000
+speechnorm.raise=raiseMin	speechnorm	raise=0.000
+speechnorm.raise=raiseMax	speechnorm	raise=1.000
+speechnorm.rms=rmsMin	speechnorm	
+speechnorm.rms=rmsMax	speechnorm	rms=1.000
+speechnorm.threshold=thresholdMax	speechnorm	threshold=1.000
+stereotools.balance_in=balanceInMin	stereotools	balance_in=-1.000
+stereotools.balance_in=balanceInMax	stereotools	balance_in=1.000
+stereotools.balance_out=balanceOutMin	stereotools	balance_out=-1.000
+stereotools.balance_out=balanceOutMax	stereotools	balance_out=1.000
+stereotools.base=baseMin	stereotools	base=-1.000
+stereotools.base=baseMax	stereotools	base=1.000
+stereotools.delay=delayMin	stereotools	delay=-20.000
+stereotools.delay=delayMax	stereotools	delay=20.000
+stereotools.level_in=levelInMin	stereotools	level_in=0.015625
+stereotools.level_in=levelInMax	stereotools	level_in=64.000
+stereotools.level_out=levelOutMin	stereotools	level_out=0.015625
+stereotools.level_out=levelOutMax	stereotools	level_out=64.000
+stereotools.mlev=mlevMin	stereotools	mlev=0.015625
+stereotools.mlev=mlevMax	stereotools	mlev=64.000
+stereotools.mpan=mpanMin	stereotools	mpan=-1.000
+stereotools.mpan=mpanMax	stereotools	mpan=1.000
+stereotools.phase=phaseMin	stereotools	
+stereotools.phase=phaseMax	stereotools	phase=360.000
+stereotools.sbal=sbalMin	stereotools	sbal=-1.000
+stereotools.sbal=sbalMax	stereotools	sbal=1.000
+stereotools.sclevel=sclevelMax	stereotools	sclevel=100.000
+stereotools.slev=slevMin	stereotools	slev=0.015625
+stereotools.slev=slevMax	stereotools	slev=64.000
+stereowiden.crossfeed=crossfeedMin	stereowiden	crossfeed=0.000
+stereowiden.crossfeed=crossfeedMax	stereowiden	crossfeed=0.800
+stereowiden.delay=delayMin	stereowiden	delay=1.000
+stereowiden.delay=delayMax	stereowiden	delay=100.000
+stereowiden.drymix=drymixMin	stereowiden	drymix=0.000
+stereowiden.drymix=drymixMax	stereowiden	drymix=1.000
+stereowiden.feedback=feedbackMin	stereowiden	feedback=0.000
+stereowiden.feedback=feedbackMax	stereowiden	feedback=0.900
+surround.allx=allxMin	surround	
+surround.allx=allxMax	surround	allx=15.000
+surround.ally=allyMax	surround	ally=15.000
+surround.angle=angleMin	surround	angle=0.000
+surround.angle=angleMax	surround	angle=360.000
+surround.bc_in=bcInMin	surround	bc_in=0.000
+surround.bc_in=bcInMax	surround	bc_in=10.000
+surround.bc_out=bcOutMin	surround	bc_out=0.000
+surround.bc_out=bcOutMax	surround	bc_out=10.000
+surround.bcx=bcxMin	surround	bcx=0.060
+surround.bcx=bcxMax	surround	bcx=15.000
+surround.bcy=bcyMin	surround	bcy=0.060
+surround.bcy=bcyMax	surround	bcy=15.000
+surround.bl_in=blInMin	surround	bl_in=0.000
+surround.bl_in=blInMax	surround	bl_in=10.000
+surround.bl_out=blOutMin	surround	bl_out=0.000
+surround.bl_out=blOutMax	surround	bl_out=10.000
+surround.blx=blxMin	surround	blx=0.060
+surround.blx=blxMax	surround	blx=15.000
+surround.bly=blyMin	surround	bly=0.060
+surround.bly=blyMax	surround	bly=15.000
+surround.br_in=brInMin	surround	br_in=0.000
+surround.br_in=brInMax	surround	br_in=10.000
+surround.br_out=brOutMin	surround	br_out=0.000
+surround.br_out=brOutMax	surround	br_out=10.000
+surround.brx=brxMin	surround	brx=0.060
+surround.brx=brxMax	surround	brx=15.000
+surround.bry=bryMin	surround	bry=0.060
+surround.bry=bryMax	surround	bry=15.000
+surround.fc_in=fcInMin	surround	fc_in=0.000
+surround.fc_in=fcInMax	surround	fc_in=10.000
+surround.fc_out=fcOutMin	surround	fc_out=0.000
+surround.fc_out=fcOutMax	surround	fc_out=10.000
+surround.fcx=fcxMin	surround	fcx=0.060
+surround.fcx=fcxMax	surround	fcx=15.000
+surround.fcy=fcyMin	surround	fcy=0.060
+surround.fcy=fcyMax	surround	fcy=15.000
+surround.fl_in=flInMin	surround	fl_in=0.000
+surround.fl_in=flInMax	surround	fl_in=10.000
+surround.fl_out=flOutMin	surround	fl_out=0.000
+surround.fl_out=flOutMax	surround	fl_out=10.000
+surround.flx=flxMin	surround	flx=0.060
+surround.flx=flxMax	surround	flx=15.000
+surround.fly=flyMin	surround	fly=0.060
+surround.fly=flyMax	surround	fly=15.000
+surround.focus=focusMin	surround	focus=-1.000
+surround.focus=focusMax	surround	focus=1.000
+surround.fr_in=frInMin	surround	fr_in=0.000
+surround.fr_in=frInMax	surround	fr_in=10.000
+surround.fr_out=frOutMin	surround	fr_out=0.000
+surround.fr_out=frOutMax	surround	fr_out=10.000
+surround.frx=frxMin	surround	frx=0.060
+surround.frx=frxMax	surround	frx=15.000
+surround.fry=fryMin	surround	fry=0.060
+surround.fry=fryMax	surround	fry=15.000
+surround.level_in=levelInMin	surround	level_in=0.000
+surround.level_in=levelInMax	surround	level_in=10.000
+surround.level_out=levelOutMin	surround	level_out=0.000
+surround.level_out=levelOutMax	surround	level_out=10.000
+surround.lfe_high=lfeHighMin	surround	lfe_high=0
+surround.lfe_high=lfeHighMax	surround	lfe_high=512
+surround.lfe_in=lfeInMin	surround	lfe_in=0.000
+surround.lfe_in=lfeInMax	surround	lfe_in=10.000
+surround.lfe_low=lfeLowMin	surround	lfe_low=0
+surround.lfe_low=lfeLowMax	surround	lfe_low=256
+surround.lfe_out=lfeOutMin	surround	lfe_out=0.000
+surround.lfe_out=lfeOutMax	surround	lfe_out=10.000
+surround.overlap=overlapMin	surround	overlap=0.000
+surround.overlap=overlapMax	surround	overlap=1.000
+surround.sl_in=slInMin	surround	sl_in=0.000
+surround.sl_in=slInMax	surround	sl_in=10.000
+surround.sl_out=slOutMin	surround	sl_out=0.000
+surround.sl_out=slOutMax	surround	sl_out=10.000
+surround.slx=slxMin	surround	slx=0.060
+surround.slx=slxMax	surround	slx=15.000
+surround.sly=slyMin	surround	sly=0.060
+surround.sly=slyMax	surround	sly=15.000
+surround.smooth=smoothMax	surround	smooth=1.000
+surround.sr_in=srInMin	surround	sr_in=0.000
+surround.sr_in=srInMax	surround	sr_in=10.000
+surround.sr_out=srOutMin	surround	sr_out=0.000
+surround.sr_out=srOutMax	surround	sr_out=10.000
+surround.srx=srxMin	surround	srx=0.060
+surround.srx=srxMax	surround	srx=15.000
+surround.sry=sryMin	surround	sry=0.060
+surround.sry=sryMax	surround	sry=15.000
+surround.win_size=winSizeMin	surround	win_size=1024
+surround.win_size=winSizeMax	surround	win_size=65536
+tiltshelf.blocksize=blocksizeMin	tiltshelf	
+tiltshelf.blocksize=blocksizeMax	tiltshelf	blocksize=32768
+tiltshelf.frequency=frequencyMin	tiltshelf	frequency=0.000
+tiltshelf.frequency=frequencyMax	tiltshelf	frequency=999999.000
+tiltshelf.gain=gainMin	tiltshelf	gain=-900.000
+tiltshelf.gain=gainMax	tiltshelf	gain=900.000
+tiltshelf.mix=mixMin	tiltshelf	mix=0.000
+tiltshelf.poles=polesMin	tiltshelf	poles=1
+tiltshelf.width=widthMin	tiltshelf	width=0.000
+tiltshelf.width=widthMax	tiltshelf	width=99999.000
+treble.blocksize=blocksizeMin	treble	
+treble.blocksize=blocksizeMax	treble	blocksize=32768
+treble.frequency=frequencyMin	treble	frequency=0.000
+treble.frequency=frequencyMax	treble	frequency=999999.000
+treble.gain=gainMin	treble	gain=-900.000
+treble.gain=gainMax	treble	gain=900.000
+treble.mix=mixMin	treble	mix=0.000
+treble.poles=polesMin	treble	poles=1
+treble.width=widthMin	treble	width=0.000
+treble.width=widthMax	treble	width=99999.000
+tremolo.d=dMin	tremolo	d=0.000
+tremolo.d=dMax	tremolo	d=1.000
+tremolo.f=fMin	tremolo	f=0.100
+tremolo.f=fMax	tremolo	f=20000.000
+vibrato.d=dMin	vibrato	d=0.000
+vibrato.d=dMax	vibrato	d=1.000
+vibrato.f=fMin	vibrato	f=0.100
+vibrato.f=fMax	vibrato	f=20000.000
+virtualbass.cutoff=cutoffMin	virtualbass	cutoff=100.000
+virtualbass.cutoff=cutoffMax	virtualbass	cutoff=500.000
+virtualbass.strength=strengthMin	virtualbass	strength=0.500
+virtualbass.strength=strengthMax	virtualbass	
+acontrast.defaults	acontrast	
+adeclick.defaults	adeclick	
+adeclip.defaults	adeclip	
+adelay.defaults	adelay	
+adenorm.defaults	adenorm	
+aderivative.defaults	aderivative	
+adrc.defaults	adrc	
+adynamicsmooth.defaults	adynamicsmooth	
+aecho.defaults	aecho	
+aemphasis.defaults	aemphasis	
+aeval.defaults	aeval	exprs=val(0)|val(1)
+aeval.preset Mute	aeval	exprs=0|0
+aeval.preset Mono sum	aeval	exprs=0.5*val(0)+0.5*val(1)|0.5*val(0)+0.5*val(1)
+aeval.preset Invert phase	aeval	exprs=-val(0)|-val(1)
+afftfilt.defaults	afftfilt	
+aformat.defaults	aformat	
+aintegral.defaults	aintegral	
+anequalizer.defaults	anequalizer	
+aphaser.defaults	aphaser	
+asetrate.defaults	asetrate	
+atempo.defaults	atempo	
+atilt.defaults	atilt	
+channelmap.defaults	channelmap	map=0|1
+channelmap.preset Swap (1|0)	channelmap	map=1|0
+chorus.defaults	chorus	decays=0.4|0.32:delays=55|60:depths=2|1.3:speeds=0.25|0.4
+chorus.preset Subtle	chorus	decays=0.4|0.3:delays=40|50:depths=1.5|1.0:speeds=0.25|0.4
+chorus.preset Lush	chorus	decays=0.5|0.4|0.3:delays=55|60|70:depths=3|2.5|2:speeds=0.3|0.4|0.5
+chorus.preset Vintage	chorus	decays=0.4:delays=50:depths=2:speeds=0.25
+crystalizer.defaults	crystalizer	
+drmeter.defaults	drmeter	
+earwax.defaults	earwax	
+extrastereo.defaults	extrastereo	
+firequalizer.defaults	firequalizer	
+hdcd.defaults	hdcd	
+mcompand.defaults	mcompand	
+pan.defaults	pan	args='stereo|c0=c0|c1=c1'
+pan.preset Swap L / R	pan	args='stereo|c0=c1|c1=c0'
+pan.preset Mono to both	pan	args='stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1'
+pan.preset Karaoke (center cut)	pan	args='stereo|c0=c0-c1|c1=c1-c0'
+stereowiden.defaults	stereowiden	
+superequalizer.defaults	superequalizer	
+tremolo.defaults	tremolo	
+vibrato.defaults	vibrato	

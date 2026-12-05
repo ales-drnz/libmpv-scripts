@@ -10,11 +10,16 @@
 //   refused   the filter fails to configure;
 //   finite    it configures and every output sample is finite;
 //   cmd-refused  it configures, the first command fails, output is finite;
-//   cmds-ok   every command succeeds and output is finite.
+//   cmds-ok   every command succeeds and output is finite;
+//   safe      anything but a sanitizer report: refused, finite or not.
 // An out of bounds access aborts the case with an ASan report, and a leak
 // ends it with a LeakSanitizer report at exit.
 //
-// Usage: filter_bounds_test <case> | --list
+// --args runs one filter with the given options as a safe case: the sweep
+// of filter_bounds_test.sh --sweep, over the effect corners of the kit.
+// A filter that is not in the build fails it.
+//
+// Usage: filter_bounds_test <case> | --list | --args <filter> <options>
 
 #include <math.h>
 #include <stdio.h>
@@ -27,7 +32,7 @@
 #include <libavutil/frame.h>
 #include <libavutil/samplefmt.h>
 
-enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK };
+enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK, SAFE };
 
 struct testcase {
     const char *name, *filter, *args;
@@ -147,6 +152,10 @@ static int run(const struct testcase *c)
         goto end;
     }
 
+    if (!avfilter_get_by_name(c->filter)) {
+        printf("no filter %s in this build\n", c->filter);
+        goto end;
+    }
     ret = avfilter_graph_create_filter(&flt, avfilter_get_by_name(c->filter), "flt",
                                        c->args, NULL, graph);
     if (ret >= 0)
@@ -156,7 +165,7 @@ static int run(const struct testcase *c)
     if (ret >= 0)
         ret = avfilter_graph_config(graph, NULL);
     if (ret < 0) {
-        if (c->expect == REFUSED) {
+        if (c->expect == REFUSED || c->expect == SAFE) {
             printf("refused (%s)\n", av_err2str(ret));
             status = 0;
         } else {
@@ -194,10 +203,18 @@ static int run(const struct testcase *c)
         ret = drain(sink, out);
     if (ret < 0) {
         printf("processing failed (%s)\n", av_err2str(ret));
+        status = c->expect != SAFE;
         goto end;
     }
 
     switch (c->expect) {
+    case SAFE:
+        if (nonfinite)
+            printf("%d samples not finite\n", nonfinite);
+        else
+            printf("output finite\n");
+        status = 0;
+        break;
     case REFUSED:
         printf("accepted, %d samples not finite\n", nonfinite);
         break;
@@ -238,8 +255,12 @@ int main(int argc, char **argv)
 {
     int n = sizeof(cases) / sizeof(cases[0]);
 
+    if (argc == 4 && !strcmp(argv[1], "--args")) {
+        const struct testcase c = {"args", argv[2], argv[3], SAFE};
+        return run(&c);
+    }
     if (argc != 2) {
-        fprintf(stderr, "usage: %s <case> | --list\n", argv[0]);
+        fprintf(stderr, "usage: %s <case> | --list | --args <filter> <options>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[1], "--list")) {

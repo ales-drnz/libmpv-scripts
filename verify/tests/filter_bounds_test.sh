@@ -15,14 +15,34 @@
 # work dir is wiped first. Needs clang (CC and FFMPEG_TOOLCHAIN override it,
 # e.g. gcc and gcc-asan), make and pkg-config. About two minutes at JOBS=4.
 #
-# Usage: bash verify/tests/filter_bounds_test.sh [--pristine] <work dir> [ffmpeg tarball]
+# --sweep <file> runs, instead of the cases, every line of <file>: a name, a
+# filter and its options, separated by tabs (options may be empty). It
+# builds every filter of the release (AUDIO_FILTERS) and runs each line in
+# its own process, JOBS at a time: a line fails only on a sanitizer report
+# or a filter missing from the build, and a line still running after
+# SWEEP_TIMEOUT seconds (default 60) is listed apart, since a filter that
+# pads forever (apad) never ends. mpv_audio_kit writes the corners and
+# presets of its typed effects in this form (tool/asan/af_corners.sh), and
+# kit_af_corners.tsv beside this script is the copy the CI runs, written
+# again when the kit's effects change.
+#
+# Usage: bash verify/tests/filter_bounds_test.sh [--pristine] [--sweep <file>] <work dir> [ffmpeg tarball]
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+USAGE="usage: filter_bounds_test.sh [--pristine] [--sweep <file>] <work dir> [ffmpeg tarball]"
 PRISTINE=0
-if [[ "${1:-}" == "--pristine" ]]; then PRISTINE=1; shift; fi
-WORK="${1:?usage: filter_bounds_test.sh [--pristine] <work dir> [ffmpeg tarball]}"
+SWEEP=""
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --pristine) PRISTINE=1; shift ;;
+    --sweep) SWEEP="$(cd "$(dirname "${2:?$USAGE}")" && pwd)/$(basename "$2")"; shift 2 ;;
+    *) echo "$USAGE" >&2; exit 2 ;;
+  esac
+done
+[[ -z "$SWEEP" || -f "$SWEEP" ]] || { echo "FAIL: no sweep file $SWEEP"; exit 1; }
+WORK="${1:?$USAGE}"
 TARBALL="${2:-}"
 CC="${CC:-clang}"
 JOBS="${JOBS:-4}"
@@ -50,6 +70,11 @@ else
 fi
 
 FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,chorus,compand,crossfeed,dynaudnorm,mcompand,pan"
+if [[ -n "$SWEEP" ]]; then
+  # shellcheck source=/dev/null
+  source "$ROOT/scripts/shared/_audio_only.sh"
+  FILTERS+=",$AUDIO_FILTERS"
+fi
 (
   cd "$WORK/build"
   "$SRC/configure" --prefix="$WORK/prefix" --cc="$CC" --toolchain="${FFMPEG_TOOLCHAIN:-clang-asan}" \
@@ -65,6 +90,42 @@ export PKG_CONFIG_PATH="$WORK/prefix/lib/pkgconfig"
 # shellcheck disable=SC2046
 "$CC" -fsanitize=address -g -O1 "$ROOT/verify/tests/filter_bounds_test.c" -o "$WORK/filter_bounds_test" \
   $(pkg-config --cflags --static --libs libavfilter)
+
+if [[ -n "$SWEEP" ]]; then
+  # One line of the sweep file, by number, in its own process.
+  sweep_one() {
+    local n="$1" name filter opts rc
+    IFS=$'\t' read -r name filter opts < <(sed -n "${n}p" "$SWEEP")
+    ASAN_OPTIONS=detect_leaks=1 timeout "${SWEEP_TIMEOUT:-60}" "$WORK/filter_bounds_test" \
+      --args "$filter" "$opts" > "$WORK/sweep/$n.out" 2> "$WORK/sweep/$n.err"
+    rc=$?
+    printf '%s\t%s\t%s=%s\n' "$rc" "$name" "$filter" "$opts" > "$WORK/sweep/$n.rc"
+  }
+  export -f sweep_one
+  export SWEEP WORK
+  mkdir -p "$WORK/sweep"
+  lines="$(grep -c . "$SWEEP")"
+  seq 1 "$(wc -l < "$SWEEP")" | xargs -P "$JOBS" -I{} bash -c 'sweep_one {}'
+  FAILS=0 SLOW=0
+  for rcf in "$WORK"/sweep/*.rc; do
+    IFS=$'\t' read -r rc name entry < "$rcf"
+    n="$(basename "$rcf" .rc)"
+    [[ -n "$name" ]] || continue
+    if (( rc == 0 )); then continue; fi
+    if (( rc == 124 )); then
+      echo "slow $name: $entry still running after ${SWEEP_TIMEOUT:-60} s"
+      SLOW=$((SLOW + 1))
+      continue
+    fi
+    report="$(grep -m1 -E 'ERROR: (Address|Leak)Sanitizer' "$WORK/sweep/$n.err" || true)"
+    frame="$(grep -m1 -E '#[0-9]+ .* in [a-z_0-9]+ .*libav' "$WORK/sweep/$n.err" | sed -E 's/.* in ([a-z_0-9]+) .*\/([^/]+:[0-9]+).*/\1 \2/' || true)"
+    echo "FAIL $name: $entry: exit $rc ${report:+${report#*ERROR: } }${frame:+at $frame }$(cat "$WORK/sweep/$n.out")"
+    FAILS=$((FAILS + 1))
+  done
+  echo "$lines line(s), $FAILS failed, $SLOW still running at the timeout"
+  (( FAILS == 0 )) || exit 1
+  exit 0
+fi
 
 FAILS=0
 while read -r name; do
