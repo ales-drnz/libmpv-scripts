@@ -17,8 +17,8 @@
 export MPV_VERSION="${MPV_VERSION:-0.42.0}"
 # The mpv_audio_kit release these binaries ship as (GitHub release
 # libmpv-<release>). Baked into mpv's own version string, so a running app
-# can tell which build it loaded: mpv-version reads "mpv v0.42.0+r27".
-export LIBMPV_RELEASE="${LIBMPV_RELEASE:-r27}"
+# can tell which build it loaded: mpv-version reads "mpv v0.42.0+r28".
+export LIBMPV_RELEASE="${LIBMPV_RELEASE:-r28}"
 export FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.3}"
 
 # ── Subtitle / font / text shaping (libass + pulls) ──────────────────────────
