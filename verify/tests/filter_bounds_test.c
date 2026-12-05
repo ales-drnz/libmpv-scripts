@@ -69,6 +69,8 @@ static const struct testcase cases[] = {
     // F197: commands that leaked the expression they replaced.
     {"dynaudnorm-curve-commands", "dynaudnorm", "curve=p", CMDS_OK, "maxgain", {"5", "6", "7"}},
     {"adrc-transfer-commands", "adrc", "", CMDS_OK, "transfer", {"p*0.5", "p*0.6", "p*0.7"}},
+    // A block size past what is left at the end: the last block comes short.
+    {"crossfeed-short-last-block", "crossfeed", "block_size=32768", FINITE},
     // Values that must keep working.
     {"compand-valid", "compand", "attacks=0.3|0.3:decays=0.8|0.8:points=-90/-90|-70/-70|-30/-9|0/-3", FINITE},
     {"aiir-valid", "aiir", "zeros=0.5+0i 0.5-0i:poles=0.2+0.1i 0.2-0.1i", FINITE},
@@ -83,6 +85,7 @@ static const struct testcase cases[] = {
     {"adelay-valid-command", "adelay", "delays=10|20", CMDS_OK, "delays", {"30|40", "5|5"}},
     {"dynaudnorm-bad-curve-command", "dynaudnorm", "curve=p", CMD_REFUSED, "curve", {"("}},
     {"adrc-valid", "adrc", "transfer=p*0.8", FINITE},
+    {"crossfeed-valid", "crossfeed", "block_size=1024", FINITE},
 };
 
 #define RATE 48000

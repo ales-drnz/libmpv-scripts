@@ -37,6 +37,10 @@ the error the filter already gives for other bad input:
   - af_dynaudnorm.c, af_adrc.c: every command reparsed the curve or the
     transfer expression over the old one without freeing it. The new
     expression replaces the old one only when it parses.
+  - af_crossfeed.c: with a block_size, the last block of a stream comes
+    short (ff_inlink_consume_samples hands over what is left at the end),
+    and the filter read a whole block of it. The missing samples are
+    silence, and the output keeps the length of the input.
 
 Two fixes of earlier versions of this patch are upstream from FFmpeg 8.1.3
 and are no longer here: the range checks of af_aecho.c are written so that
@@ -256,6 +260,45 @@ EDITS = {
         '            s->expr = expr;\n'
         '        }\n'
         '    }\n',
+    )],
+    'libavfilter/af_crossfeed.c': [(
+        '        double *msrc = s->mid;\n'
+        '        double w1 = s->w1;\n'
+        '        double w2 = s->w2;\n'
+        '\n'
+        '        for (int n = 0; n < out->nb_samples; n++, src += 2) {\n'
+        '            mdst[n] = (src[0] + src[1]) * level_in * .5;\n'
+        '            sdst[n] = (src[0] - src[1]) * level_in * .5;\n'
+        '        }\n',
+        '        double *msrc = s->mid;\n'
+        '        double w1 = s->w1;\n'
+        '        double w2 = s->w2;\n'
+        '        /* ' + MARKER + ': the last block of a stream comes short;\n'
+        '         * what it lacks is silence. */\n'
+        '        const int nb_in = FFMIN(in->nb_samples, out->nb_samples);\n'
+        '\n'
+        '        for (int n = 0; n < nb_in; n++, src += 2) {\n'
+        '            mdst[n] = (src[0] + src[1]) * level_in * .5;\n'
+        '            sdst[n] = (src[0] - src[1]) * level_in * .5;\n'
+        '        }\n'
+        '        for (int n = nb_in; n < out->nb_samples; n++)\n'
+        '            mdst[n] = sdst[n] = 0.;\n',
+    ), (
+        '        src = (const double *)in->data[0];\n'
+        '        ssrc = s->side[1];\n'
+        '        for (int n = 0; n < out->nb_samples; n++, src += 2, dst += 2) {\n'
+        '            if (ctx->is_disabled) {\n'
+        '                dst[0] = src[0];\n'
+        '                dst[1] = src[1];\n'
+        '            } else {\n',
+        '        src = (const double *)in->data[0];\n'
+        '        ssrc = s->side[1];\n'
+        '        for (int n = 0; n < out->nb_samples; n++, dst += 2) {\n'
+        '            /* ' + MARKER + ': as above, src only within the input. */\n'
+        '            if (ctx->is_disabled) {\n'
+        '                dst[0] = n < nb_in ? src[2 * n] : 0.;\n'
+        '                dst[1] = n < nb_in ? src[2 * n + 1] : 0.;\n'
+        '            } else {\n',
     )],
 }
 
