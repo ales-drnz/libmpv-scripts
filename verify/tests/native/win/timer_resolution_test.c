@@ -24,8 +24,9 @@
 //   MPV_HRT=always   at least one call
 //   MPV_HRT=perwait  at least one call, during playback
 // The two controls show that the counter sees the calls of this build; a
-// DLL without the patch fails on the first line. It prints RESULT PASS and
-// exits 0.
+// DLL without the patch fails on the first line, and a DLL without the
+// import fails too, since nothing it does could be counted. It prints
+// RESULT PASS and exits 0.
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -261,9 +262,13 @@ int main(int argc, char **argv)
         char out[4096];
         long n = run_child(self, dll, dir, cases[i].hrt, out, sizeof out);
         if (n == -1) {
-            // Nothing in the DLL can change the resolution through the
-            // import, so the default cannot pin it either.
-            printf("     the DLL does not import NtSetTimerResolution\n");
+            // Without the import the counter sees no call, the controls
+            // included: the default would pass on a count of nothing.
+            // A build that calls it some other way must be counted
+            // some other way.
+            printf("FAIL the DLL does not import NtSetTimerResolution: "
+                   "the counter cannot see the calls\n");
+            failures++;
             break;
         }
         if (n == -2) {

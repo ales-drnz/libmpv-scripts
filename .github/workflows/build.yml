@@ -696,6 +696,9 @@ jobs:
           docker run --rm -v "$PWD:/scripts" -w /scripts \
             mpv-build-verify bash verify/tests/native/win/run_wine.sh \
             builds/release/libmpv_windows-x86_64.dll builds/wine-tests
+          docker run --rm -v "$PWD:/scripts" -w /scripts \
+            mpv-build-verify bash verify/tests/native/win/noimport_check.sh \
+            builds/wine-noimport
       # L12 on webOS binds the 32-bit glibc of the NDK's multilib sysroot,
       # which verify took out of the NDK above.
       - name: webOS L12 on the 32-bit userland
