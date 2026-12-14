@@ -70,9 +70,13 @@ int main(int argc, char **argv)
     }
     if (f)
         fclose(f);
-    if (!strcmp(argv[1], "overcut"))
-        mt_check(from0 > 3, "the re-open downloads the file (%d GETs from the start)",
-                 from0);
+    // The cut against the pass: under valgrind the player's open is cut
+    // before the pass reads, and nothing is opened again.
+    if (!strcmp(argv[1], "overcut")) {
+        if (mt_real_time("the re-open after the cut"))
+            mt_check(from0 > 3, "the re-open downloads the file (%d GETs from "
+                     "the start)", from0);
+    }
     else
         mt_check(from0 <= 3, "no second download (%d GETs from the start)", from0);
     an_wave_free(&w);

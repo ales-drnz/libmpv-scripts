@@ -246,8 +246,11 @@ int main(int argc, char **argv)
         if (!strcmp(mode, "short")) {
             mt_check(w.bins == w.total_bins, "every bin of the axis (%d of %lld)",
                      w.bins, (long long)w.total_bins);
-            mt_check(eof_at_ready == 0, "ready before the end of the stream was "
-                     "cached (%d)", eof_at_ready);
+            // The scan against the download of the cache: under valgrind
+            // the stream is cached before the scan ends.
+            if (mt_real_time("ready before the end of the stream was cached"))
+                mt_check(eof_at_ready == 0, "ready before the end of the stream "
+                         "was cached (%d)", eof_at_ready);
         }
         if (!strcmp(mode, "long"))
             // 30 s of a 45 s axis of 2000 bins.

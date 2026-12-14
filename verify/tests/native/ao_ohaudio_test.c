@@ -899,7 +899,9 @@ int main(int argc, char **argv)
         check(played_count() > p0 + RATE / 4, "it plays again (%d frames)", played_count() - p0);
         check_whole(0, "across the interruption");
         sleep_ms(1200);
-        check_delay(mode, since, 5, 15);
+        // valgrind holds back the first timestamp after the resume.
+        if (mt_real_time("the delay from the resume"))
+            check_delay(mode, since, 5, 15);
     } else if (!strcmp(mode, "shared")) {
         system_interrupt(AUDIOSTREAM_INTERRUPT_SHARE, AUDIOSTREAM_INTERRUPT_HINT_PAUSE);
         int p0 = played_count();
