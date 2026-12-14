@@ -408,7 +408,7 @@ dynaudnorm.gausssize=gausssizeMin	dynaudnorm	gausssize=3
 dynaudnorm.gausssize=gausssizeMax	dynaudnorm	gausssize=301
 dynaudnorm.maxgain=maxgainMin	dynaudnorm	maxgain=1.000
 dynaudnorm.maxgain=maxgainMax	dynaudnorm	maxgain=100.000
-dynaudnorm.overlap=overlapMax	dynaudnorm	overlap=1.000
+dynaudnorm.overlap=overlapMax	dynaudnorm	overlap=0.990
 dynaudnorm.peak=peakMin	dynaudnorm	peak=0.000
 dynaudnorm.peak=peakMax	dynaudnorm	peak=1.000
 dynaudnorm.targetrms=targetrmsMax	dynaudnorm	targetrms=1.000

@@ -19,9 +19,10 @@
 # filter and its options, separated by tabs (options may be empty). It
 # builds every filter of the release (AUDIO_FILTERS) and runs each line in
 # its own process, JOBS at a time: a line fails only on a sanitizer report
-# or a filter missing from the build, and a line still running after
-# SWEEP_TIMEOUT seconds (default 60) is listed apart, since a filter that
-# pads forever (apad) never ends. mpv_audio_kit writes the corners and
+# or a filter missing from the build, or when it is still running after
+# SWEEP_TIMEOUT seconds (default 60): a filter that slow stutters in a
+# player, or hangs. The filters of SWEEP_ENDLESS (default apad, which pads
+# forever by design) are listed apart instead. mpv_audio_kit writes the corners and
 # presets of its typed effects in this form (tool/asan/af_corners.sh), and
 # kit_af_corners.tsv beside this script is the copy the CI runs, written
 # again when the kit's effects change.
@@ -113,8 +114,13 @@ if [[ -n "$SWEEP" ]]; then
     [[ -n "$name" ]] || continue
     if (( rc == 0 )); then continue; fi
     if (( rc == 124 )); then
-      echo "slow $name: $entry still running after ${SWEEP_TIMEOUT:-60} s"
-      SLOW=$((SLOW + 1))
+      if [[ " ${SWEEP_ENDLESS:-apad} " == *" ${entry%%=*} "* ]]; then
+        echo "endless $name: $entry still running after ${SWEEP_TIMEOUT:-60} s"
+        SLOW=$((SLOW + 1))
+      else
+        echo "FAIL $name: $entry: still running after ${SWEEP_TIMEOUT:-60} s"
+        FAILS=$((FAILS + 1))
+      fi
       continue
     fi
     report="$(grep -m1 -E 'ERROR: (Address|Leak)Sanitizer' "$WORK/sweep/$n.err" || true)"
@@ -122,7 +128,7 @@ if [[ -n "$SWEEP" ]]; then
     echo "FAIL $name: $entry: exit $rc ${report:+${report#*ERROR: } }${frame:+at $frame }$(cat "$WORK/sweep/$n.out")"
     FAILS=$((FAILS + 1))
   done
-  echo "$lines line(s), $FAILS failed, $SLOW still running at the timeout"
+  echo "$lines line(s), $FAILS failed, $SLOW endless by design"
   (( FAILS == 0 )) || exit 1
   exit 0
 fi
