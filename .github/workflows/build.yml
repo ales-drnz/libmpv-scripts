@@ -688,6 +688,14 @@ jobs:
             -v "$PWD:/scripts" -w /scripts \
             -v "$sysroot:/ndk-sysroot:ro" \
             mpv-build-verify bash scripts/verify_binaries.sh
+      # The Windows tests of verify/tests/native/win on the x86_64 DLL under
+      # Wine: playlist-prev-playlist between playlists, and the timer
+      # resolution the DLL leaves alone (mpv_audio_kit #12).
+      - name: Windows DLL under Wine
+        run: |
+          docker run --rm -v "$PWD:/scripts" -w /scripts \
+            mpv-build-verify bash verify/tests/native/win/run_wine.sh \
+            builds/release/libmpv_windows-x86_64.dll builds/wine-tests
       # L12 on webOS binds the 32-bit glibc of the NDK's multilib sysroot,
       # which verify took out of the NDK above.
       - name: webOS L12 on the 32-bit userland
