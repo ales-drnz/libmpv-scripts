@@ -90,11 +90,11 @@
 // At each park on a read error with the seekable cache, eof-cached of
 // demuxer-cache-state reads no (the cached range ends on the error, not at
 // the end of the file), and yes at the real end.
-// A reply with an error status to the resume (503, 403), and a chunked
-// stream that stops before its last chunk, end as EOF in upstream http.c
-// whatever mpv does: patch_ffmpeg_http_read_errors.py, checked by
-// network_test.sh. No mode here reads a chunked stream: the FFmpeg of
-// run.sh decides those ends alone (9.0 ends even a whole one with EIO).
+// A reply with an error status to the resume (503, 403) ends the retries
+// early in upstream http.c whatever mpv does:
+// patch_ffmpeg_http_read_errors.py, checked by network_test.sh. No mode
+// here reads a chunked stream: the FFmpeg of run.sh decides those ends
+// alone (9.0 before 9.0.3 ends even a whole one with EIO).
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dlfcn.h>

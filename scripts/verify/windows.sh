@@ -88,7 +88,9 @@ _pe_imports() {
 #       patch_timer_resolution.py governs. That fails.
 #   NtSetTimerResolution  imported, and only reported: mpv keeps the call
 #       for MPV_HRT=always and perwait, and the patch makes never the
-#       default, which the import table cannot tell from a build without it.
+#       default, which the import table cannot tell from a build without it:
+#       verify/tests/native/win/timer_resolution_test.c counts the calls
+#       under Wine, in the Verify job of build.yml.
 # CreateWaitableTimerExW stays: its high resolution timers belong to one
 # wait each and leave the system's resolution alone.
 # Args: $1 = artifact path

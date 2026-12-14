@@ -9,26 +9,30 @@
 //                 503 with Content-Length 0. With reconnect=1 and
 //                 reconnect_delay_max=1 (mpv uses 7) the reads end with
 //                 EIO after the retries (patch_ffmpeg_http_read_errors.py);
-//                 upstream ends them with AVERROR_EOF, as a complete file.
+//                 upstream 9.0.3 ends them at the first refused resume with
+//                 its error, without the retries (9.0.2: AVERROR_EOF, as a
+//                 complete file).
 //   http-resume   the same cut, the resume served: every byte, then
 //                 AVERROR_EOF (control).
 //   http-nolength the whole file without Content-Length, so its end is the
-//                 close, from a server with Range support: http.c takes the
-//                 close for a cut, reconnects past the end and gets 416,
-//                 which ends the file with AVERROR_EOF. The patch leaves a
-//                 body of unknown size alone, or it would retry it and end
-//                 it with EIO.
+//                 close, from a server with Range support: every byte, then
+//                 AVERROR_EOF (9.0.2 took the close for a cut, reconnected
+//                 past the end and got 416, with the same end). The patch
+//                 leaves a body of unknown size alone, or it would retry it
+//                 and end it with EIO.
 //   http-nolength-norange  the same from a server without Range support:
-//                 no reconnect, and http.c ends even the whole body with
-//                 EIO. An end of unknown place cannot be told from a cut:
-//                 the known limit, also upstream.
+//                 every byte, then AVERROR_EOF (9.0.2 ended even the whole
+//                 body with EIO). An end of unknown place cannot be told
+//                 from a cut: the known limit, also upstream.
 //   chunked-ok    data.bin as a live chunked stream (no Range support),
 //                 closed by its last chunk: every byte, then AVERROR_EOF.
 //   chunked-between  the same stream closed between two chunks, at the
 //                 last boundary before 233287: EIO with the 14 chunks read
-//                 (upstream: AVERROR_EOF, http_get_line() at the close).
+//                 (upstream too from 9.0.3; 9.0.2 gave AVERROR_EOF,
+//                 http_get_line() at the close).
 //   chunked-mid   closed at 233287 inside a chunk, with Connection: close:
-//                 EIO (upstream: an empty read, AVERROR_EOF, no log).
+//                 EIO (upstream too from 9.0.3; 9.0.2 gave an empty read,
+//                 AVERROR_EOF, no log).
 //                 In the three the bytes are those sent once: no reconnect
 //                 starts the stream again (reconnect_streamed is off), and
 //                 network_test.sh checks that the server got one request.
@@ -36,14 +40,15 @@
 //                 from a chunked stream that says Accept-Ranges: bytes, so
 //                 http.c resumes it with a range, and the resume answered 503
 //                 with Content-Length 0: EIO after the retries, as for a body
-//                 of known size (upstream: AVERROR_EOF, the state of the 503
-//                 kept).
+//                 of known size (upstream: the error of the first refused
+//                 resume, the state of the 503 kept).
 //   ranged-resume the mid cut with the resume served (206, chunked): every
 //                 byte, then AVERROR_EOF (control).
 //   ranged-ok     the whole stream with Accept-Ranges, read with
 //                 multiple_requests=1: the last chunk keeps the connection,
-//                 the read after it is taken for premature, and the resume
-//                 at the end gets 416: AVERROR_EOF, not EIO after retries.
+//                 and the read after it ends with AVERROR_EOF on the one
+//                 request, not EIO after retries (9.0.2 took it for
+//                 premature and its resume at the end got 416).
 //   ranged-seek   the same stream without a cut: after 20000 bytes a seek
 //                 to 400000 gets 503 and the reading goes on on the old
 //                 connection, which must still be read as chunked: every
@@ -206,11 +211,6 @@ int main(int argc, char **argv)
             snprintf(msg, sizeof msg, "the bytes sent once, up to the cut (%lld of %lld)",
                      (long long)bytes, (long long)want);
             check(bytes == want, msg);
-        } else if (!strcmp(mode, "http-nolength-norange")) {
-            snprintf(msg, sizeof msg, "the whole body of unknown size ends with EIO (%s)",
-                     av_err2str(r));
-            check(r == AVERROR(EIO), msg);
-            check(bytes == 466574, "every byte");
         } else {
             snprintf(msg, sizeof msg, "the body ends with AVERROR_EOF (%s)", av_err2str(r));
             check(r == AVERROR_EOF, msg);

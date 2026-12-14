@@ -4,7 +4,7 @@
 # Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
 """
-Makes FFmpeg audio filters (8.1.3 and 9.0) refuse values that read or
+Makes FFmpeg audio filters (9.0.3) refuse values that read or
 write out of their buffers, or leak, instead of running with them.
 
 mpv_audio_kit checks the typed effects before they reach mpv, but a
@@ -17,31 +17,31 @@ the error the filter already gives for other bad input:
   - af_aiir.c: zeros or poles of modulus 0 (or infinitely far) left the
     outmost pole or the nearest zero at -1, and the next loop read the
     coefficients at index -2 and -1.
-  - aeval.c: val() clamped the channel only from above, so val(-1) read
-    before the channel array and val(1/0) or val(0/0) indexed it with
-    INT_MIN. A NaN or negative channel now reads 0.
-  - af_chorus.c: the list counts were compared with && instead of ||, so
-    lists of different lengths passed and the shorter ones were read past
-    their end. NaN, a negative delay or depth, or a speed with less than
-    one sample per period moved the modulation index out of the delay
-    line.
+  - af_chorus.c: NaN, a negative delay or depth, or a speed with less
+    than one sample per period moved the modulation index out of the
+    delay line.
   - af_mcompand.c: an empty attack or decay rate ran av_strtok out of
     items and handed NULL to sscanf; a NaN crossover frequency passed its
     range check.
   - af_anequalizer.c: a NaN frequency passed the range check and a band
     that is not finite turned the audio to NaN. It is ignored like a band
     out of range, and refused by the change command.
-  - af_adelay.c: the delays command multiplied the new delay by the
-    sample size with no overflow check, so a huge delay grew the buffer
-    by a few bytes and then cleared gigabytes past it.
   - af_dynaudnorm.c, af_adrc.c: every command reparsed the curve or the
     transfer expression over the old one without freeing it. The new
     expression replaces the old one only when it parses.
+  - af_crossfeed.c: with a block_size, the last block of a stream comes
+    short (ff_inlink_consume_samples hands over what is left at the end),
+    and the filter read a whole block of it. The missing samples are
+    silence, and the output keeps the length of the input.
 
-Two fixes of earlier versions of this patch are upstream from FFmpeg 8.1.3
-and are no longer here: the range checks of af_aecho.c are written so that
-NaN fails them, and af_pan.c refuses an input channel id from MAX_CHANNELS
-up (UNK, UNSD and AMBIn, from 0x200) before it indexes its arrays.
+Fixes of earlier versions of this patch that are upstream are no longer
+here. From FFmpeg 8.1.3: the range checks of af_aecho.c are written so
+that NaN fails them, and af_pan.c refuses an input channel id from
+MAX_CHANNELS up (UNK, UNSD and AMBIn, from 0x200) before it indexes its
+arrays. From 9.0.3: aeval.c clamps a negative or NaN channel, af_chorus.c
+compares the list counts with || and refuses a speed above the sample
+rate, and af_adelay.c checks the size of a new delay before it grows the
+buffer.
 
 Every hunk carries MARKER, a file that already has it is left alone, and
 the files are written only once every anchor has matched exactly once, so
@@ -59,11 +59,6 @@ import anchor  # noqa: E402
 
 
 MARKER = 'MAK_FILTER_BOUNDS_V1'
-
-
-def macro(lines):
-    """Lines of a multi-line macro body, backslash at column 105."""
-    return ''.join(line.ljust(104) + '\\\n' for line in lines)
 
 
 EDITS = {
@@ -115,21 +110,7 @@ EDITS = {
         '                return AVERROR(EINVAL);\n'
         '\n',
     )],
-    'libavfilter/aeval.c': [(
-        '    EvalContext *eval = priv;\n'
-        '    return eval->channel_values[FFMIN((int)ch, eval->nb_in_channels-1)];\n',
-        '    EvalContext *eval = priv;\n'
-        '    /* ' + MARKER + ': a NaN or negative channel reads 0, and the\n'
-        '     * clamp runs on the double, before the cast. */\n'
-        '    if (!(ch >= 0))\n'
-        '        return 0;\n'
-        '    return eval->channel_values[(int)FFMIN(ch, eval->nb_in_channels - 1)];\n',
-    )],
     'libavfilter/af_chorus.c': [(
-        '    if (nb_delays != nb_decays && nb_delays != nb_speeds && nb_delays != nb_depths) {\n',
-        '    /* ' + MARKER + ': || where upstream has &&. */\n'
-        '    if (nb_delays != nb_decays || nb_delays != nb_speeds || nb_delays != nb_depths) {\n',
-    ), (
         '    s->channels = outlink->ch_layout.nb_channels;\n'
         '\n'
         '    for (n = 0; n < s->num_chorus; n++) {\n',
@@ -196,27 +177,6 @@ EDITS = {
         '            !isfinite(width) || !isfinite(gain))\n'
         '            return AVERROR(EINVAL);\n',
     )],
-    'libavfilter/af_adelay.c': [(
-        macro([
-            '        d->delay_index = 0;',
-            '        return 0;',
-            '    }',
-            '',
-            '    samples = (type *) av_fast_realloc(d->samples, &d->samples_size, new_delay * sizeof(type));',
-        ]),
-        macro([
-            '        d->delay_index = 0;',
-            '        return 0;',
-            '    }',
-            '',
-            '    /* ' + MARKER + ': the size below must not wrap. */',
-            '    if (new_delay > SIZE_MAX / sizeof(type)) {',
-            '        return AVERROR(EINVAL);',
-            '    }',
-            '',
-            '    samples = (type *) av_fast_realloc(d->samples, &d->samples_size, new_delay * sizeof(type));',
-        ]),
-    )],
     'libavfilter/af_dynaudnorm.c': [(
         '    if (s->expr_str) {\n'
         '        ret = av_expr_parse(&s->expr, s->expr_str, var_names, NULL, NULL,\n'
@@ -256,6 +216,45 @@ EDITS = {
         '            s->expr = expr;\n'
         '        }\n'
         '    }\n',
+    )],
+    'libavfilter/af_crossfeed.c': [(
+        '        double *msrc = s->mid;\n'
+        '        double w1 = s->w1;\n'
+        '        double w2 = s->w2;\n'
+        '\n'
+        '        for (int n = 0; n < out->nb_samples; n++, src += 2) {\n'
+        '            mdst[n] = (src[0] + src[1]) * level_in * .5;\n'
+        '            sdst[n] = (src[0] - src[1]) * level_in * .5;\n'
+        '        }\n',
+        '        double *msrc = s->mid;\n'
+        '        double w1 = s->w1;\n'
+        '        double w2 = s->w2;\n'
+        '        /* ' + MARKER + ': the last block of a stream comes short;\n'
+        '         * what it lacks is silence. */\n'
+        '        const int nb_in = FFMIN(in->nb_samples, out->nb_samples);\n'
+        '\n'
+        '        for (int n = 0; n < nb_in; n++, src += 2) {\n'
+        '            mdst[n] = (src[0] + src[1]) * level_in * .5;\n'
+        '            sdst[n] = (src[0] - src[1]) * level_in * .5;\n'
+        '        }\n'
+        '        for (int n = nb_in; n < out->nb_samples; n++)\n'
+        '            mdst[n] = sdst[n] = 0.;\n',
+    ), (
+        '        src = (const double *)in->data[0];\n'
+        '        ssrc = s->side[1];\n'
+        '        for (int n = 0; n < out->nb_samples; n++, src += 2, dst += 2) {\n'
+        '            if (ctx->is_disabled) {\n'
+        '                dst[0] = src[0];\n'
+        '                dst[1] = src[1];\n'
+        '            } else {\n',
+        '        src = (const double *)in->data[0];\n'
+        '        ssrc = s->side[1];\n'
+        '        for (int n = 0; n < out->nb_samples; n++, dst += 2) {\n'
+        '            /* ' + MARKER + ': as above, src only within the input. */\n'
+        '            if (ctx->is_disabled) {\n'
+        '                dst[0] = n < nb_in ? src[2 * n] : 0.;\n'
+        '                dst[1] = n < nb_in ? src[2 * n + 1] : 0.;\n'
+        '            } else {\n',
     )],
 }
 

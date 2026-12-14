@@ -9,7 +9,8 @@ iOS lacks the CoreAudio Hardware Abstraction Layer (HAL) that macOS provides.
 This patch applies five changes:
 
 1. ao_avfoundation.m: Comments out macOS-only setAudioOutputDeviceUniqueID
-2. ao_audiounit.m: Removes MixWithOthers (prevents Now Playing on iOS)
+2. ao_audiounit.m, ao_avfoundation.m: The mix options of the session are the
+   app's, not mpv's MixWithOthers (which prevents Now Playing on iOS)
 3. ao.h: Adds iOS stub types for CoreAudio HAL types
 4. ao_coreaudio_utils.c: Guards macOS code, adds iOS stub implementations
 5. ao_audiounit.m, ao_avfoundation.m: Remove the MoviePlayback session mode
@@ -36,18 +37,45 @@ UTILS = 'audio/out/ao_coreaudio_utils.c'
 
 DEVICE_ID = '[p->renderer setAudioOutputDeviceUniqueID:'
 
-# ── 2. ao_audiounit.m: remove MixWithOthers ─────────────────────────────────
+# ── 2. The mix options of the session are the app's ─────────────────────────
 # mpv 0.38+ adds MixWithOthers by default when not in exclusive mode, which
 # prevents iOS from assigning the Now Playing slot to this app (lock screen /
 # Control Center widget never appears). On iOS there is no true exclusive
-# hardware access anyway, so this option has no meaningful effect. The block
-# must go exactly once and leave no use of the option behind: if mpv changes
-# its shape, the build stops instead of shipping a session that mixes.
+# hardware access anyway. An app that wants to mix sets the option on the
+# session itself (mpv_audio_kit: MediaSession.mixWithOthers), and the outputs
+# keep it: audiounit sets the category with the mixing options the session
+# already has, in place of its block, and avfoundation, which set the
+# category with no options and so cleared them, does the same. The block
+# must be replaced exactly once and leave no other use of the option: if mpv
+# changes its shape, the build stops instead of shipping a session that
+# mixes.
 
 MIX = 'AVAudioSessionCategoryOptionMixWithOthers'
+MIX_MARKER = 'MAK_IOS_SESSION_MIX_V1'
 # The if block: if (!(ao->init_flags & AO_INIT_EXCLUSIVE)) { ...MixWithOthers... }
 MIX_BLOCK = (r'\s*if \(!\(ao->init_flags & AO_INIT_EXCLUSIVE\)\)\s*\{[^}]*'
              r'AVAudioSessionCategoryOptionMixWithOthers[^}]*\}')
+MIX_OPTIONS = (
+    '#define MAK_SESSION_MIX_OPTIONS (AVAudioSessionCategoryOptionMixWithOthers'
+    ' | AVAudioSessionCategoryOptionDuckOthers'
+    ' | AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers)\n'
+)
+MIX_COMMENT = (
+    '    /* ' + MIX_MARKER + ': the mixing options the app put on the session\n'
+    '     * stay, and only those (others belong to other categories). mpv set\n'
+    '     * MixWithOthers itself, which took the Now Playing slot. */\n'
+)
+AU_KEEP = (
+    '\n' + MIX_COMMENT + MIX_OPTIONS
+    + '    options = instance.categoryOptions & MAK_SESSION_MIX_OPTIONS;'
+)
+AVF_CATEGORY = '    [instance setCategory:AVAudioSessionCategoryPlayback error:nil];\n'
+AVF_KEEP = (
+    MIX_COMMENT + MIX_OPTIONS
+    + '    [instance setCategory:AVAudioSessionCategoryPlayback\n'
+    '              withOptions:instance.categoryOptions & MAK_SESSION_MIX_OPTIONS\n'
+    '                    error:nil];\n'
+)
 
 # ── 3. ao.h: iOS stub types for CoreAudio HAL ──────────────────────────────
 
@@ -234,11 +262,13 @@ def apply(p):
     if '//' + DEVICE_ID not in p.text(AVF):
         p.edit(AVF, DEVICE_ID, '//' + DEVICE_ID, 'setAudioOutputDeviceUniqueID')
 
-    if MIX in p.text(AU):
-        p.regex(AU, MIX_BLOCK, '', 'MixWithOthers block')
-        if MIX in p.text(AU):
+    if MIX_MARKER not in p.text(AU):
+        p.regex(AU, MIX_BLOCK, lambda _: AU_KEEP, 'MixWithOthers block')
+        if p.text(AU).count(MIX) != 1:
             p.fail(f'{AU}: MixWithOthers still used after the block went; '
                    f'the session code of mpv changed')
+    if MIX_MARKER not in p.text(AVF):
+        p.edit(AVF, AVF_CATEGORY, AVF_KEEP, 'avfoundation setCategory')
 
     if 'TARGET_OS_IPHONE' not in p.text(AOH):
         p.edit(AOH, '#define MPLAYER_AUDIO_OUT_H',

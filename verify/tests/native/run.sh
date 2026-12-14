@@ -192,15 +192,10 @@ CASES=(
 # removes the row.
 OPEN_DEFECTS=()
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
-# the reason, unless the mode is named on the command line. They measure
-# time against playback or a download, and valgrind runs them too slowly:
-# each fails there with no report of memcheck and passes without valgrind.
-MEMCHECK_SLOW=(
-  "analysis_tail_test overcut the open of the player is cut at 400000 bytes before the pass reads, so there is no re-open"
-  "analysis_hint_test short the scan ends after the stream is cached, the test wants it before"
-  "ao_ohaudio_test interrupt the delay is measured from the resume, before the first timestamp valgrind holds back"
-  "ao_ohaudio_test stop the delay is measured from the resume, before the first timestamp valgrind holds back"
-)
+# the reason, unless the mode is named on the command line: a mode that
+# valgrind cannot run at all. A check of a real-time pace is left out by
+# the test itself (mt_real_time of mpv_test.h), and its mode runs.
+MEMCHECK_SLOW=()
 # <test> <arguments>: {mpv} pristine mpv, {ffmpeg} pristine FFmpeg, {src}
 # and {build} the patched tree and its build. The work dir comes last.
 PATCH_TESTS=(

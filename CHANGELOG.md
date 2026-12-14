@@ -1,3 +1,21 @@
+## [0.4.4] - 14-12-2026
+### All platforms
+**Fixed**
+- `crossfeed` with a block size reads only the samples of the last short block, where it read up to 32767 samples past its input. Patch `filter_bounds`.
+
+**Changed**
+- FFmpeg 9.0.3, which fixes `anlmdn` writing past its frame at the end of a stream. The hunks of `filter_bounds` and `http_read_errors` it now carries are gone.
+- The libraries say `mpv v0.42.0+r28`.
+
+### iOS
+**Fixed**
+- The `audiounit` and `avfoundation` outputs keep the mixing options the app put on the audio session. Patch `ios_audio_stubs`.
+
+### Build
+- Verify runs the Windows DLL under Wine: `playlist_prev_test`, and `timer_resolution_test`, which checks that the DLL leaves the system timer resolution alone by default.
+- The ASan job sweeps every filter of the release over the corners of the kit's effects, and a line still running at the timeout fails, `apad` apart.
+- Under memcheck the native tests leave out only their real-time checks, and the four modes skipped before run.
+
 ## [0.4.3] - 24-11-2026
 ### All platforms
 **Added**

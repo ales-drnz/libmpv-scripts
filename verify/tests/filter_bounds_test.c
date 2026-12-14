@@ -10,11 +10,16 @@
 //   refused   the filter fails to configure;
 //   finite    it configures and every output sample is finite;
 //   cmd-refused  it configures, the first command fails, output is finite;
-//   cmds-ok   every command succeeds and output is finite.
+//   cmds-ok   every command succeeds and output is finite;
+//   safe      anything but a sanitizer report: refused, finite or not.
 // An out of bounds access aborts the case with an ASan report, and a leak
 // ends it with a LeakSanitizer report at exit.
 //
-// Usage: filter_bounds_test <case> | --list
+// --args runs one filter with the given options as a safe case: the sweep
+// of filter_bounds_test.sh --sweep, over the effect corners of the kit.
+// A filter that is not in the build fails it.
+//
+// Usage: filter_bounds_test <case> | --list | --args <filter> <options>
 
 #include <math.h>
 #include <stdio.h>
@@ -27,7 +32,7 @@
 #include <libavutil/frame.h>
 #include <libavutil/samplefmt.h>
 
-enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK };
+enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK, SAFE };
 
 struct testcase {
     const char *name, *filter, *args;
@@ -69,6 +74,9 @@ static const struct testcase cases[] = {
     // F197: commands that leaked the expression they replaced.
     {"dynaudnorm-curve-commands", "dynaudnorm", "curve=p", CMDS_OK, "maxgain", {"5", "6", "7"}},
     {"adrc-transfer-commands", "adrc", "", CMDS_OK, "transfer", {"p*0.5", "p*0.6", "p*0.7"}},
+    // A block size past what is left at the end: the last block comes short.
+    {"crossfeed-short-last-block", "crossfeed", "block_size=32768", FINITE},
+    {"anlmdn-short-last-block", "anlmdn", "", FINITE},
     // Values that must keep working.
     {"compand-valid", "compand", "attacks=0.3|0.3:decays=0.8|0.8:points=-90/-90|-70/-70|-30/-9|0/-3", FINITE},
     {"aiir-valid", "aiir", "zeros=0.5+0i 0.5-0i:poles=0.2+0.1i 0.2-0.1i", FINITE},
@@ -83,6 +91,7 @@ static const struct testcase cases[] = {
     {"adelay-valid-command", "adelay", "delays=10|20", CMDS_OK, "delays", {"30|40", "5|5"}},
     {"dynaudnorm-bad-curve-command", "dynaudnorm", "curve=p", CMD_REFUSED, "curve", {"("}},
     {"adrc-valid", "adrc", "transfer=p*0.8", FINITE},
+    {"crossfeed-valid", "crossfeed", "block_size=1024", FINITE},
 };
 
 #define RATE 48000
@@ -143,6 +152,10 @@ static int run(const struct testcase *c)
         goto end;
     }
 
+    if (!avfilter_get_by_name(c->filter)) {
+        printf("no filter %s in this build\n", c->filter);
+        goto end;
+    }
     ret = avfilter_graph_create_filter(&flt, avfilter_get_by_name(c->filter), "flt",
                                        c->args, NULL, graph);
     if (ret >= 0)
@@ -152,7 +165,7 @@ static int run(const struct testcase *c)
     if (ret >= 0)
         ret = avfilter_graph_config(graph, NULL);
     if (ret < 0) {
-        if (c->expect == REFUSED) {
+        if (c->expect == REFUSED || c->expect == SAFE) {
             printf("refused (%s)\n", av_err2str(ret));
             status = 0;
         } else {
@@ -190,10 +203,18 @@ static int run(const struct testcase *c)
         ret = drain(sink, out);
     if (ret < 0) {
         printf("processing failed (%s)\n", av_err2str(ret));
+        status = c->expect != SAFE;
         goto end;
     }
 
     switch (c->expect) {
+    case SAFE:
+        if (nonfinite)
+            printf("%d samples not finite\n", nonfinite);
+        else
+            printf("output finite\n");
+        status = 0;
+        break;
     case REFUSED:
         printf("accepted, %d samples not finite\n", nonfinite);
         break;
@@ -234,8 +255,12 @@ int main(int argc, char **argv)
 {
     int n = sizeof(cases) / sizeof(cases[0]);
 
+    if (argc == 4 && !strcmp(argv[1], "--args")) {
+        const struct testcase c = {"args", argv[2], argv[3], SAFE};
+        return run(&c);
+    }
     if (argc != 2) {
-        fprintf(stderr, "usage: %s <case> | --list\n", argv[0]);
+        fprintf(stderr, "usage: %s <case> | --list | --args <filter> <options>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[1], "--list")) {

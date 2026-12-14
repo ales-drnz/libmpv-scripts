@@ -39,15 +39,26 @@ static void mt_sleep_ms(int ms) { usleep(ms * 1000); }
 //     long a step took) is mt_bound(native, slow): the slow bound is used
 //     under valgrind and is set where valgrind's cost was measured, with
 //     the reason, and still fails on what the check is there to catch.
-//  4. A test of a pace the product keeps in real time against playback or a
-//     download is not scaled: when valgrind cannot keep it, the mode is in
-//     MEMCHECK_SLOW of run.sh, with the reason.
+//  4. A check of a pace the product keeps in real time against playback or
+//     a download is not scaled: under valgrind, which cannot keep it, the
+//     check is left out with mt_real_time() and says so, and the rest of
+//     the mode runs, so memcheck still reads the code it reaches.
 // run.sh sets MAK_TIME_SCALE (10) under valgrind; mt_slow() is 1 without it.
 static double mt_slow(void)
 {
     const char *s = getenv("MAK_TIME_SCALE");
     double f = s ? atof(s) : 1;
     return f >= 1 ? f : 1;
+}
+
+// Whether a check of a real-time pace (rule 4) holds here: false under
+// valgrind, where it prints that the check named what is left out.
+static int mt_real_time(const char *what)
+{
+    if (mt_slow() == 1)
+        return 1;
+    printf("     left out under valgrind, a real-time pace: %s\n", what);
+    return 0;
 }
 
 static double mt_ceil(double secs) { return secs * mt_slow(); }

@@ -100,7 +100,8 @@ HLS_SKIP_NEW = HLS_SKIP + (
 # The end of a segment: whatever read_from_url() returned but data, the
 # segment is closed (or its connection kept) and the next one opened.
 # FFmpeg 9.0 first tries to read the next byte range of the same resource
-# on the open connection (segment_reusable()), for a clean end only.
+# on the open connection (segment_reusable()), for a clean end only; 9.0.3
+# does it within the range it requested (segment_continues()).
 HLS_COUNT = (
     '    /* ' + MARKER + ': the reading ended on an error and not at the end\n'
     '     * of the segment, whose rest is lost. */\n'
@@ -116,6 +117,10 @@ HLS_END = (
     '    if (c->http_persistent &&\n'
     '        seg->key_type == KEY_NONE && av_strstart(seg->url, "http", NULL)) {\n'
     '        v->input_read_done = 1;\n'
+)
+
+HLS_END_903 = (
+    '    if (ret == 0 && segment_continues(seg, next_segment(v), v->input_end)) {\n'
 )
 
 HLS_END_90 = (
@@ -212,13 +217,14 @@ DASH_OPTIONS_END = (
 
 
 def apply(p):
-    # The forms of FFmpeg 9.0 and 8.1.3 come first, then those of 8.1.1.
+    # The forms of FFmpeg 9.0.3, 9.0 and 8.1.3 come first, then those of 8.1.1.
     if p.edits(HLS, [
         ('HLSContext end', HLS_CONTEXT, HLS_CONTEXT_NEW),
         ('segment skipped after seg_max_retry', HLS_SKIP, HLS_SKIP_NEW),
         ('hls_options end', HLS_OPTIONS_END, OPTION + HLS_OPTIONS_END),
     ]):
-        p.optional(HLS, [(HLS_END_90, HLS_COUNT + HLS_END_90),
+        p.optional(HLS, [(HLS_END_903, HLS_COUNT + HLS_END_903),
+                         (HLS_END_90, HLS_COUNT + HLS_END_90),
                          (HLS_END, HLS_COUNT + HLS_END)], 'end of a segment')
     if p.edits(DASH, [
         ('DASHContext end', DASH_CONTEXT, DASH_CONTEXT_NEW),
