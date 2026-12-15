@@ -1,4 +1,4 @@
-/* MAK_AF_COMMAND_ARGS_PATCH_V1 ─── the filter a command reached saved
+/* MAK_AF_COMMAND_ARGS_PATCH_V2 ─── the filter a command reached saved
  * the arguments the command set (filters/f_lavfi.c, f_output_chain.c): its
  * entry in af or vf takes them. af then reads the live value, a chain made
  * again from the option (another track, the next file) starts with it, and

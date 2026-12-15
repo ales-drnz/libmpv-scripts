@@ -164,6 +164,7 @@ CASES=(
   "ohos ao_ohaudio_test - - play pause seek seekrace delay resume keep route fast slow interrupt stop shared error dead nostart release clock stale format"
   "lib pcm_tap_test playback - ch up rate idle"
   "lib gapless_tail_test playback - park gyes last idle nogapless realtime pull"
+  "lib gapless_chain_test playback - none lowpass equalizer alimiter afir two fail prefetch dynaudnorm last rate stop timepos"
   "lib keep_open_park_test playback - pause park nopause stop unload afterend seekend"
   "unit pcm_tap_idle_test - - idle slow pause quiet busy alloc nan"
   "unit tap_ring_test - - grow free flip rearm race nan stale"
@@ -172,7 +173,7 @@ CASES=(
   "lib pcm_loop_test playback - file late ab next abnext off afdrop"
   "lib chapter_list_test playback - meta index observe kit same"
   "lib playlist_no_current_test playback - prev next playing"
-  "lib af_command_args_test playback - prop seek track extern reload next keep rollback order fail labels bridge"
+  "lib af_command_args_test playback - prop seek track extern reload next keep rollback order fail labels bridge gprop gseek gtrack gnext gkeep gforget gpending"
   "lib read_error_test readerror 2000000:233000:drop cutlist"
   "lib read_error_test readerror 2000000:233000:down cutpark"
   "lib read_error_test readerror 2000000:233000:norange norange"
@@ -191,6 +192,14 @@ CASES=(
 # named on the command line (wave_roll_test:stale). A fix of the defect
 # removes the row.
 OPEN_DEFECTS=()
+# The libmpv here links the system FFmpeg. FFmpeg 9.1 (libavformat 63.16)
+# times the first page of a Vorbis Ogg stream from zero when its granules
+# start later: gaplate.ogg reads 0 to 1 s then jumps to 101 s, and the
+# waveform stops at 346 of 2000 bins. The build pins 9.0.3, which reads it
+# right, and FFmpeg master reads it right again (ogg/demuxer/vorbis.c).
+if [[ "$(pkg-config --modversion libavformat 2>/dev/null)" == 63.16.* ]]; then
+  OPEN_DEFECTS+=("analysis_start_test ogg the system FFmpeg 9.1 times the first Vorbis page of gaplate.ogg from zero")
+fi
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
 # valgrind cannot run at all. A check of a real-time pace is left out by

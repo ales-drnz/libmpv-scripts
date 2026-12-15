@@ -1,3 +1,22 @@
+## [0.4.5] - 15-12-2026
+### All platforms
+**Added**
+- `amovie`, `afir`, `headphone`, `asplit` and `amix` in a `lavfi=graph` entry, which mpv still refuses as a direct filter.
+- The `adpcm_ima_wav` decoder, the IMA ADPCM of field recorders and voice memos.
+- An `af-command` to a `lavfi=graph` filter or to `lavfi-bridge` holds across a seek, a track switch and the next file, and one sent before the graph starts is taken. The flag `af-command-replays-graphs` says so. Patch `af_command_args`.
+- The fixes FFmpeg made after 9.0.3 to `headphone`, `amovie` and `amix`. Patch `graph_filters`.
+
+**Fixed**
+- The audio filters go on across a gapless change, so a filter with state no longer clicks at the join of two tracks. Patch `gapless_chain`.
+
+**Changed**
+- The libraries say `mpv v0.42.0+r29`.
+
+### Build
+- `_audio_only.sh` sources four parts, and Tizen, webOS and OHOS share one wrapper toolchain setup. The binaries are the same.
+- The ASan sweep runs whole graphs: 46 corners of `afir` and `headphone`, and the graphs of the kit's convolution and headphone effects.
+- `analysis_start_test` skips its Ogg mode on a system FFmpeg 9.1, whose Vorbis timing is wrong.
+
 ## [0.4.4] - 14-12-2026
 ### All platforms
 **Fixed**

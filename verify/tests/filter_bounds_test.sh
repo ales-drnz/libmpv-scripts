@@ -10,7 +10,8 @@
 # leaks it closes, and valid values that must keep working. An ASan or
 # LeakSanitizer report fails the case.
 #
-# --pristine skips the patch, to see the cases fail on upstream FFmpeg.
+# --pristine skips the patches (filter_bounds and graph_filters), to see the
+# cases fail on upstream FFmpeg.
 # Without a tarball it downloads the pinned one and checks its SHA-256. The
 # work dir is wiped first. Needs clang (CC and FFMPEG_TOOLCHAIN override it,
 # e.g. gcc and gcc-asan), make and pkg-config. About two minutes at JOBS=4.
@@ -25,7 +26,10 @@
 # forever by design) are listed apart instead. mpv_audio_kit writes the corners and
 # presets of its typed effects in this form (tool/asan/af_corners.sh), and
 # kit_af_corners.tsv beside this script is the copy the CI runs, written
-# again when the kit's effects change.
+# again when the kit's effects change. A line whose filter is `graph` gives a
+# whole filter graph from [in] to [out]: graph_corners.tsv runs afir,
+# headphone, asplit and amix that way, on impulse responses made with
+# aevalsrc (amovie needs libavformat, which this build leaves out).
 #
 # Usage: bash verify/tests/filter_bounds_test.sh [--pristine] [--sweep <file>] <work dir> [ffmpeg tarball]
 
@@ -65,16 +69,18 @@ tar -xzf "$TARBALL" -C "$WORK"
 SRC="$WORK/ffmpeg-${FFMPEG_VERSION}"
 
 if (( PRISTINE )); then
-  echo "pristine FFmpeg $FFMPEG_VERSION, patch not applied"
+  echo "pristine FFmpeg $FFMPEG_VERSION, patches not applied"
 else
   python3 "$ROOT/patches/ffmpeg/patch_ffmpeg_filter_bounds.py" "$SRC"
+  python3 "$ROOT/patches/ffmpeg/patch_ffmpeg_graph_filters.py" "$SRC"
 fi
 
 FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,chorus,compand,crossfeed,dynaudnorm,mcompand,pan"
 if [[ -n "$SWEEP" ]]; then
   # shellcheck source=/dev/null
   source "$ROOT/scripts/shared/_audio_only.sh"
-  FILTERS+=",$AUDIO_FILTERS"
+  # aevalsrc makes the impulse responses of the graph lines (graph_corners.tsv).
+  FILTERS+=",$AUDIO_FILTERS,aevalsrc"
 fi
 (
   cd "$WORK/build"

@@ -86,7 +86,7 @@ for a in ('ssl', 'crypto', 'xml2', 'bz2', 'lzma'):
     (PREFIX / 'lib' / f'lib{a}.a').write_bytes(b'')
 
 # The shared mpv patches in the order of apply_mpv_patches_common, which
-# the test reads back from scripts/shared/_audio_only.sh.
+# the test reads back from scripts/shared/_patches.sh.
 SHARED = [
     'patch_optional_deps.py', 'patch_property_seam.py',
     'patch_strip_env.py', 'patch_swscale_optional.py',
@@ -101,15 +101,15 @@ SHARED = [
     'patch_hotplug_core_thread.py', 'patch_playlist_prev_dos_path.py',
     'patch_chapter_list_reset.py', 'patch_playlist_no_current.py',
     'patch_fd_pread.py', 'patch_af_command_args.py',
-    'patch_read_error.py',
+    'patch_read_error.py', 'patch_gapless_chain.py',
 ]
-audio_only = (ROOT / 'scripts/shared/_audio_only.sh').read_text()
+audio_only = (ROOT / 'scripts/shared/_patches.sh').read_text()
 body = re.search(r'^apply_mpv_patches_common\(\) \{\n(.*?)^\}', audio_only,
                  re.M | re.S).group(1)
 named = list(dict.fromkeys(re.findall(r'patch_\w+\.py', body)))
 fails = 0
 if named != SHARED:
-    print(f'FAIL the shared patches of _audio_only.sh are {named}')
+    print(f'FAIL the shared patches of _patches.sh are {named}')
     fails += 1
 
 ARGS = {
@@ -140,7 +140,7 @@ BUILDS = {
                   ('mpv/apple/patch_export_filter.py', True)]),
     'ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', True) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
-        'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_libsmb2.py',
+        'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_libsmb2.py',
         'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py', 'patch_ffmpeg_http_read_errors.py',
         'patch_ffmpeg_segment_skips.py', 'patch_ffmpeg_embed_cacert.py',
@@ -148,7 +148,7 @@ BUILDS = {
     # The web build: no libsmb2 and no embed_cacert, then webio.
     'web-ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', False) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
-        'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_advanced_editlist.py',
+        'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py',
         'patch_ffmpeg_http_read_errors.py', 'patch_ffmpeg_segment_skips.py')]
         + [('ffmpeg/patch_ffmpeg_webio.py', True)]),
