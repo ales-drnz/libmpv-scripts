@@ -192,6 +192,14 @@ CASES=(
 # named on the command line (wave_roll_test:stale). A fix of the defect
 # removes the row.
 OPEN_DEFECTS=()
+# The libmpv here links the system FFmpeg. FFmpeg 9.1 (libavformat 63.16)
+# times the first page of a Vorbis Ogg stream from zero when its granules
+# start later: gaplate.ogg reads 0 to 1 s then jumps to 101 s, and the
+# waveform stops at 346 of 2000 bins. The build pins 9.0.3, which reads it
+# right, and FFmpeg master reads it right again (ogg/demuxer/vorbis.c).
+if [[ "$(pkg-config --modversion libavformat 2>/dev/null)" == 63.16.* ]]; then
+  OPEN_DEFECTS+=("analysis_start_test ogg the system FFmpeg 9.1 times the first Vorbis page of gaplate.ogg from zero")
+fi
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
 # valgrind cannot run at all. A check of a real-time pace is left out by
