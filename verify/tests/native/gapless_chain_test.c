@@ -14,7 +14,8 @@
 //   equalizer  lavfi-equalizer (red on r28)
 //   alimiter   lavfi-alimiter, 5 ms of look-ahead it holds back (red on
 //              r28: 1.0 off)
-//   afir       a lavfi graph that convolves with g_ir.wav through amovie
+//   afir       a lavfi graph that convolves with g_ir.wav through amovie,
+//              with the options of FFmpeg 6.1 too (CI links Ubuntu's)
 //              (red on r28)
 //   two        lowpass then alimiter, two stateful filters (red on r28)
 //   fail       g_a.flac, a file that does not open, g_b.flac: the chain
@@ -178,7 +179,7 @@ int main(int argc, char **argv)
     } else if (!strcmp(mode, "afir")) {
         char g[4096];
         int len = snprintf(g, sizeof g,
-            "amovie=filename=%s[ir];[in][ir]afir=irnorm=-1[out]", ir);
+            "amovie=filename=%s[ir];[in][ir]afir[out]", ir);
         snprintf(graph, sizeof graph, "lavfi=graph=%%%d%%%s", len, g);
         af = graph;
     } else if (!strcmp(mode, "two")) {
