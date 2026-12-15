@@ -136,7 +136,7 @@ AUDIO_FILTERS+="acompressor,alimiter,agate,adrc,compand,mcompand,dynaudnorm,spee
 # ── EQ & Filtering ──────────────────────────────────────────────────────────
 AUDIO_FILTERS+=",equalizer,anequalizer,superequalizer,firequalizer,bass,treble,highpass,lowpass,highshelf,lowshelf,tiltshelf,bandpass,bandreject,allpass,biquad,aiir,atilt,asubboost,asubcut,asupercut,asuperpass,asuperstop,aemphasis"
 # ── Spatial / Stereo ────────────────────────────────────────────────────────
-AUDIO_FILTERS+=",stereotools,stereowiden,extrastereo,crossfeed,haas,surround,earwax,pan,channelmap,virtualbass,dialoguenhance,adecorrelate"
+AUDIO_FILTERS+=",stereotools,stereowiden,extrastereo,crossfeed,haas,surround,earwax,headphone,afir,amovie,pan,channelmap,virtualbass,dialoguenhance,adecorrelate"
 # ── Time / Pitch ────────────────────────────────────────────────────────────
 AUDIO_FILTERS+=",atempo,asetrate,aresample,aformat,adelay,apad,compensationdelay,afade,aphaseshift,afreqshift"
 # ── Modulation / FX ─────────────────────────────────────────────────────────
