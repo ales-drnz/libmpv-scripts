@@ -90,6 +90,7 @@ func ffmpegCatalog() []FFItem {
 		// DECODERS — ADPCM
 		// ---------------------------------------------------------------
 		{Name: "adpcm_ima_qt", Title: "ADPCM IMA QuickTime", Desc: "IMA ADPCM, Apple QuickTime variant", Category: "ADPCM", Kind: ffDecoder, DefaultOn: true},
+		{Name: "adpcm_ima_wav", Title: "ADPCM IMA WAV", Desc: "IMA ADPCM in WAV files (field recorders, voice memos)", Category: "ADPCM", Kind: ffDecoder, DefaultOn: true},
 		{Name: "adpcm_ms", Title: "ADPCM Microsoft", Desc: "Microsoft ADPCM (WAV) decoder", Category: "ADPCM", Kind: ffDecoder, DefaultOn: true},
 
 		// ---------------------------------------------------------------
@@ -256,5 +257,14 @@ func ffmpegCatalog() []FFItem {
 		{Name: "aeval", Title: "Eval", Desc: "Synthesize/modify audio via per-sample expressions", Category: "Misc / Analysis", Kind: ffFilter, DefaultOn: true},
 		{Name: "afftfilt", Title: "FFT Filter", Desc: "Apply arbitrary expressions in the frequency domain", Category: "Misc / Analysis", Kind: ffFilter, DefaultOn: true},
 		{Name: "acontrast", Title: "Contrast", Desc: "Simple audio contrast / loudness enhancement", Category: "Misc / Analysis", Kind: ffFilter, DefaultOn: true},
+
+		// ---------------------------------------------------------------
+		// FILTERS — Graph (only inside a lavfi=graph entry)
+		// ---------------------------------------------------------------
+		{Name: "amovie", Title: "Movie Source", Desc: "Read a file into a filter graph, such as an impulse response", Category: "Graph", Kind: ffFilter, DefaultOn: true},
+		{Name: "afir", Title: "FIR Convolution", Desc: "Convolve with an impulse response: room, speaker or headphone correction", Category: "Graph", Kind: ffFilter, DefaultOn: true},
+		{Name: "headphone", Title: "Headphone", Desc: "Binaural stereo from channels and HRIRs", Category: "Graph", Kind: ffFilter, DefaultOn: true},
+		{Name: "asplit", Title: "Split", Desc: "Copy the audio to several outputs, for a dry and wet mix", Category: "Graph", Kind: ffFilter, DefaultOn: true},
+		{Name: "amix", Title: "Mix", Desc: "Mix several inputs, with weights that change live", Category: "Graph", Kind: ffFilter, DefaultOn: true},
 	}
 }

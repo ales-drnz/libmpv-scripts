@@ -6,8 +6,8 @@
 # each one behind its toggle (patch_on), and the libsmb2 fixes. Sourced by
 # _audio_only.sh, part of it.
 
-# ── ffmpeg patch application (10 scripts, identical on every platform) ──────
-# Four are always applied and five are toggles, of which read_error runs
+# ── ffmpeg patch application (11 scripts, identical on every platform) ──────
+# Five are always applied and five are toggles, of which read_error runs
 # two scripts. The web build runs an eleventh after them, patch_ffmpeg_webio.py
 # (build_libmpv_web.sh).
 # Usage: apply_ffmpeg_patches <ffmpeg_source_dir>
@@ -30,6 +30,13 @@ apply_ffmpeg_patches() {
   # Every anchor checked before writing, MARKER-guarded. Safety fix, not
   # user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_filter_bounds.py" "$ffmpeg_dir"
+
+  # The upstream fixes of the graph filters (headphone, amovie, amix) that
+  # FFmpeg 9.0.3 lacks: a leak and wrong samples in headphone, unchecked
+  # allocations in amovie, lost timestamps in amix. Each hunk names its
+  # FFmpeg commit; drop it when the pinned FFmpeg has them. Defect fix, not
+  # user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_graph_filters.py" "$ffmpeg_dir"
 
   # A refused connect fails at once on Windows: ff_poll(), FFmpeg's poll()
   # over select() where there is no poll.h, waits for a failed connect in the

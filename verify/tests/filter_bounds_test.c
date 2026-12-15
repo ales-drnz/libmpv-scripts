@@ -17,7 +17,10 @@
 //
 // --args runs one filter with the given options as a safe case: the sweep
 // of filter_bounds_test.sh --sweep, over the effect corners of the kit.
-// A filter that is not in the build fails it.
+// A filter that is not in the build fails it. With the filter `graph`, the
+// options are a whole filter graph from [in] to [out], as the kit writes in
+// a lavfi=graph entry (amovie apart: the sweep makes its impulse responses
+// with aevalsrc), so afir, headphone, asplit and amix run too.
 //
 // Usage: filter_bounds_test <case> | --list | --args <filter> <options>
 
@@ -30,6 +33,7 @@
 #include <libavfilter/buffersrc.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/frame.h>
+#include <libavutil/mem.h>
 #include <libavutil/samplefmt.h>
 
 enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK, SAFE };
@@ -152,16 +156,38 @@ static int run(const struct testcase *c)
         goto end;
     }
 
-    if (!avfilter_get_by_name(c->filter)) {
-        printf("no filter %s in this build\n", c->filter);
-        goto end;
+    if (!strcmp(c->filter, "graph")) {
+        // [in] is the output of abuffer, [out] the input of abuffersink.
+        AVFilterInOut *gin = avfilter_inout_alloc(), *gout = avfilter_inout_alloc();
+        if (!gin || !gout) {
+            avfilter_inout_free(&gin);
+            avfilter_inout_free(&gout);
+            printf("out of memory\n");
+            goto end;
+        }
+        gout->name = av_strdup("in");
+        gout->filter_ctx = src;
+        gin->name = av_strdup("out");
+        gin->filter_ctx = sink;
+        ret = avfilter_graph_parse_ptr(graph, c->args, &gin, &gout, NULL);
+        avfilter_inout_free(&gin);
+        avfilter_inout_free(&gout);
+        if (ret == AVERROR_FILTER_NOT_FOUND) {
+            printf("a filter of the graph is not in this build\n");
+            goto end;
+        }
+    } else {
+        if (!avfilter_get_by_name(c->filter)) {
+            printf("no filter %s in this build\n", c->filter);
+            goto end;
+        }
+        ret = avfilter_graph_create_filter(&flt, avfilter_get_by_name(c->filter), "flt",
+                                           c->args, NULL, graph);
+        if (ret >= 0)
+            ret = avfilter_link(src, 0, flt, 0);
+        if (ret >= 0)
+            ret = avfilter_link(flt, 0, sink, 0);
     }
-    ret = avfilter_graph_create_filter(&flt, avfilter_get_by_name(c->filter), "flt",
-                                       c->args, NULL, graph);
-    if (ret >= 0)
-        ret = avfilter_link(src, 0, flt, 0);
-    if (ret >= 0)
-        ret = avfilter_link(flt, 0, sink, 0);
     if (ret >= 0)
         ret = avfilter_graph_config(graph, NULL);
     if (ret < 0) {

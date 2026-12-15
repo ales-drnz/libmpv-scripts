@@ -15,7 +15,7 @@
 # audio-spdif passthrough wraps AC3/DTS in; drop avdevice (no
 # capture/output devices needed for a playback-only library).
 #
-# A curated audio-filter whitelist is enabled (AUDIO_FILTERS, ~86 entries) via
+# A curated audio-filter whitelist is enabled (AUDIO_FILTERS, ~100 entries) via
 # --disable-filters + --enable-filter. Video filters are stripped — and a blanket
 # `--enable-filters` would link the full ~400-filter
 # libavfilter (~5 MB), which is wasted for audio. The typed-DSP API +
@@ -68,7 +68,7 @@ AUDIO_DECODERS+=",alac,flac,ape,tta,wavpack,wmalossless,mlp,truehd,shorten,s302m
 # ── DSD ─────────────────────────────────────────────────────────────────────
 AUDIO_DECODERS+=",dsd_lsbf,dsd_lsbf_planar,dsd_msbf,dsd_msbf_planar"
 # ── ADPCM ───────────────────────────────────────────────────────────────────
-AUDIO_DECODERS+=",adpcm_ima_qt,adpcm_ms"
+AUDIO_DECODERS+=",adpcm_ima_qt,adpcm_ima_wav,adpcm_ms"
 # ── PCM ─────────────────────────────────────────────────────────────────────
 AUDIO_DECODERS+=",pcm_alaw,pcm_mulaw,pcm_vidc,pcm_bluray,pcm_dvd,pcm_lxf,pcm_s24daud,pcm_f16le,pcm_f24le,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_s8,pcm_s8_planar,pcm_s16be,pcm_s16be_planar,pcm_s16le,pcm_s16le_planar,pcm_s24be,pcm_s24le,pcm_s24le_planar,pcm_s32be,pcm_s32le,pcm_s32le_planar,pcm_s64be,pcm_s64le,pcm_u8,pcm_u16be,pcm_u16le,pcm_u24be,pcm_u24le,pcm_u32be,pcm_u32le"
 # ── Apple HW ────────────────────────────────────────────────────────────────
@@ -96,15 +96,19 @@ export AUDIO_PARSERS
 # strictly 1 audio input → 1 audio output. mpv's lavfi-bridge gate
 # (`is_usable` in filters/f_lavfi.c) rejects anything else with
 # "Option af: 'lavfi-X' isn't supported" or fails at init with
-# "exactly 2 pads required". Excluded categories (do not re-add):
+# "exactly 2 pads required". The one exception is the Graph group at the
+# end: filters that only work inside a `lavfi=graph=...` entry, whose graph
+# as a whole has one input and one output. Excluded categories (do not
+# re-add):
 #   - 2-input: acrossfade, sidechaincompress, sidechaingate, amultiply,
 #     aap, anlmf, anlms, arls, apsnr, asdr, asisdr, axcorrelate
-#   - multi-input dynamic (init fails on chain build): amerge, amix,
-#     ainterleave, join, afir
-#   - multi-output: acrossover, asplit, channelsplit
+#   - multi-input dynamic (init fails on chain build): amerge,
+#     ainterleave, join (amix and afir are in the Graph group)
+#   - multi-output: acrossover, channelsplit (asplit is in the Graph group)
 #   - source filters (0-input — would need libavdevice + lavfi indev,
 #     not built in this audio-only flavour): aevalsrc, afdelaysrc,
-#     afireqsrc, afirsrc, anoisesrc, anullsrc, hilbert, sinc, sine
+#     afireqsrc, afirsrc, anoisesrc, anullsrc, hilbert, sinc, sine (amovie,
+#     which reads a file through libavformat, is in the Graph group)
 #   - sink filters: anullsink (the AO already terminates the chain)
 # Skipped because of external pkg-config deps we don't bundle:
 #   - bs2b      (libbs2b) — use `crossfeed` instead, native ffmpeg, same idea
@@ -148,6 +152,13 @@ AUDIO_FILTERS+=",afftdn,afwtdn,anlmdn,arnndn,adeclick,adeclip,adenorm,aderivativ
 AUDIO_FILTERS+=",loudnorm,ebur128,drmeter"
 # ── Misc / Analysis ─────────────────────────────────────────────────────────
 AUDIO_FILTERS+=",aeval,afftfilt,acontrast"
+# ── Graph ───────────────────────────────────────────────────────────────────
+# Only inside a lavfi=graph entry: amovie reads an impulse response file
+# (any format and protocol libavformat has) into the graph, afir convolves
+# the audio with it, headphone renders channels to binaural stereo with
+# HRIRs, asplit and amix make a dry and wet mix. The kit's ConvolutionEffect
+# and HeadphoneEffect write these graphs.
+AUDIO_FILTERS+=",amovie,afir,headphone,asplit,amix"
 export AUDIO_FILTERS
 
 # ── Audio bitstream filters (auto-inserted by demuxers) ──────────────────────
