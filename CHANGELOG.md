@@ -1,13 +1,13 @@
 ## [0.4.5] - 15-12-2026
 ### All platforms
 **Added**
-- `amovie`, `afir`, `headphone`, `asplit` and `amix` in a `lavfi=graph` entry. mpv still refuses them as a direct filter.
+- `amovie`, `afir`, `headphone`, `asplit` and `amix` in a `lavfi=graph` entry, which mpv still refuses as a direct filter.
 - The `adpcm_ima_wav` decoder, the IMA ADPCM of field recorders and voice memos.
 - An `af-command` to a `lavfi=graph` filter or to `lavfi-bridge` holds across a seek, a track switch and the next file, and one sent before the graph starts is taken. The flag `af-command-replays-graphs` says so. Patch `af_command_args`.
+- The fixes FFmpeg made after 9.0.3 to `headphone`, `amovie` and `amix`. Patch `graph_filters`.
 
 **Fixed**
 - The audio filters go on across a gapless change, so a filter with state no longer clicks at the join of two tracks. Patch `gapless_chain`.
-- `headphone` with `hrir=stereo` no longer leaks, with the fixes FFmpeg made after 9.0.3 to `headphone`, `amovie` and `amix`. Patch `graph_filters`.
 
 **Changed**
 - The libraries say `mpv v0.42.0+r29`.

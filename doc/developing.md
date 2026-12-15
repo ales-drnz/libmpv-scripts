@@ -10,7 +10,7 @@ lists each check with its requirements.
 `ffmpeg/`, `rubberband/`) and for mpv by platform (`shared/`, `android/`,
 `apple/`, `ios/`, `linux/`, `tizen/`, `web/`, `windows/`). The build scripts run
 them on the pristine sources: `apply_mpv_patches_common` in
-`scripts/shared/_audio_only.sh` for the patches of every platform, then each
+`scripts/shared/_patches.sh` for the patches of every platform, then each
 platform script for its own.
 
 A script edits by anchors, with the engine of `patches/_lib/anchor.py`: an
@@ -109,7 +109,7 @@ two revisions of `patches/` make the same trees, so no rebuild is needed.
 ## Differences between the platforms
 
 The FFmpeg configuration is one for every platform (`ffmpeg_common_args` in
-`scripts/shared/_audio_only.sh`), and `verify_ffmpeg_config` checks it after
+`scripts/shared/_config.sh`), and `verify_ffmpeg_config` checks it after
 each configure: the lists of decoders, parsers, filters and protocols are
 shared. What differs:
 
@@ -117,19 +117,19 @@ shared. What differs:
 | :--- | :--- | :--- |
 | Network | The web has no sockets and no OpenSSL: http, https and `blob:` URLs go through the `webio` protocols, on the browser's fetch. Every other platform has FFmpeg's network protocols on OpenSSL | `ffmpeg_web_args` and `patch_ffmpeg_webio.py` in `scripts/build_libmpv_web.sh`, the `web` case of `verify_ffmpeg_config` |
 | SMB | Not on the web. libsmb2 everywhere else | `DISABLED_PATCHES` in `scripts/build_libmpv_web.sh` |
-| Kerberos for SMB | The GSS framework is linked on macOS and iOS only. tvOS has no GSS framework, and the other builds add no Kerberos library | `apply_libsmb2_post_install_fixes` in `scripts/shared/_audio_only.sh` |
+| Kerberos for SMB | The GSS framework is linked on macOS and iOS only. tvOS has no GSS framework, and the other builds add no Kerberos library | `apply_libsmb2_post_install_fixes` in `scripts/shared/_patches.sh` |
 | AudioToolbox decoders | `aac_at`, `alac_at` and `mp3_at` on macOS, iOS and tvOS only. FFmpeg's configure leaves them out elsewhere | `--enable-audiotoolbox` in the macOS and iOS scripts, the AudioToolbox case of `verify_ffmpeg_config` |
 | Audio outputs | CoreAudio and AVFoundation on macOS. AudioUnit and AVFoundation on iOS and tvOS. AudioTrack, AAudio and OpenSL ES on Android. WASAPI on Windows. ALSA, PulseAudio and PipeWire on Linux. `ao_tizen` on Tizen. ALSA on webOS. `webaudio` on the web | the `-D<output>=enabled` arguments of mpv in each platform script |
-| Optimization of mpv | `-Oz` on Android, macOS, iOS, tvOS and the web. `-Os`, from meson's `-Doptimization=s`, on Linux, Windows, Tizen and webOS | `-Dc_args` in `scripts/build_libmpv_android.sh`, `apple_mpv_c_args` in `scripts/shared/_apple.sh`, `WEB_OPT` in `scripts/build_libmpv_web.sh`, `mpv_common_args` in `scripts/shared/_audio_only.sh` |
+| Optimization of mpv | `-Oz` on Android, macOS, iOS, tvOS and the web. `-Os`, from meson's `-Doptimization=s`, on Linux, Windows, Tizen and webOS | `-Dc_args` in `scripts/build_libmpv_android.sh`, `apple_mpv_c_args` in `scripts/shared/_apple.sh`, `WEB_OPT` in `scripts/build_libmpv_web.sh`, `mpv_common_args` in `scripts/shared/_config.sh` |
 | C++ runtime | Linked in on Tizen (`-static-libstdc++`), on Android (the NDK's static libc++) and on Windows (`-static`). The system's `libstdc++.so.6` on webOS, whose NDK has no static one, and on Linux | the link arguments of mpv in each platform script, the NEEDED allowlist of `scripts/verify/common.sh` |
 | ALSA on Linux and webOS | `libasound.so.2` is a `DT_NEEDED`: the library does not load without it. PipeWire and PulseAudio on Linux are stubs loaded at the first use | `-Dalsa=enabled` and `build_audio_stubs` in `scripts/build_libmpv_linux.sh`, `finalize` in `scripts/build_libmpv_webos.sh` |
-| glibc floor | 2.31 on Linux, 2.30 on Tizen, 2.39 on webOS | `LINUX_GLIBC_FLOOR`, `TIZEN_GLIBC_FLOOR` and `WEBOS_GLIBC_FLOOR` in `scripts/shared/_audio_only.sh` |
+| glibc floor | 2.31 on Linux, 2.30 on Tizen, 2.39 on webOS | `LINUX_GLIBC_FLOOR`, `TIZEN_GLIBC_FLOOR` and `WEBOS_GLIBC_FLOOR` in `scripts/shared/_elf.sh` |
 | Android `x86` | `ABIS` accepts it, with FFmpeg's assembly off, but no target of `./build` and no job of the Build workflow builds it: it is never tested | `scripts/build_libmpv_android.sh`, `tui/targets.go`, `.github/workflows/build.yml` |
 
 ## Hardening flags
 
 The ELF builds of Linux, Tizen and webOS take their hardening from two
-functions of `scripts/shared/_audio_only.sh`:
+functions of `scripts/shared/_elf.sh`:
 
 - `hardening_cflags`: `-fstack-protector-strong` and `-D_FORTIFY_SOURCE=2`.
   It is in the `CFLAGS` and `CXXFLAGS` every dependency reads, in FFmpeg's
