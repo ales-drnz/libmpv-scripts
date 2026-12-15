@@ -1369,6 +1369,10 @@ apply_mpv_patches_common() {
   # again. The FFmpeg side of the same toggle (apply_ffmpeg_patches) fixes
   # the EIO of http.c and counts the segments; without it the count stays 0.
   _mpv_patch read_error         patch_read_error.py         "$mpv_dir"
+  # gapless_chain: the audio filters, with their state and the samples they
+  # hold back, go on from one file to the next of a gapless change, so a
+  # stateful filter (equalizer, limiter, afir) no longer clicks at the join.
+  _mpv_patch gapless_chain      patch_gapless_chain.py      "$mpv_dir"
   # NOTE: the `timer_resolution` patch is Windows-only (it edits the
   # win32-only osdep/timer-win32.c), so it lives in patches/mpv/windows/ and
   # is applied — still toggleable via `patch_on timer_resolution` — inline in

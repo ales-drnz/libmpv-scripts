@@ -101,7 +101,7 @@ SHARED = [
     'patch_hotplug_core_thread.py', 'patch_playlist_prev_dos_path.py',
     'patch_chapter_list_reset.py', 'patch_playlist_no_current.py',
     'patch_fd_pread.py', 'patch_af_command_args.py',
-    'patch_read_error.py',
+    'patch_read_error.py', 'patch_gapless_chain.py',
 ]
 audio_only = (ROOT / 'scripts/shared/_audio_only.sh').read_text()
 body = re.search(r'^apply_mpv_patches_common\(\) \{\n(.*?)^\}', audio_only,
