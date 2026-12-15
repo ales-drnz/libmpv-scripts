@@ -86,7 +86,7 @@ for a in ('ssl', 'crypto', 'xml2', 'bz2', 'lzma'):
     (PREFIX / 'lib' / f'lib{a}.a').write_bytes(b'')
 
 # The shared mpv patches in the order of apply_mpv_patches_common, which
-# the test reads back from scripts/shared/_audio_only.sh.
+# the test reads back from scripts/shared/_patches.sh.
 SHARED = [
     'patch_optional_deps.py', 'patch_property_seam.py',
     'patch_strip_env.py', 'patch_swscale_optional.py',
@@ -103,13 +103,13 @@ SHARED = [
     'patch_fd_pread.py', 'patch_af_command_args.py',
     'patch_read_error.py', 'patch_gapless_chain.py',
 ]
-audio_only = (ROOT / 'scripts/shared/_audio_only.sh').read_text()
+audio_only = (ROOT / 'scripts/shared/_patches.sh').read_text()
 body = re.search(r'^apply_mpv_patches_common\(\) \{\n(.*?)^\}', audio_only,
                  re.M | re.S).group(1)
 named = list(dict.fromkeys(re.findall(r'patch_\w+\.py', body)))
 fails = 0
 if named != SHARED:
-    print(f'FAIL the shared patches of _audio_only.sh are {named}')
+    print(f'FAIL the shared patches of _patches.sh are {named}')
     fails += 1
 
 ARGS = {
