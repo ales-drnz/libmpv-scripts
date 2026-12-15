@@ -1,4 +1,4 @@
-/* MAK_AF_COMMAND_ARGS_PATCH_V1 ─── the option an argument of the direct
+/* MAK_AF_COMMAND_ARGS_PATCH_V2 ─── the option an argument of the direct
  * filter names: its name or an alias, looked up as mp_set_avopts_pos sets
  * it (on the filter context and its children), or its position "@N",
  * counted as resolve_positional_arg of common/av_common.c counts it. *obj
@@ -27,7 +27,7 @@ static const AVOption *mak_arg_option(AVFilterContext *filter, const char *key,
     return NULL;
 }
 
-/* MAK_AF_COMMAND_ARGS_PATCH_V1 ─── whether value is one the option takes,
+/* MAK_AF_COMMAND_ARGS_PATCH_V2 ─── whether value is one the option takes,
  * and whether it is the option's default, checked on a filter of the same
  * kind that is never started (the live one may not store a value its
  * command set: volume keeps only the parsed expression). No threads: a
@@ -50,7 +50,7 @@ static bool mak_check_value(const AVFilter *f, const char *name,
     return ok;
 }
 
-/* MAK_AF_COMMAND_ARGS_PATCH_V1 ─── a command that set an option of a
+/* MAK_AF_COMMAND_ARGS_PATCH_V2 ─── a command that set an option of a
  * direct filter (lavfi-<name>) becomes part of the arguments the graph is
  * created from again at every reset (seek, loop, format change), so the
  * value stays. Called once avfilter_graph_send_command succeeded, when the

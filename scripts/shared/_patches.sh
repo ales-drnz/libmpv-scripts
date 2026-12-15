@@ -250,7 +250,9 @@ apply_mpv_patches_common() {
   _mpv_patch fd_pread           patch_fd_pread.py           "$mpv_dir"
   # af_command_args: a successful af-command updates the arguments af and
   # the filter keep, so a seek, a track switch or the next file keeps the
-  # value, and the af-command-saves-args flag tells a client so.
+  # value; a lavfi graph plays it again instead, and a command sent before
+  # a graph starts waits for it. The af-command-saves-args and
+  # af-command-replays-graphs flags tell a client so.
   _mpv_patch af_command_args    patch_af_command_args.py    "$mpv_dir"
   # read_error: the demuxer-read-error and demuxer-skipped-segments
   # properties and the END_FILE fields that tell a file cut short by a read

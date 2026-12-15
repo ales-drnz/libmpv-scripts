@@ -50,7 +50,7 @@ EXPECTED_FORMATS=(
 #   bulk_analysis     : waveform-data, waveform-enabled,
 #                       waveform-duration-hint (an option), duration-estimated
 #   loudness_scan     : loudness-scan-data, loudness-scan-enabled
-#   af_command_args   : af-command-saves-args
+#   af_command_args   : af-command-saves-args, af-command-replays-graphs
 #   read_error        : demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields
 #   keep_open_park    : keep-open-parked
 MPV_PATCHED_PROPS=(
@@ -62,7 +62,7 @@ MPV_PATCHED_PROPS=(
   audio-tap-frames analyzer-taps
   waveform-data waveform-enabled waveform-duration-hint duration-estimated
   loudness-scan-data loudness-scan-enabled
-  af-command-saves-args
+  af-command-saves-args af-command-replays-graphs
   demuxer-read-error demuxer-skipped-segments mak-end-file-fields
   keep-open-parked
 )
