@@ -22,6 +22,10 @@ with Content-Length 0 (a download cut short for good). The options:
   outage          once the cut is sent, every request gets no reply, as with
                   drop, until a request for /up (answered 204) ends the
                   outage: a server that comes back
+  outagefrom=<name>
+                  the outage starts with the first request for that file,
+                  which gets no reply, with no cut (a segment of a stream
+                  the network loses); /up ends it
   norange         no Accept-Ranges, and a Range header is ignored (200 with
                   the whole file); cut stops every response
   nolength        the size is never told: no Content-Length, the body ends
@@ -58,7 +62,8 @@ for a in sys.argv[4:]:
         k, _, v = a.partition('=')
         OPTS[k] = v
 RESUME, NORANGE, NOLENGTH = 'resume' in OPTS, 'norange' in OPTS, 'nolength' in OPTS
-DROP, DOWN, OUTAGE = 'drop' in OPTS, 'down' in OPTS, 'outage' in OPTS
+DROP, DOWN = 'drop' in OPTS, 'down' in OPTS
+OUTAGE = 'outage' in OPTS or 'outagefrom' in OPTS
 CHUNKED, BETWEEN, CLOSE = 'chunked' in OPTS, 'between' in OPTS, 'close' in OPTS
 RANGES = 'ranges' in OPTS
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
@@ -74,6 +79,8 @@ class H(http.server.BaseHTTPRequestHandler):
             sys.stderr.write('GET /up: outage over\n')
             self.send_response(204); self.send_header('Content-Length', '0'); self.end_headers()
             return
+        if name == OPTS.get('outagefrom') and not outage_over:
+            cut_done = True
         if OUTAGE and cut_done and not outage_over:
             sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (outage)\n')
             self.close_connection = True

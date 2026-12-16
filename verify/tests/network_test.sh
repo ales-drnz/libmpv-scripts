@@ -100,7 +100,7 @@ CASES=(
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns refused"
-  "read_errors_test http-refused http-resume http-nolength http-nolength-norange chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut dash-ok dash-404 dash-cut"
+  "read_errors_test http-refused http-resume http-nolength http-nolength-norange chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut hls-outage dash-ok dash-404 dash-cut"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -399,6 +399,7 @@ read_errors_mode() {
     ranged-ok|ranged-seek) opts=(chunked ranges) ;;
     hls-404) opts=(missing=seg2.ts) ;;
     hls-cut) opts=(cutfile=seg2.ts) ;;
+    hls-outage) opts=(outagefrom=seg2.ts) ;;
     dash-404) opts=(missing=chunk3.m4s) ;;
     dash-cut) opts=(cutfile=chunk3.m4s) ;;
   esac

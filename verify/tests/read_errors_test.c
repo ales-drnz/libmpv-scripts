@@ -61,7 +61,15 @@
 //                 (patch_ffmpeg_segment_skips.py; upstream has no option).
 //   hls-404       seg2.ts answers 404: skipped_segments 1, and the packets
 //                 of the segments after it are read.
-//   hls-cut       seg2.ts stops at half on every request: skipped_segments 1.
+//   hls-cut       seg2.ts stops at half on every request: the reading ends
+//                 there with the error (V2 of patch_ffmpeg_segment_skips.py,
+//                 a segment lost to the network is not skipped),
+//                 skipped_segments 0, the packets of seg0 and seg1 read.
+//                 Upstream and V1 skip it and read on to the end.
+//   hls-outage    every request from seg2.ts on gets no reply until /up:
+//                 the reading ends with the error, skipped_segments 0; after
+//                 /up a seek to the last packet read reads on to the end.
+//                 V1 skips seg2, seg3 and seg4 and ends at once.
 //   dash-ok, dash-404, dash-cut  the same with d.mpd, whose third fragment
 //                 is chunk3.m4s.
 //
@@ -153,17 +161,47 @@ static int read_all(const char *url, int multiple_requests, int64_t seek_at, int
 
 // Demuxes url to its end; *packets gets the packets, *skipped the
 // skipped_segments of the demuxer (-1 when it has none).
-static int demux_all(const char *url, int *packets, int64_t *skipped)
+// up: the URL that ends the outage of the server, or NULL. With it, the
+// error that ends the reading is kept in *first, /up is asked, and a seek
+// to the last packet read goes on to the end; *after counts the packets
+// read after the seek.
+static int demux_all(const char *url, const char *up, int *packets, int64_t *skipped,
+                     int *first, int *after)
 {
     AVFormatContext *fc = NULL;
     *packets = 0;
     *skipped = -1;
+    *first = 0;
+    *after = 0;
     int r = avformat_open_input(&fc, url, NULL, NULL);
     if (r < 0)
         return r;
     AVPacket *pkt = av_packet_alloc();
-    while ((r = av_read_frame(fc, pkt)) >= 0) {
+    int64_t last = AV_NOPTS_VALUE;
+    int seeked = 0;
+    for (;;) {
+        r = av_read_frame(fc, pkt);
+        if (r < 0 && r != AVERROR_EOF && up && !seeked) {
+            *first = r;
+            seeked = 1;
+            AVIOContext *io = NULL;
+            if (avio_open2(&io, up, AVIO_FLAG_READ, NULL, NULL) >= 0)
+                avio_closep(&io);
+            int64_t ts = last == AV_NOPTS_VALUE ? 0 : last;
+            r = avformat_seek_file(fc, -1, INT64_MIN, ts, ts, 0);
+            printf("the reading ended with %s, /up, seek to %.3f s: %s\n", av_err2str(*first),
+                   ts / (double)AV_TIME_BASE, r < 0 ? av_err2str(r) : "ok");
+            if (r < 0)
+                break;
+            continue;
+        }
+        if (r < 0)
+            break;
         (*packets)++;
+        *after += seeked;
+        AVStream *st = fc->streams[pkt->stream_index];
+        if (pkt->pts != AV_NOPTS_VALUE)
+            last = av_rescale_q(pkt->pts, st->time_base, AV_TIME_BASE_Q);
         av_packet_unref(pkt);
     }
     av_packet_free(&pkt);
@@ -219,12 +257,39 @@ int main(int argc, char **argv)
     } else {
         int hls = !strncmp(mode, "hls-", 4);
         const char *what = strchr(mode, '-') + 1;
-        int packets;
+        int packets, first, after;
         int64_t skipped;
+        char up[128];
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", argv[2], hls ? "hls.m3u8" : "d.mpd");
-        int r = demux_all(url, &packets, &skipped);
+        snprintf(up, sizeof up, "http://127.0.0.1:%s/up", argv[2]);
+        int outage = !strcmp(mode, "hls-outage");
+        int r = demux_all(url, outage ? up : NULL, &packets, &skipped, &first, &after);
         printf("%d packets, skipped_segments %lld, ended with %s\n", packets,
                (long long)skipped, av_err2str(r));
+        if (!strcmp(mode, "hls-cut")) {
+            snprintf(msg, sizeof msg, "the reading ends with the error of seg2 (%s)",
+                     av_err2str(r));
+            check(r < 0 && r != AVERROR_EOF, msg);
+            snprintf(msg, sizeof msg, "skipped_segments 0 (%lld)", (long long)skipped);
+            check(skipped == 0, msg);
+            // About 43 AAC packets a second: seg0 and seg1, and part of seg2.
+            snprintf(msg, sizeof msg, "the packets of seg0 and seg1 (%d)", packets);
+            check(packets > 60 && packets < 130, msg);
+            printf(fails ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", fails);
+            return fails ? 1 : 0;
+        }
+        if (outage) {
+            snprintf(msg, sizeof msg, "the reading ends with the error of seg2 (%s)",
+                     av_err2str(first));
+            check(first < 0 && first != AVERROR_EOF, msg);
+            snprintf(msg, sizeof msg, "after /up and the seek, seg2 to seg4 (%d packets)", after);
+            check(after > 70, msg);
+            snprintf(msg, sizeof msg, "skipped_segments 0 (%lld)", (long long)skipped);
+            check(skipped == 0, msg);
+            check(r == AVERROR_EOF, "then the stream ends with AVERROR_EOF");
+            printf(fails ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", fails);
+            return fails ? 1 : 0;
+        }
         check(r == AVERROR_EOF, "the stream ends with AVERROR_EOF");
         snprintf(msg, sizeof msg, "skipped_segments %d (%lld)", strcmp(what, "ok") ? 1 : 0,
                  (long long)skipped);
