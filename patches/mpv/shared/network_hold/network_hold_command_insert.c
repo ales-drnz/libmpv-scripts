@@ -47,7 +47,10 @@ static int mp_property_network_held(void *ctx, struct m_property *prop,
  * the playback goes on from the cache, with no seek. It fails (error)
  * when the reading did not stop on a read error, a retry is already
  * under way, or the cache has no seekable range to resume from: seek the
- * player instead. Reads no. Unavailable without a file. */
+ * player instead. It fails too once the audio decoder reached the end of
+ * what was read (held, or draining into it): the new packets would not
+ * wake it, and the read error the retry clears would end the file where
+ * it stopped. Reads no. Unavailable without a file. */
 static int mp_property_demuxer_read_retry(void *ctx, struct m_property *prop,
                                           int action, void *arg)
 {
@@ -64,6 +67,8 @@ static int mp_property_demuxer_read_retry(void *ctx, struct m_property *prop,
     case M_PROPERTY_SET:
         if (!*(int *)arg)
             return M_PROPERTY_OK;
+        if (mpctx->mak_network_held || mpctx->audio_status >= STATUS_DRAINING)
+            return M_PROPERTY_ERROR;
         if (!mak_demux_read_retry(mpctx->demuxer))
             return M_PROPERTY_ERROR;
         mp_wakeup_core(mpctx);

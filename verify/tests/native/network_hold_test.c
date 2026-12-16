@@ -219,6 +219,14 @@ int main(int argc, char **argv)
         } else {
             mt_check(mt_str_is(h, "prefetch-state", "idle"), "the next entry not prefetched");
             mt_check(http_get(port, "/up"), "the server is back");
+            // The decoder reached the end of what was read: a read again
+            // from the end of the cache would not wake it, and the read
+            // error it clears would end the file where it is held.
+            r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+            mt_check(r < 0, "demuxer-read-retry refused while held (%s)",
+                     mpv_error_string(r));
+            pump(h, 1000, &s);
+            mt_check(s.ends == 0, "still held after the refused retry (%d ends)", s.ends);
             char at[32];
             snprintf(at, sizeof at, "%.3f", pos);
             mt_cmd(h, "seek", at, "absolute+exact", NULL);

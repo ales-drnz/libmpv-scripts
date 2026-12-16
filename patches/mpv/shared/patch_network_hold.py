@@ -39,7 +39,10 @@ A flag property, network-hold, no by default. With it:
   - While the cache still plays, demuxer-read-retry (write yes) tries the
     read again from the end of the cache, with no seek of the player and
     no gap: mak_demux_read_retry() seeks the low level demuxer there, as a
-    seek of the reader into that range does.
+    seek of the reader into that range does. Once the audio decoder
+    reached the end of what was read (held, or draining into it) it is
+    refused: the new packets would not wake the decoder, and the read
+    error it clears would end the file where it stopped. A seek does.
   - A file that failed to open for the network, a block or the server
     (mak_open_cause 1, 3 or 4, patch_open_error.py) ends with its END_FILE
     as before; then the player goes idle with the playlist kept and no
