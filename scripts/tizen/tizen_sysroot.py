@@ -38,7 +38,7 @@ sys.dont_write_bytecode = True
 SITE = 'https://download.tizen.org/snapshots/TIZEN/Tizen-6.0'
 SNAPSHOTS = {
     'base': 'Tizen-6.0-Base/tizen-6.0-base_20250219.050947',
-    'unified': 'Tizen-6.0-Unified/tizen-6.0-unified_20251113.061353',
+    'unified': 'Tizen-6.0-Unified/tizen-6.0-unified_20261215.020730',
 }
 # The C runtime, libgcc and libstdc++ (libplacebo has C++) come from Base; the audio APIs from Unified,
 # whose x86 packages are in the emulator repository.
