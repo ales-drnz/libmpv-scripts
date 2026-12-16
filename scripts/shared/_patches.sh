@@ -284,6 +284,14 @@ apply_mpv_patches_common() {
   # hold back, go on from one file to the next of a gapless change, so a
   # stateful filter (equalizer, limiter, afir) no longer clicks at the join.
   _mpv_patch gapless_chain      patch_gapless_chain.py      "$mpv_dir"
+  # network_hold: with network-hold on, a read error holds the file at the
+  # end of what it read, and a failed open for the network holds the
+  # playlist, instead of the next entry. Needs read_error and open_error.
+  if patch_on read_error && patch_on open_error; then
+    _mpv_patch network_hold     patch_network_hold.py       "$mpv_dir"
+  elif patch_on network_hold; then
+    warn "Skipping network_hold: it requires read_error and open_error"
+  fi
   # NOTE: the `timer_resolution` patch is Windows-only (it edits the
   # win32-only osdep/timer-win32.c), so it lives in patches/mpv/windows/ and
   # is applied — still toggleable via `patch_on timer_resolution` — inline in

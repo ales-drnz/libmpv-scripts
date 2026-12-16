@@ -1,0 +1,278 @@
+// Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+// All rights reserved.
+// Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+
+// network_hold_test <mode> <fixtures> <tmpdir>: a network error holds the
+// entry (patch_network_hold.py). The playlist is n.flac from slow_http.py
+// on $HTTP_PORT (run.sh), cut at 2/3 with the outage option: every request
+// after the cut gets no reply until the test asks for /up. Then short.flac,
+// local. network-hold yes, the seekable cache, prefetch-playlist and
+// gapless-audio on, FFmpeg's reconnect off (the cut ends the reading at
+// once, the open of the next request fails at once).
+//   hold      n.flac stops at the cut: network-held turns yes, notified;
+//             no END_FILE, playlist-pos 0, short.flac neither loaded nor
+//             prefetched (prefetch-state idle), the pause untouched. After
+//             /up a seek to where it waits reads again: network-held no,
+//             n.flac plays to its end (END_FILE eof, mak_read_error 0), and
+//             short.flac follows.
+//   retry     demuxer-read-retry while the cache still plays: refused (an
+//             error) before the read error, then after /up it reads again
+//             from the end of the cache with no seek of the player (one
+//             playback-restart in all) and no hold: n.flac plays to its
+//             end.
+//   loop      n.flac alone with loop-file inf: held at the cut, not looped
+//             (time-pos stays past the cut, no playback-restart).
+//   open      a port nothing listens on, then short.flac: END_FILE error
+//             with mak_open_cause 1, then idle with the playlist kept
+//             (playlist-count 2, playlist-pos -1), short.flac not loaded.
+//             playlist-play-index 1 plays it.
+//   content   a 404 (s404 of slow_http.py), then short.flac: the content
+//             moves on, short.flac loads.
+//   off       hold with network-hold no: as upstream, END_FILE eof with
+//             mak_read_error 1, and short.flac loads.
+// Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
+// every mode fails on it.
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include "playback_test.h"
+
+// mpv_event_end_file with the fields of patch_read_error.py V4.
+struct mak_end_file {
+    mpv_end_file_reason reason;
+    int error;
+    int64_t playlist_entry_id;
+    int64_t playlist_insert_id;
+    int playlist_insert_num_entries;
+    int mak_read_error;
+    int64_t mak_skipped_segments;
+    double mak_duration;
+    double mak_position;
+    int mak_open_cause;
+    int mak_open_error;
+};
+
+struct st {
+    int loaded, ends, restarts;
+    struct mak_end_file end[4];
+    int held;      // last notified network-held, -1 none
+    int held_seen; // notified yes once
+};
+
+static void pump(mpv_handle *h, int ms, struct st *s)
+{
+    double until = mt_now() + ms / 1000.0;
+    for (;;) {
+        double left = until - mt_now();
+        mpv_event *e = mpv_wait_event(h, left > 0 ? left : 0);
+        if (e->event_id == MPV_EVENT_NONE) {
+            if (left <= 0)
+                return;
+            continue;
+        }
+        if (e->event_id == MPV_EVENT_FILE_LOADED)
+            s->loaded++;
+        if (e->event_id == MPV_EVENT_PLAYBACK_RESTART)
+            s->restarts++;
+        if (e->event_id == MPV_EVENT_END_FILE && s->ends < 4) {
+            struct mak_end_file *ef = e->data;
+            s->end[s->ends] = *ef;
+            printf("END_FILE %d: reason %d, error %d, mak_read_error %d, mak_open_cause %d, "
+                   "mak_position %.3f\n", s->ends, ef->reason, ef->error, ef->mak_read_error,
+                   ef->mak_open_cause, ef->mak_position);
+            s->ends++;
+        }
+        if (e->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+            mpv_event_property *p = e->data;
+            if (!strcmp(p->name, "network-held")) {
+                s->held = p->format == MPV_FORMAT_FLAG ? *(int *)p->data : -1;
+                s->held_seen |= s->held == 1;
+            }
+        }
+    }
+}
+
+static int flag_now(mpv_handle *h, const char *name)
+{
+    int f = 0;
+    return mpv_get_property(h, name, MPV_FORMAT_FLAG, &f) >= 0 ? f : -1;
+}
+
+static int64_t int_now(mpv_handle *h, const char *name)
+{
+    int64_t v = -2;
+    mpv_get_property(h, name, MPV_FORMAT_INT64, &v);
+    return v;
+}
+
+// GET path from the server on port; returns whether it answered.
+static int http_get(const char *port, const char *path)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(atoi(port))};
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    char buf[256];
+    int ok = fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) == 0;
+    if (ok) {
+        int n = snprintf(buf, sizeof buf, "GET %s HTTP/1.0\r\n\r\n", path);
+        ok = write(fd, buf, n) == n && read(fd, buf, sizeof buf - 1) > 0;
+    }
+    if (fd >= 0)
+        close(fd);
+    return ok;
+}
+
+// A port of 127.0.0.1 nothing listens on: bound, then closed.
+static int closed_port(void)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET};
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    socklen_t len = sizeof a;
+    int port = 0;
+    if (fd >= 0 && bind(fd, (struct sockaddr *)&a, sizeof a) == 0 &&
+        getsockname(fd, (struct sockaddr *)&a, &len) == 0)
+        port = ntohs(a.sin_port);
+    if (fd >= 0)
+        close(fd);
+    return port;
+}
+
+int main(int argc, char **argv)
+{
+    static const char *modes[] = {"hold", "retry", "loop", "open", "content", "off", NULL};
+    const char *mode = argc > 1 ? argv[1] : "";
+    int known = 0;
+    for (int n = 0; modes[n]; n++)
+        known |= !strcmp(mode, modes[n]);
+    if (argc < 4 || !known) {
+        fprintf(stderr, "usage: %s hold|retry|loop|open|content|off <fixtures> <tmpdir>\n",
+                argv[0]);
+        return 2;
+    }
+    int m_hold = !strcmp(mode, "hold"), m_retry = !strcmp(mode, "retry"),
+        m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
+        m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off");
+    const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
+    char url[1024], local[1024];
+    if (m_open)
+        snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
+    else
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
+                 m_content ? "s404.flac" : "n.flac");
+    snprintf(local, sizeof local, "%s/short.flac", argv[2]);
+
+    mpv_handle *h = pb_create();
+    mpv_set_option_string(h, "cache", "yes");
+    mpv_set_option_string(h, "demuxer-seekable-cache", "yes");
+    mpv_set_option_string(h, "prefetch-playlist", "yes");
+    mpv_set_option_string(h, "gapless-audio", "yes");
+    mpv_set_option_string(h, "idle", "yes");
+    mpv_set_option_string(h, "stream-lavf-o", "reconnect=0");
+    mpv_set_option_string(h, "network-timeout", "5");
+    if (m_loop)
+        mpv_set_option_string(h, "loop-file", "inf");
+    mpv_initialize(h);
+
+    int r = mpv_set_property_string(h, "network-hold", m_off ? "no" : "yes");
+    mt_check(r >= 0, "network-hold can be set (%s)", mpv_error_string(r));
+    if (r < 0) {
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
+    mt_check(flag_now(h, "network-held") == 0, "network-held no without a file (%d)",
+             flag_now(h, "network-held"));
+    mpv_observe_property(h, 1, "network-held", MPV_FORMAT_FLAG);
+
+    struct st s = {.held = -1};
+    mt_cmd(h, "loadfile", url, NULL, NULL);
+    if (!m_loop)
+        mt_cmd(h, "loadfile", local, "append", NULL);
+
+    if (m_hold || m_loop) {
+        mt_wait_until(20, s.held_seen, pump(h, 20, &s));
+        mt_check(s.held_seen, "network-held notified yes");
+        pump(h, 1500, &s);
+        double pos = -1;
+        mt_double(h, "time-pos", &pos);
+        mt_check(s.ends == 0, "no END_FILE while held (%d)", s.ends);
+        mt_check(s.loaded == 1, "only n.flac loaded (%d)", s.loaded);
+        mt_check(int_now(h, "playlist-pos") == 0, "playlist-pos 0 (%lld)",
+                 (long long)int_now(h, "playlist-pos"));
+        mt_check(flag_now(h, "pause") == 0, "the pause untouched (%d)", flag_now(h, "pause"));
+        mt_check(pos > 2.4 && pos < 3.0, "waits at the cut, 2.4 to 3 s (%.3f)", pos);
+        if (m_loop) {
+            mt_check(s.restarts == 1, "no loop seek: one playback-restart (%d)", s.restarts);
+        } else {
+            mt_check(mt_str_is(h, "prefetch-state", "idle"), "the next entry not prefetched");
+            mt_check(http_get(port, "/up"), "the server is back");
+            char at[32];
+            snprintf(at, sizeof at, "%.3f", pos);
+            mt_cmd(h, "seek", at, "absolute+exact", NULL);
+            mt_wait_until(5, s.held == 0, pump(h, 20, &s));
+            mt_check(s.held == 0, "network-held no after the seek");
+            mt_wait_until(15, s.ends >= 1 && s.loaded >= 2, pump(h, 20, &s));
+            mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                     s.end[0].mak_read_error == 0,
+                     "n.flac to its end: eof, no read error");
+            mt_check(s.ends >= 1 && s.end[0].mak_position > 3.5,
+                     "n.flac ends past 3.5 s (%.3f)", s.ends ? s.end[0].mak_position : -1);
+            mt_check(s.loaded >= 2, "short.flac follows (%d)", s.loaded);
+        }
+    }
+
+    if (m_retry) {
+        mt_wait_until(10, s.loaded >= 1, pump(h, 20, &s));
+        // The read error comes at once (reconnect off), the cache holds the
+        // first 2.6 s.
+        mt_wait_until(5, flag_now(h, "demuxer-read-error") == 1, pump(h, 20, &s));
+        mt_check(flag_now(h, "demuxer-read-error") == 1, "the read error, with the cache playing");
+        mt_check(http_get(port, "/up"), "the server is back");
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "demuxer-read-retry accepted (%s)", mpv_error_string(r));
+        mt_wait_until(5, flag_now(h, "demuxer-read-error") == 0, pump(h, 20, &s));
+        mt_check(flag_now(h, "demuxer-read-error") == 0, "reads again");
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r < 0, "demuxer-read-retry refused with no read error (%s)",
+                 mpv_error_string(r));
+        mt_wait_until(15, s.ends >= 1, pump(h, 20, &s));
+        mt_check(!s.held_seen, "never held");
+        mt_check(s.restarts == 1, "no seek of the player: one playback-restart (%d)",
+                 s.restarts);
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
+                 "n.flac to its end: eof, no read error, past 3.5 s");
+    }
+
+    if (m_open) {
+        mt_wait_until(10, s.ends >= 1, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_ERROR &&
+                 s.end[0].mak_open_cause == 1, "END_FILE error with mak_open_cause 1");
+        pump(h, 2000, &s);
+        mt_check(s.loaded == 0, "short.flac not loaded (%d)", s.loaded);
+        mt_check(int_now(h, "playlist-count") == 2, "the playlist kept (%lld)",
+                 (long long)int_now(h, "playlist-count"));
+        mt_check(int_now(h, "playlist-pos") == -1, "no current entry (%lld)",
+                 (long long)int_now(h, "playlist-pos"));
+        mt_check(flag_now(h, "idle-active") == 1, "idle");
+        mt_cmd(h, "playlist-play-index", "1", NULL, NULL);
+        mt_wait_until(5, s.loaded >= 1, pump(h, 20, &s));
+        mt_check(s.loaded >= 1, "playlist-play-index 1 plays short.flac");
+    }
+
+    if (m_content || m_off) {
+        mt_wait_until(30, s.loaded >= (m_off ? 2 : 1), pump(h, 20, &s));
+        mt_check(s.loaded >= (m_off ? 2 : 1), "short.flac loads after it (%d)", s.loaded);
+        if (m_content)
+            mt_check(s.ends >= 1 && s.end[0].mak_open_cause == 2, "the content, cause 2");
+        if (m_off)
+            mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                     s.end[0].mak_read_error == 1, "n.flac: eof with mak_read_error 1");
+        mt_check(!s.held_seen, "never held");
+    }
+
+    mpv_terminate_destroy(h);
+    return mt_result();
+}

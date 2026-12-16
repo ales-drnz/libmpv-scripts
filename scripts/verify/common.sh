@@ -53,6 +53,9 @@ EXPECTED_FORMATS=(
 #   af_command_args   : af-command-saves-args, af-command-replays-graphs
 #   read_error        : demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields
 #   keep_open_park    : keep-open-parked
+#   network_hold      : network-hold, network-held, demuxer-read-retry
+# open_error adds no property; network_hold, which builds only with it,
+# stands for it here.
 MPV_PATCHED_PROPS=(
   prefetch-state prefetch-cache-duration
   prefetch-open-filename prefetch-playlist-entry-id
@@ -65,6 +68,7 @@ MPV_PATCHED_PROPS=(
   af-command-saves-args af-command-replays-graphs
   demuxer-read-error demuxer-skipped-segments mak-end-file-fields
   keep-open-parked
+  network-hold network-held demuxer-read-retry
 )
 
 # mak_frag_editlist is the option patch_ffmpeg_advanced_editlist.py adds to

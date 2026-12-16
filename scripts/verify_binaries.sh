@@ -22,8 +22,9 @@
 #       -enabled, waveform-duration-hint, duration-estimated,
 #       loudness-scan-data and -enabled, af-command-saves-args and
 #       -replays-graphs,
-#       demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields
-#       and keep-open-parked)
+#       demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields,
+#       keep-open-parked, network-hold, network-held and
+#       demuxer-read-retry)
 #   4.  FFmpeg patches present (libsmb2 protocol, mak_frag_editlist of mov,
 #       the segment count of HLS and DASH, filter bounds)
 #   5.  Required audio decoder whitelist sample present
