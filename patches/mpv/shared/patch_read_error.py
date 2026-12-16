@@ -41,10 +41,12 @@ same end, the same playlist advance, the same keep-open park.
     skipped_segments option of the HLS and DASH demuxers
     (patch_ffmpeg_segment_skips.py; with another FFmpeg the option is not
     there and the count stays 0).
-  - demux_lavf.c drops a packet av_read_frame() hands out after the read
-    of the stream failed: a parser flushes what it holds, a frame cut
-    short by the error, and the read tried again would leave it in the
-    cache (the refresh skips the whole one that comes again).
+  - demux_lavf.c holds back one packet once the read of the stream
+    failed, and drops it when the next read ends: the frames still
+    buffered before the error come out whole, but the last one is what a
+    parser flushes, cut short by the error, and the read tried again would
+    leave it in the cache (the refresh skips the whole one that comes
+    again). A seek, a drop of the buffers and the close let it go.
   - demux.c keeps, with eof, whether the read that ended the file failed
     (demuxer or stream), false again once a read gets on, and the count;
     struct demux_reader_state hands both to the player. It is set before
@@ -445,6 +447,8 @@ LAVF_PRIV_NEW = LAVF_PRIV + (
     '\n'
     '    // ' + MARKER + ': the demuxer exports skipped_segments.\n'
     '    bool mak_skips;\n'
+    '    // The packet held back while the stream has failed (read_packet).\n'
+    '    AVPacket *mak_held;\n'
 )
 
 LAVF_OPEN = '    priv->avfc = avfc;\n'
@@ -465,9 +469,31 @@ LAVF_READ = (
 )
 
 LAVF_READ_NEW = LAVF_READ + (
-    '    // ' + MARKER + ': whether this read failed with an error and not at\n'
-    '    // the end (the tenth in a row stops the reading for good, below),\n'
-    '    // and the segments lost so far.\n'
+    '    // ' + MARKER + ': once the read of the stream failed, the packets\n'
+    '    // still come whole out of what was buffered before it, but the last\n'
+    '    // one may be cut short (a parser hands out what it holds at the end).\n'
+    '    // One packet is held back: it goes out when the next read gives\n'
+    '    // another, and it is dropped when the next read ends, so that the\n'
+    '    // read tried again after it appends that packet whole.\n'
+    '    if (priv->stream && priv->stream->mak_read_error) {\n'
+    '        if (r >= 0 && !priv->mak_held) {\n'
+    '            priv->mak_held = pkt;\n'
+    '            pkt = av_packet_alloc();\n'
+    '            MP_HANDLE_OOM(pkt);\n'
+    '            r = av_read_frame(priv->avfc, pkt);\n'
+    '            update_read_stats(demux);\n'
+    '        }\n'
+    '        if (r < 0) {\n'
+    '            av_packet_free(&priv->mak_held);\n'
+    '        } else {\n'
+    '            AVPacket *mak_next = priv->mak_held;\n'
+    '            priv->mak_held = pkt;\n'
+    '            pkt = mak_next;\n'
+    '        }\n'
+    '    }\n'
+    '    // Whether this read failed with an error and not at the end (the\n'
+    '    // tenth in a row stops the reading for good, below), and the\n'
+    '    // segments lost so far.\n'
     '    demux->mak_read_error = r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT;\n'
     '    if (priv->mak_skips) {\n'
     '        int64_t skipped = 0;\n'
@@ -475,15 +501,27 @@ LAVF_READ_NEW = LAVF_READ + (
     '                           AV_OPT_SEARCH_CHILDREN, &skipped) >= 0)\n'
     '            demux->mak_skipped_segments = skipped;\n'
     '    }\n'
-    '    // A packet put together after the read of the stream failed may be\n'
-    '    // cut short (a parser hands out what it holds at the end): it is\n'
-    '    // dropped and the reading ends there with the error, so that the\n'
-    '    // read tried again after it appends that packet whole.\n'
-    '    if (r >= 0 && priv->stream && priv->stream->mak_read_error) {\n'
-    '        av_packet_free(&pkt);\n'
-    '        demux->mak_read_error = true;\n'
-    '        return false;\n'
-    '    }\n'
+)
+
+# A seek, a drop of the buffers and the close let the held packet go.
+LAVF_RESET = (
+    '    lavf_priv_t *priv = demuxer->priv;\n'
+    '    TA_FREEP(&priv->pending_pkt);\n'
+)
+
+LAVF_RESET_NEW = LAVF_RESET + (
+    '    av_packet_free(&priv->mak_held); // ' + MARKER + '\n'
+)
+
+LAVF_CLOSE = (
+    '        TA_FREEP(&priv->pending_pkt);\n'
+    '        if (priv->own_stream)\n'
+)
+
+LAVF_CLOSE_NEW = (
+    '        TA_FREEP(&priv->pending_pkt);\n'
+    '        av_packet_free(&priv->mak_held); // ' + MARKER + '\n'
+    '        if (priv->own_stream)\n'
 )
 
 
@@ -609,6 +647,8 @@ def apply(p):
         ('lavf_priv_t', LAVF_PRIV, LAVF_PRIV_NEW),
         ('demux_open_lavf', LAVF_OPEN, LAVF_OPEN_NEW),
         ('demux_lavf_read_packet', LAVF_READ, LAVF_READ_NEW),
+        ('reset_dovi_split_state', LAVF_RESET, LAVF_RESET_NEW),
+        ('demux_close_lavf', LAVF_CLOSE, LAVF_CLOSE_NEW),
     ])
     p.edits(LOADFILE, [
         ('play_current_file end_event', END_EVENT_INIT, END_EVENT_INIT_NEW),
