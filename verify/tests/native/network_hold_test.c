@@ -13,13 +13,14 @@
 //             no END_FILE, playlist-pos 0, short.flac neither loaded nor
 //             prefetched (prefetch-state idle), the pause untouched. After
 //             /up a seek to where it waits reads again: network-held no,
-//             n.flac plays to its end (END_FILE eof, mak_read_error 0), and
-//             short.flac follows.
+//             n.flac plays to its end (END_FILE eof, mak_read_error 0) with
+//             no decoder error, and short.flac follows.
 //   retry     demuxer-read-retry while the cache still plays: refused (an
 //             error) before the read error, then after /up it reads again
 //             from the end of the cache with no seek of the player (one
-//             playback-restart in all) and no hold: n.flac plays to its
-//             end.
+//             playback-restart up to its END_FILE) and no hold: n.flac
+//             plays to its end, and the decoder gets no packet cut short
+//             by the outage (no error).
 //   loop      n.flac alone with loop-file inf: held at the cut, not looped
 //             (time-pos stays past the cut, no playback-restart).
 //   open      a port nothing listens on, then short.flac: END_FILE error
@@ -56,6 +57,8 @@ struct mak_end_file {
 
 struct st {
     int loaded, ends, restarts;
+    int restarts_at_end; // playback-restarts before the first END_FILE
+    int decode_errors;   // error messages of the audio decoder
     struct mak_end_file end[4];
     int held;      // last notified network-held, -1 none
     int held_seen; // notified yes once
@@ -79,10 +82,17 @@ static void pump(mpv_handle *h, int ms, struct st *s)
         if (e->event_id == MPV_EVENT_END_FILE && s->ends < 4) {
             struct mak_end_file *ef = e->data;
             s->end[s->ends] = *ef;
+            if (s->ends == 0)
+                s->restarts_at_end = s->restarts;
             printf("END_FILE %d: reason %d, error %d, mak_read_error %d, mak_open_cause %d, "
                    "mak_position %.3f\n", s->ends, ef->reason, ef->error, ef->mak_read_error,
                    ef->mak_open_cause, ef->mak_position);
             s->ends++;
+        }
+        if (e->event_id == MPV_EVENT_LOG_MESSAGE) {
+            mpv_event_log_message *m = e->data;
+            if (!strcmp(m->prefix, "ffmpeg/audio") || !strcmp(m->prefix, "ad"))
+                s->decode_errors++;
         }
         if (e->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             mpv_event_property *p = e->data;
@@ -185,6 +195,7 @@ int main(int argc, char **argv)
     mt_check(flag_now(h, "network-held") == 0, "network-held no without a file (%d)",
              flag_now(h, "network-held"));
     mpv_observe_property(h, 1, "network-held", MPV_FORMAT_FLAG);
+    mpv_request_log_messages(h, "error");
 
     struct st s = {.held = -1};
     mt_cmd(h, "loadfile", url, NULL, NULL);
@@ -217,9 +228,12 @@ int main(int argc, char **argv)
             mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                      s.end[0].mak_read_error == 0,
                      "n.flac to its end: eof, no read error");
+            mt_check(s.ends >= 1 && s.end[0].mak_skipped_segments == 0,
+                     "no segment lost (%lld)", s.ends ? (long long)s.end[0].mak_skipped_segments : -1);
             mt_check(s.ends >= 1 && s.end[0].mak_position > 3.5,
                      "n.flac ends past 3.5 s (%.3f)", s.ends ? s.end[0].mak_position : -1);
             mt_check(s.loaded >= 2, "short.flac follows (%d)", s.loaded);
+            mt_check(s.decode_errors == 0, "no decoder error at the cut (%d)", s.decode_errors);
         }
     }
 
@@ -239,8 +253,9 @@ int main(int argc, char **argv)
                  mpv_error_string(r));
         mt_wait_until(15, s.ends >= 1, pump(h, 20, &s));
         mt_check(!s.held_seen, "never held");
-        mt_check(s.restarts == 1, "no seek of the player: one playback-restart (%d)",
-                 s.restarts);
+        mt_check(s.restarts_at_end == 1, "no seek of the player: one playback-restart (%d)",
+                 s.restarts_at_end);
+        mt_check(s.decode_errors == 0, "no decoder error at the seam (%d)", s.decode_errors);
         mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                  s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
                  "n.flac to its end: eof, no read error, past 3.5 s");

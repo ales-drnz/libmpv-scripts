@@ -38,6 +38,10 @@ same end, the same playlist advance, the same keep-open park.
     skipped_segments option of the HLS and DASH demuxers
     (patch_ffmpeg_segment_skips.py; with another FFmpeg the option is not
     there and the count stays 0).
+  - demux_lavf.c drops a packet av_read_frame() hands out after the read
+    of the stream failed: a parser flushes what it holds, a frame cut
+    short by the error, and the read tried again would leave it in the
+    cache (the refresh skips the whole one that comes again).
   - demux.c keeps, with eof, whether the read that ended the file failed
     (demuxer or stream), false again once a read gets on, and the count;
     struct demux_reader_state hands both to the player. It is set before
@@ -467,6 +471,15 @@ LAVF_READ_NEW = LAVF_READ + (
     '        if (av_opt_get_int(priv->avfc, "skipped_segments",\n'
     '                           AV_OPT_SEARCH_CHILDREN, &skipped) >= 0)\n'
     '            demux->mak_skipped_segments = skipped;\n'
+    '    }\n'
+    '    // A packet put together after the read of the stream failed may be\n'
+    '    // cut short (a parser hands out what it holds at the end): it is\n'
+    '    // dropped and the reading ends there with the error, so that the\n'
+    '    // read tried again after it appends that packet whole.\n'
+    '    if (r >= 0 && priv->stream && priv->stream->mak_read_error) {\n'
+    '        av_packet_free(&pkt);\n'
+    '        demux->mak_read_error = true;\n'
+    '        return false;\n'
     '    }\n'
 )
 
