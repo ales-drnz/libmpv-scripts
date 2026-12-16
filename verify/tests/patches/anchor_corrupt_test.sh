@@ -101,7 +101,7 @@ SHARED = [
     'patch_hotplug_core_thread.py', 'patch_playlist_prev_dos_path.py',
     'patch_chapter_list_reset.py', 'patch_playlist_no_current.py',
     'patch_fd_pread.py', 'patch_af_command_args.py',
-    'patch_read_error.py', 'patch_gapless_chain.py',
+    'patch_read_error.py', 'patch_open_error.py', 'patch_gapless_chain.py',
 ]
 audio_only = (ROOT / 'scripts/shared/_patches.sh').read_text()
 body = re.search(r'^apply_mpv_patches_common\(\) \{\n(.*?)^\}', audio_only,
@@ -143,14 +143,15 @@ BUILDS = {
         'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_libsmb2.py',
         'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py', 'patch_ffmpeg_http_read_errors.py',
-        'patch_ffmpeg_segment_skips.py', 'patch_ffmpeg_embed_cacert.py',
-        'patch_ffmpeg_tls_extra_ca.py')]),
+        'patch_ffmpeg_segment_skips.py', 'patch_ffmpeg_open_errors.py',
+        'patch_ffmpeg_embed_cacert.py', 'patch_ffmpeg_tls_extra_ca.py')]),
     # The web build: no libsmb2 and no embed_cacert, then webio.
     'web-ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', False) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
         'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py',
-        'patch_ffmpeg_http_read_errors.py', 'patch_ffmpeg_segment_skips.py')]
+        'patch_ffmpeg_http_read_errors.py', 'patch_ffmpeg_segment_skips.py',
+        'patch_ffmpeg_open_errors.py')]
         + [('ffmpeg/patch_ffmpeg_webio.py', True)]),
 }
 

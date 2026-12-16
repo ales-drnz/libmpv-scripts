@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+# All rights reserved.
+# Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+"""
+The FFmpeg side of open_error: a refused certificate and a name that did
+not resolve get codes of their own, and http does not open again on them.
+
+Upstream ends both with AVERROR(EIO), the code of a connection that
+dropped:
+
+  - tls_openssl.c print_ssl_error() returns EIO for every failure of the
+    handshake, a certificate the peer verification refused included;
+  - tcp.c returns EIO when getaddrinfo() fails.
+
+So mpv cannot tell a certificate refused, which needs the user (a
+certificate to trust, a clock to set), from the network, and with
+reconnect_on_network_error http.c opens again on both, a refused
+certificate for good, for minutes at the most.
+
+Fix:
+
+  - libavutil/error.h and error.c: AVERROR_MAK_TLS_VERIFY, AVERROR_MAK_DNS
+    and AVERROR_MAK_WEB_BLOCKED (the web build's fetch refused by the
+    browser, patch_ffmpeg_webio.py), with their av_strerror() text. A tag
+    of 0xF8 as the HTTP codes, which no other code uses.
+  - tls_openssl.c: a handshake that failed on
+    SSL_R_CERTIFICATE_VERIFY_FAILED returns AVERROR_MAK_TLS_VERIFY. The
+    error queue is read as before, every line logged.
+  - tcp.c: a failed getaddrinfo() of the host returns AVERROR_MAK_DNS. It
+    is the network for mpv (patch_open_error.py): Android answers a name
+    that does not exist and a phone with no network with the same
+    EAI_NODATA, so the client waits for the network on both, and tries on
+    its own schedule.
+  - http.c http_should_reconnect(): no new open on these two, whatever
+    reconnect_on_network_error says. The read loop of a body cut short
+    (reconnect, http_read_stream) is left as it is.
+
+The codes are negative errors as any other: a caller that tests for EIO
+alone sees a failure where it saw one.
+
+Modifies:
+  - libavutil/error.h, libavutil/error.c
+  - libavformat/tls_openssl.c
+  - libavformat/tcp.c
+  - libavformat/http.c
+
+Usage:
+    python3 patch_ffmpeg_open_errors.py <ffmpeg_source_dir>
+"""
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
+import anchor  # noqa: E402
+
+MARKER = 'MAK_OPEN_ERRORS_V1'
+
+ERROR_H = 'libavutil/error.h'
+ERROR_C = 'libavutil/error.c'
+TLS = 'libavformat/tls_openssl.c'
+TCP = 'libavformat/tcp.c'
+HTTP = 'libavformat/http.c'
+
+CODES = '#define AVERROR_HTTP_SERVER_ERROR  FFERRTAG(0xF8,\'5\',\'X\',\'X\')\n'
+
+CODES_NEW = CODES + (
+    '/* ' + MARKER + ': the codes of libmpv-scripts (patch_ffmpeg_open_errors.py) */\n'
+    '#define AVERROR_MAK_TLS_VERIFY     FFERRTAG(0xF8,\'T\',\'L\',\'V\') ///< the peer\'s certificate was refused\n'
+    '#define AVERROR_MAK_DNS            FFERRTAG(0xF8,\'D\',\'N\',\'S\') ///< the host name did not resolve\n'
+    '#define AVERROR_MAK_WEB_BLOCKED    FFERRTAG(0xF8,\'W\',\'B\',\'K\') ///< the browser refused the fetch (CORS, mixed content)\n'
+)
+
+TEXTS = (
+    '    E(HTTP_SERVER_ERROR,        "Server returned 5XX Server Error reply")                       \\\n'
+)
+
+TEXTS_NEW = TEXTS + (
+    '    E(MAK_TLS_VERIFY,           "TLS certificate refused") /* ' + MARKER + ' */              \\\n'
+    '    E(MAK_DNS,                  "Host name not resolved")                                       \\\n'
+    '    E(MAK_WEB_BLOCKED,          "Request blocked by the browser")                               \\\n'
+)
+
+TLS_LOOP = (
+    '    while ((e = ERR_get_error()) != 0) {\n'
+    '        av_log(h, AV_LOG_ERROR, "%s\\n", ERR_error_string(e, NULL));\n'
+    '        printed = 1;\n'
+    '    }\n'
+)
+
+TLS_LOOP_NEW = (
+    '    int mak_verify = 0; // ' + MARKER + '\n'
+    '    while ((e = ERR_get_error()) != 0) {\n'
+    '        av_log(h, AV_LOG_ERROR, "%s\\n", ERR_error_string(e, NULL));\n'
+    '        printed = 1;\n'
+    '        mak_verify |= ERR_GET_LIB(e) == ERR_LIB_SSL &&\n'
+    '                      ERR_GET_REASON(e) == SSL_R_CERTIFICATE_VERIFY_FAILED;\n'
+    '    }\n'
+)
+
+TLS_RETURN = (
+    '    if (!printed)\n'
+    '        av_log(h, AV_LOG_ERROR, "Unknown error\\n");\n'
+    '    return averr;\n'
+    '}\n'
+)
+
+TLS_RETURN_NEW = (
+    '    if (!printed)\n'
+    '        av_log(h, AV_LOG_ERROR, "Unknown error\\n");\n'
+    '    // ' + MARKER + ': a certificate refused is no network error.\n'
+    '    if (mak_verify)\n'
+    '        averr = AVERROR_MAK_TLS_VERIFY;\n'
+    '    return averr;\n'
+    '}\n'
+)
+
+TCP_RESOLVE = (
+    '               "Failed to resolve hostname %s: %s\\n",\n'
+    '               hostname, gai_strerror(ret));\n'
+    '        return AVERROR(EIO);\n'
+)
+
+TCP_RESOLVE_NEW = (
+    '               "Failed to resolve hostname %s: %s\\n",\n'
+    '               hostname, gai_strerror(ret));\n'
+    '        return AVERROR_MAK_DNS; // ' + MARKER + '\n'
+)
+
+HTTP_RECONNECT = (
+    '    switch (err) {\n'
+    '    case AVERROR_HTTP_BAD_REQUEST:\n'
+)
+
+HTTP_RECONNECT_NEW = (
+    '    switch (err) {\n'
+    '    // ' + MARKER + ': the same answer on every new open.\n'
+    '    case AVERROR_MAK_TLS_VERIFY:\n'
+    '    case AVERROR_MAK_DNS:\n'
+    '        return 0;\n'
+    '\n'
+    '    case AVERROR_HTTP_BAD_REQUEST:\n'
+)
+
+
+def apply(p):
+    p.edits(ERROR_H, [('the HTTP codes', CODES, CODES_NEW)])
+    p.edits(ERROR_C, [('AVERROR_LIST', TEXTS, TEXTS_NEW)])
+    p.edits(TLS, [
+        ('print_ssl_error queue', TLS_LOOP, TLS_LOOP_NEW),
+        ('print_ssl_error return', TLS_RETURN, TLS_RETURN_NEW),
+    ])
+    p.edits(TCP, [('tcp_open getaddrinfo', TCP_RESOLVE, TCP_RESOLVE_NEW)])
+    p.edits(HTTP, [('http_should_reconnect', HTTP_RECONNECT, HTTP_RECONNECT_NEW)])
+
+
+anchor.main(apply, 'patch_ffmpeg_open_errors', marker=MARKER,
+            usage='<ffmpeg_src_dir>')

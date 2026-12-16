@@ -1,0 +1,204 @@
+// Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+// All rights reserved.
+// Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+
+// open_error_test <mode> <fixtures> <tmpdir>: why a file failed to open
+// (patch_open_error.py), in mak_open_cause and mak_open_error of END_FILE
+// (patch_read_error.py V4), read through a copy of the patched layout. Each
+// mode loads one file that fails to open, then short.flac: END_FILE of the
+// first has reason error, the error of upstream (loading failed or
+// unrecognized file format) and the cause below, and short.flac loads after
+// it, as upstream (the hold is patch_network_hold.py's, off here). Upstream
+// gives cause 0 for each. The HTTP files come from slow_http.py on
+// $HTTP_PORT (run.sh), which answers them with the status CASES names.
+//   refused   a port nothing listens on                1 the network
+//   dns       a name under .invalid (RFC 6761)         1
+//   s429      HTTP 429                                 1
+//   s404      HTTP 404                                 2 the content
+//   missing   a local file that is not there           2, -ENOENT
+//   notaudio  a local text file                        2, no code
+//   s401      HTTP 401                                 3 blocked
+//   s403      HTTP 403                                 3
+//   page      200 with a text/html page (a portal)     3, no code or
+//                                                        invalid data
+//   s500      HTTP 500                                 4 the server
+// The node form of the event (a script, JSON IPC) carries open_cause and
+// open_error as well; mode refused reads it through a second client.
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <libavutil/error.h>
+#include "playback_test.h"
+
+// mpv_event_end_file with the fields of patch_read_error.py V4.
+struct mak_end_file {
+    mpv_end_file_reason reason;
+    int error;
+    int64_t playlist_entry_id;
+    int64_t playlist_insert_id;
+    int playlist_insert_num_entries;
+    int mak_read_error;
+    int64_t mak_skipped_segments;
+    double mak_duration;
+    double mak_position;
+    int mak_open_cause;
+    int mak_open_error;
+};
+
+struct st {
+    int loaded, ends;
+    struct mak_end_file end[4];
+    int64_t node_cause, node_error; // from the node form, -1 for none
+};
+
+static void pump(mpv_handle *h, int ms, struct st *s)
+{
+    double until = mt_now() + ms / 1000.0;
+    for (;;) {
+        double left = until - mt_now();
+        mpv_event *e = mpv_wait_event(h, left > 0 ? left : 0);
+        if (e->event_id == MPV_EVENT_NONE) {
+            if (left <= 0)
+                return;
+            continue;
+        }
+        if (e->event_id == MPV_EVENT_FILE_LOADED)
+            s->loaded++;
+        if (e->event_id == MPV_EVENT_END_FILE && s->ends < 4) {
+            struct mak_end_file *ef = e->data;
+            s->end[s->ends] = *ef;
+            printf("END_FILE %d: reason %d, error %d, mak_open_cause %d, mak_open_error %d\n",
+                   s->ends, ef->reason, ef->error, ef->mak_open_cause, ef->mak_open_error);
+            s->ends++;
+        }
+    }
+}
+
+// The END_FILE of the node form, as a script gets it: mpv_event_to_node.
+static void pump_node(mpv_handle *h, int ms, struct st *s)
+{
+    double until = mt_now() + ms / 1000.0;
+    while (mt_now() < until && s->node_cause < 0) {
+        mpv_event *e = mpv_wait_event(h, 0.05);
+        if (e->event_id != MPV_EVENT_END_FILE)
+            continue;
+        mpv_node n;
+        if (mpv_event_to_node(&n, e) < 0)
+            continue;
+        mpv_node *c = pb_field(&n, "open_cause"), *r = pb_field(&n, "open_error");
+        s->node_cause = c && c->format == MPV_FORMAT_INT64 ? c->u.int64 : 0;
+        s->node_error = r && r->format == MPV_FORMAT_INT64 ? r->u.int64 : 0;
+        mpv_free_node_contents(&n);
+    }
+}
+
+// A port of 127.0.0.1 nothing listens on: bound, then closed.
+static int closed_port(void)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET};
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    socklen_t len = sizeof a;
+    int port = 0;
+    if (fd >= 0 && bind(fd, (struct sockaddr *)&a, sizeof a) == 0 &&
+        getsockname(fd, (struct sockaddr *)&a, &len) == 0)
+        port = ntohs(a.sin_port);
+    if (fd >= 0)
+        close(fd);
+    return port;
+}
+
+int main(int argc, char **argv)
+{
+    static const struct {
+        const char *mode;
+        int cause;
+        int error; // 0: any code below 0; 1: any, 0 too (no demuxer took a
+                   // stream that opened: no code)
+    } cases[] = {
+        {"refused", 1, 0}, {"dns", 1, 0}, {"s429", 1, AVERROR_HTTP_TOO_MANY_REQUESTS},
+        {"s404", 2, AVERROR_HTTP_NOT_FOUND}, {"missing", 2, AVERROR(ENOENT)}, {"notaudio", 2, 1},
+        {"s401", 3, AVERROR_HTTP_UNAUTHORIZED}, {"s403", 3, AVERROR_HTTP_FORBIDDEN},
+        {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
+    };
+    const char *mode = argc > 1 ? argv[1] : "";
+    int c = 0;
+    while (cases[c].mode && strcmp(cases[c].mode, mode))
+        c++;
+    if (argc < 4 || !cases[c].mode) {
+        fprintf(stderr, "usage: %s refused|dns|s429|s404|missing|notaudio|s401|s403|page|s500"
+                " <fixtures> <tmpdir>\n", argv[0]);
+        return 2;
+    }
+    const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
+    char url[1024], local[1024];
+    if (!strcmp(mode, "refused")) {
+        snprintf(url, sizeof url, "http://127.0.0.1:%d/a.flac", closed_port());
+    } else if (!strcmp(mode, "dns")) {
+        snprintf(url, sizeof url, "http://mak-open-error.invalid/a.flac");
+    } else if (!strcmp(mode, "missing")) {
+        snprintf(url, sizeof url, "%s/missing.flac", argv[3]);
+    } else if (!strcmp(mode, "notaudio")) {
+        snprintf(url, sizeof url, "%s/notaudio.txt", argv[3]);
+        FILE *f = fopen(url, "w");
+        if (f) {
+            for (int n = 0; n < 200; n++)
+                fprintf(f, "name: not audio, line %d\n", n);
+            fclose(f);
+        }
+    } else {
+        // s429.flac, page.flac ...: CASES has slow_http.py answer each name.
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/%s.flac", port, mode);
+    }
+    snprintf(local, sizeof local, "%s/short.flac", argv[2]);
+
+    mpv_handle *h = pb_create();
+    // No reconnect: a refused connection fails at once, not after FFmpeg's
+    // tries (they give the same code).
+    mpv_set_option_string(h, "stream-lavf-o", "reconnect=0");
+    mpv_set_option_string(h, "network-timeout", "5");
+    mpv_initialize(h);
+    mpv_handle *node = mpv_create_client(h, "node");
+
+    int64_t fields = 0;
+    int r = mpv_get_property(h, "mak-end-file-fields", MPV_FORMAT_INT64, &fields);
+    mt_check(r >= 0 && fields == 6, "mak-end-file-fields 6 (%s, %lld)", mpv_error_string(r),
+             (long long)fields);
+
+    struct st s = {.node_cause = -1, .node_error = -1};
+    mt_cmd(h, "loadfile", url, NULL, NULL);
+    mt_cmd(h, "loadfile", local, "append", NULL);
+    mt_wait_until(20, s.ends >= 1 && s.loaded >= 1, pump(h, 20, &s));
+
+    mt_check(s.ends >= 1, "%s: END_FILE of the file that failed", mode);
+    if (s.ends >= 1) {
+        struct mak_end_file *e = &s.end[0];
+        mt_check(e->reason == MPV_END_FILE_REASON_ERROR, "%s: reason error (%d)", mode,
+                 e->reason);
+        mt_check(e->error == MPV_ERROR_LOADING_FAILED || e->error == MPV_ERROR_UNKNOWN_FORMAT,
+                 "%s: the error of upstream (%d)", mode, e->error);
+        mt_check(e->mak_open_cause == cases[c].cause, "%s: mak_open_cause %d (%d)", mode,
+                 cases[c].cause, e->mak_open_cause);
+        if (cases[c].error < 0)
+            mt_check(e->mak_open_error == cases[c].error, "%s: mak_open_error %d (%d)", mode,
+                     cases[c].error, e->mak_open_error);
+        else if (cases[c].error == 0)
+            mt_check(e->mak_open_error < 0, "%s: mak_open_error below 0 (%d)", mode,
+                     e->mak_open_error);
+        mt_check(e->mak_read_error == 0, "%s: no read error (%d)", mode, e->mak_read_error);
+    }
+    mt_check(s.loaded >= 1, "%s: short.flac loaded after it, as upstream", mode);
+
+    if (!strcmp(mode, "refused")) {
+        pump_node(node, 2000, &s);
+        mt_check(s.node_cause == 1 && s.node_error < 0,
+                 "the node form: open_cause 1, open_error below 0 (%lld, %lld)",
+                 (long long)s.node_cause, (long long)s.node_error);
+    }
+    mpv_destroy(node);
+    mpv_terminate_destroy(h);
+    return mt_result();
+}

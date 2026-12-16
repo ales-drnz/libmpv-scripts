@@ -88,12 +88,19 @@
 
 /* Kinds of mak_webio_end. */
 #define WEBIO_END_EOF      0 /* the body ended */
-#define WEBIO_END_FETCH    1 /* fetch refused: network, CORS, mixed content */
+#define WEBIO_END_FETCH    1 /* fetch refused: the network */
 #define WEBIO_END_HTTP     2 /* an HTTP error status */
 #define WEBIO_END_BROKEN   3 /* the body broke off */
 #define WEBIO_END_PROTOCOL 4 /* an answer that cannot serve the request */
 #define WEBIO_END_RANGE    5 /* 416: past the end, or a read error before it */
 #define WEBIO_END_NOSEEK   6 /* the server ignored Range on a seek */
+#define WEBIO_END_BLOCKED  7 /* fetch refused by the browser, the server
+                              * reachable: CORS, mixed content */
+
+/* patch_ffmpeg_open_errors.py defines it in libavutil/error.h. */
+#ifndef AVERROR_MAK_WEB_BLOCKED
+#define AVERROR_MAK_WEB_BLOCKED FFERRTAG(0xF8, 'W', 'B', 'K')
+#endif
 
 enum { WEBIO_CONNECTING, WEBIO_OPEN, WEBIO_EOF, WEBIO_ERROR };
 
@@ -445,6 +452,11 @@ EMSCRIPTEN_KEEPALIVE void mak_webio_end(WebioStream *s, uint32_t gen,
         break;
     case WEBIO_END_NOSEEK:
         s->error = AVERROR(ENOSYS);
+        s->state = WEBIO_ERROR;
+        break;
+    case WEBIO_END_BLOCKED:
+        /* No retry can pass: mpv tells it from the network (blocked). */
+        s->error = AVERROR_MAK_WEB_BLOCKED;
         s->state = WEBIO_ERROR;
         break;
     default:

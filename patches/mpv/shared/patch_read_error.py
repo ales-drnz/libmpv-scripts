@@ -70,6 +70,11 @@ same end, the same playlist advance, the same keep-open park.
     when the libmpv has the demuxer-read-error property (libmpv-r20). The node form of the event (scripts,
     JSON IPC) gets read_error and skipped_segments, and duration and
     position when known.
+  - V4 (libmpv-r30) adds two more fields at the end, mak_open_cause and
+    mak_open_error, and mak-end-file-fields reads 6. They are 0 here:
+    patch_open_error.py, which runs after this one, sets them for a file
+    that failed to open. The layout is the same with or without it, and
+    the node form gets open_cause and open_error when the cause is set.
 
 Limits. A response with neither Content-Length nor chunked encoding ends
 where its connection closes, and no cut can be told from that end: from a
@@ -112,7 +117,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_READ_ERROR_PATCH_V3'
+MARKER = 'MAK_READ_ERROR_PATCH_V4'
 
 STREAM_H = 'stream/stream.h'
 STREAM_C = 'stream/stream.c'
@@ -546,6 +551,10 @@ CLIENT_NODE_NEW = CLIENT_NODE + (
     '            node_map_add_double(dst, "duration", eef->mak_duration);\n'
     '        if (eef->mak_position >= 0)\n'
     '            node_map_add_double(dst, "position", eef->mak_position);\n'
+    '        if (eef->mak_open_cause) {\n'
+    '            node_map_add_int64(dst, "open_cause", eef->mak_open_cause);\n'
+    '            node_map_add_int64(dst, "open_error", eef->mak_open_error);\n'
+    '        }\n'
 )
 
 END_FILE_STRUCT = (

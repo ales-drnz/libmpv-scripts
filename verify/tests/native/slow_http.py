@@ -39,6 +39,10 @@ with Content-Length 0 (a download cut short for good). The options:
                   Content-Length 0 (with resume: 206 with the rest,
                   chunked); a range that starts at or past the end gets 416
   missing=<name>  that file answers 404
+  s<code>=<name>  that file answers with that status and no body (s403,
+                  s500 ...), whether it exists or not
+  page=<name>     that file answers 200 with a short text/html page, as a
+                  captive portal does
   cutfile=<name>  every response for that file stops at half of it
 
 A range that starts at or past the end of the file gets 416.
@@ -73,6 +77,19 @@ class H(http.server.BaseHTTPRequestHandler):
         if OUTAGE and cut_done and not outage_over:
             sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (outage)\n')
             self.close_connection = True
+            return
+        for k, v in OPTS.items():
+            if re.fullmatch(r's\d{3}', k) and v == name:
+                sys.stderr.write(f'GET {self.path} {k[1:]}\n')
+                self.send_response(int(k[1:])); self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+        if name == OPTS.get('page'):
+            body = b'<!DOCTYPE html><html><body>Sign in to the network</body></html>\n'
+            sys.stderr.write(f'GET {self.path} page\n')
+            self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body))); self.end_headers()
+            self.wfile.write(body)
             return
         p = os.path.join(ROOT, name)
         if name == OPTS.get('missing') or not os.path.isfile(p):

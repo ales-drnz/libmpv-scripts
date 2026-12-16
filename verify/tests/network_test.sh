@@ -12,7 +12,8 @@
 # demuxers and the aac decoder, with patch_ffmpeg_libsmb2.py,
 # patch_ffmpeg_embed_cacert.py, patch_ffmpeg_advanced_editlist.py,
 # patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py and
-# patch_ffmpeg_hls_keepalive.py and patch_ffmpeg_tls_extra_ca.py applied.
+# patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py and
+# patch_ffmpeg_open_errors.py applied.
 # Then it runs, each mode in its own process:
 #   - smb_url_test: the URL handling of libsmb2.c, password and percent
 #     decoding (F85, F86);
@@ -22,6 +23,9 @@
 #   - smb_client_test: opens, reads and stops against impacket's server
 #     (smb_server.py, one per mode, stopped with SIGSTOP), and a TCP connect
 #     slowed by slow_connect.py (F83, F84, F85);
+#   - open_errors_test: a refused certificate and a name that did not
+#     resolve get codes of their own, and http does not open again on them
+#     (patch_ffmpeg_open_errors.py), against openssl s_server;
 #   - read_errors_test: an HTTP body cut short ends with EIO when the
 #     reconnect gets an error reply or a chunked stream stops before its
 #     last chunk (with Accept-Ranges too, its resume refused), and the HLS
@@ -58,7 +62,7 @@
 # DISABLED_PATCHES=read_error leaves out patch_ffmpeg_http_read_errors.py and
 # patch_ffmpeg_segment_skips.py, to see read_errors_test fail without them
 # (advanced_editlist the same for editlist_test dash, hls_keepalive for
-# hls_keepalive_test custom-pb).
+# hls_keepalive_test custom-pb, open_error for open_errors_test).
 # About two minutes at JOBS=4, half of it building.
 #
 # Usage: bash verify/tests/network_test.sh [--reuse] <work dir> [test[:mode,...] ...]
@@ -92,9 +96,10 @@ DISABLED_PATCHES="$WANT_DISABLED"
 CASES=(
   "smb_url_test strip decode parse"
   "tls_roots_test verify"
-  "smb_client_test open dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
+  "smb_client_test open missing refused dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
+  "open_errors_test tls https dns refused"
   "read_errors_test http-refused http-resume http-nolength http-nolength-norange chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut dash-ok dash-404 dash-cut"
 )
 # The modes that mostly wait, started first and in the background.
@@ -155,14 +160,15 @@ if [[ ! -f "$BLD/config.h" ]]; then
   rm -rf "$SRC" "$BLD" "$FFPREFIX" "$WORK/pristine"
   tar -xzf "$TARBALL" -C "$WORK/src" || die "cannot extract $TARBALL"
   mkdir -p "$WORK/pristine" "$BLD"
-  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
+  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
+  for f in error.h error.c; do cp "$SRC/libavutil/$f" "$WORK/pristine/"; done
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" \
     > "$WORK/logs/patch.log" 2>&1 || { cat "$WORK/logs/patch.log"; die "patch_ffmpeg_libsmb2.py failed"; }
   ( cd "$BLD" && "$SRC/configure" --prefix="$FFPREFIX" --cc="$CC" --toolchain="$TOOLCHAIN" \
       --disable-everything --disable-autodetect --disable-programs --disable-doc \
       --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
       --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 \
-      --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,libsmb2 \
+      --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
       --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac
   ) > "$WORK/logs/configure.log" 2>&1 || { tail -30 "$WORK/logs/configure.log"; die "FFmpeg configure failed"; }
 fi
@@ -171,7 +177,8 @@ fi
 # keeps them newer than their objects, so make rebuilds them).
 { python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" &&
   touch "$SRC/libavformat/libsmb2.c" &&
-  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
+  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
+  for f in error.h error.c; do cp "$WORK/pristine/$f" "$SRC/libavutil/$f"; done &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_embed_cacert.py" "$SRC" &&
   if patch_on tls_extra_ca; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_tls_extra_ca.py" "$SRC"
@@ -185,6 +192,9 @@ fi
   fi &&
   if patch_on hls_keepalive; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_hls_keepalive.py" "$SRC"
+  fi &&
+  if patch_on open_error; then
+    python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_open_errors.py" "$SRC"
   fi
 } > "$WORK/logs/patch.log" 2>&1 || { cat "$WORK/logs/patch.log"; die "the FFmpeg patches failed"; }
 [[ -n "$DISABLED_PATCHES" ]] && echo "disabled patches: $DISABLED_PATCHES"
@@ -291,6 +301,29 @@ run_tls() {
   report "tls_roots_test verify" "$r" "$RUNS/tls_roots_test-verify.log"
 }
 
+run_open_errors() {
+  local t="$RUNS/open" port closed srv m r
+  compile open_errors_test || return
+  mkdir -p "$t"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+    -subj /CN=network-test -addext subjectAltName=IP:127.0.0.1 \
+    -keyout "$t/key.pem" -out "$t/cert.pem" > "$t/req.log" 2>&1 &&
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+    -subj /CN=other -keyout "$t/other_key.pem" -out "$t/other.pem" >> "$t/req.log" 2>&1 || {
+    echo "FAIL open_errors_test: no test certificates"; FAILED+=("open_errors_test"); return; }
+  port="$(free_port)" closed="$(free_port)"
+  openssl s_server -accept "127.0.0.1:$port" -cert "$t/cert.pem" -key "$t/key.pem" -quiet \
+    > "$t/server.log" 2>&1 &
+  srv=$!; echo "$srv" >> "$PIDS"
+  wait_port "$port" || echo "openssl s_server did not start on port $port" >> "$t/server.log"
+  for m in "$@"; do
+    timeout 120 "$BIN/open_errors_test" "$m" "$port" "$closed" "$t/other.pem" \
+      > "$RUNS/open_errors_test-$m.log" 2>&1; r=$?
+    report "open_errors_test $m" "$r" "$RUNS/open_errors_test-$m.log"
+  done
+  kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
+}
+
 # smb_mode <mode>[@<timeout in s>]: one mode against its own server; the
 # exit code goes to <log>.rc.
 smb_mode() {
@@ -305,6 +338,8 @@ smb_mode() {
   url="smb2://u:p@127.0.0.1:$port/SHARE/long.wav"
   case "$mode" in
     open) url="smb2://127.0.0.1:$port/SHARE/a@b.wav" ;;
+    missing) url="smb2://u:p@127.0.0.1:$port/SHARE/missing.wav" ;;
+    refused) url="smb2://u:p@127.0.0.1:$(free_port)/SHARE/long.wav" ;;
     dir) url="smb2://u:p@127.0.0.1:$port/SHARE/" ;;
     sum) file="$SHARE/long.wav" ;;
     slow-open)
@@ -481,6 +516,7 @@ for c in "${CASES[@]}"; do
   case "$t" in
     smb_url_test) run_url "${modes[@]}" ;;
     tls_roots_test) run_tls ;;
+    open_errors_test) run_open_errors "${modes[@]}" ;;
     smb_client_test) run_smb "${modes[@]}" ;;
     read_errors_test) run_read_errors "${modes[@]}" ;;
     editlist_test) run_editlist "${modes[@]}" ;;

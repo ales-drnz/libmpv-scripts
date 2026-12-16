@@ -186,6 +186,8 @@ CASES=(
   "lib read_error_test readerror 2000000:30750:outage retrywebm retrybackwebm retrycues retrybackcues"
   "lib read_error_test readerror - times"
   "lib read_error_test readerror 2000000::missing=seg2.ts hls"
+  "lib open_error_test readerror - refused dns missing notaudio"
+  "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,page=page.flac s429 s404 s401 s403 page s500"
 )
 # <test> <mode> <reason>: modes that fail on a defect of the patches still
 # open. They are left out, as skipped with the reason, unless the mode is
@@ -311,7 +313,7 @@ fetch "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VERSION}.tar.g
   "${MPV_TARBALL:-}" "$WORK/mpv"
 if (( NEED_FFMPEG )); then
   fetch "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "${FFMPEG_TARBALL:-}" \
-    "$WORK/ffmpeg" configure libavcodec libavformat libavfilter
+    "$WORK/ffmpeg" configure libavcodec libavformat libavfilter libavutil
 fi
 
 echo "mpv $MPV_VERSION, libavcodec $(pkg-config --modversion libavcodec 2>/dev/null || echo '?')," \

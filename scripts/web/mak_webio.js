@@ -215,15 +215,35 @@ addToLibrary({
       }
     },
 
-    fetchError(url, err, same) {
+    // Mixed content: an https page never fetches an http URL.
+    mixed(url) {
       const here = globalThis.location;
+      return !!here && here.protocol === 'https:' && /^http:/i.test(url);
+    },
+
+    // Whether a fetch of another origin that failed was refused by the
+    // browser, the server reachable (CORS), and not by the network: a
+    // no-cors request of the same URL, whose answer the page cannot read,
+    // gets one only when the server answers. Its body is not read.
+    async corsBlocked(url, signal) {
+      try {
+        const resp = await fetch(url, { mode: 'no-cors', credentials: 'omit',
+          redirect: 'follow', signal });
+        MakWebio.discard(resp);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    },
+
+    fetchError(url, err, same, blocked) {
       let why;
-      if (here && here.protocol === 'https:' && /^http:/i.test(url)) {
+      if (MakWebio.mixed(url)) {
         why = 'mixed content: an https page cannot fetch an http URL';
-      } else if (same) {
-        why = 'network error';
+      } else if (blocked) {
+        why = 'the server answers, but does not allow this origin (CORS: Access-Control-Allow-Origin)';
       } else {
-        why = 'network error, or the server does not allow this origin (CORS: Access-Control-Allow-Origin)';
+        why = 'network error';
       }
       return `webio: ${url}: the browser refused the request (${why}): ${err && err.message || err}`;
     },
@@ -353,7 +373,11 @@ addToLibrary({
             e.dropExtra = false;
             probing = null;
           }
-          MakWebio.fail(e, gen, 1, 0, MakWebio.fetchError(url, err, same));
+          // 7 blocked (mixed content, CORS), 1 the network.
+          const blocked = !blob && (MakWebio.mixed(url) ||
+            (!same && await MakWebio.corsBlocked(url, ctrl.signal)));
+          if (!MakWebio.live(e, gen)) return;
+          MakWebio.fail(e, gen, blocked ? 7 : 1, 0, MakWebio.fetchError(url, err, same, blocked));
           return;
         }
         if (!MakWebio.live(e, gen)) {
