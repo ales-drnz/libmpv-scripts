@@ -225,6 +225,10 @@ addToLibrary({
     // browser, the server reachable (CORS), and not by the network: a
     // no-cors request of the same URL, whose answer the page cannot read,
     // gets one only when the server answers. Its body is not read.
+    // Under COEP require-corp (what Safari takes) that request fails too
+    // unless the server sends Cross-Origin-Resource-Policy, and a refusal
+    // reads as the network; under credentialless it is sent without
+    // credentials and gets its answer.
     async corsBlocked(url, signal) {
       try {
         const resp = await fetch(url, { mode: 'no-cors', credentials: 'omit',
