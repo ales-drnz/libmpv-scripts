@@ -38,6 +38,32 @@ Each script states its problem and its fix in its docstring; a new one does
 the same. Every script takes `--check` (all the checks, nothing written) and
 `--list-anchors`.
 
+### The network patches
+
+Four patches tell a client what happened to a file on the network, and
+the player of mpv_audio_kit builds its recovery on them:
+
+- `patch_read_error.py`: the reading stopped on an error
+  (`demuxer-read-error`, `mak_read_error` of END_FILE), and
+  `demuxer-read-retry` tries the read again from the end of the cache.
+  The core refuses that write once it holds the entry or the decoder
+  reached its end, where a read again would end the file;
+- `patch_open_error.py`: why a file failed to open, in `mak_open_cause`
+  and `mak_open_error` of END_FILE (network, content, blocked, server);
+- `patch_network_hold.py`: with `network-hold`, a network error holds the
+  entry where it stopped (`network-held`) instead of ending it, and a
+  failed open leaves the core idle on the playlist instead of moving on.
+  It is a property, set after the core is initialized: as an option before
+  that, it is refused with no message;
+- `patch_ffmpeg_segment_skips.py`: an HLS or DASH segment lost to the
+  network ends the reading with the error instead of being skipped.
+
+`network_hold_test`, `open_error_test` and `read_error_test` cover them,
+against a local server that cuts, refuses or goes down. A change to what
+one of them reports changes what the kit reads: raise the marker. A new
+field of END_FILE changes its layout, which `verify/struct_layout.py`
+measures for the release and the kit checks its FFI structs against.
+
 ## Testing a patch
 
 A fix starts with a test that fails without it.
@@ -54,7 +80,9 @@ MEMCHECK=1 bash verify/tests/native/run.sh <memcheck work dir>    # under valgri
 ```
 
 The first run downloads mpv and FFmpeg and builds libmpv, a few minutes;
-`--reuse` keeps them. `DISABLED_PATCHES` builds without a patch, to see
+`--reuse` keeps them. It keeps the patched libmpv too: after an edit to a
+patch script, delete `<work dir>/build/libmpv.so` so the run patches and
+builds again, or the tests run the old library. `DISABLED_PATCHES` builds without a patch, to see
 its test fail. `UBSAN=1` also builds libmpv and the tests with two checks of
 UndefinedBehaviorSanitizer, a signed integer overflow and a float out of
 the range of the integer it is cast to: either stops the test. A work dir
