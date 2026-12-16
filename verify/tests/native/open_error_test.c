@@ -111,6 +111,17 @@ static int closed_port(void)
     return port;
 }
 
+// FFmpeg 7.1 gave 429 its own code; before it, a 429 is any other 4xx, and
+// content like the others. The release builds pin a FFmpeg that has it; the
+// suite links the system one (FFmpeg 6.1 on Ubuntu 24.04).
+#ifdef AVERROR_HTTP_TOO_MANY_REQUESTS
+#define S429_CAUSE 1
+#define S429_ERROR AVERROR_HTTP_TOO_MANY_REQUESTS
+#else
+#define S429_CAUSE 2
+#define S429_ERROR AVERROR_HTTP_OTHER_4XX
+#endif
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -119,7 +130,7 @@ int main(int argc, char **argv)
         int error; // 0: any code below 0; 1: any, 0 too (no demuxer took a
                    // stream that opened: no code)
     } cases[] = {
-        {"refused", 1, 0}, {"dns", 1, 0}, {"s429", 1, AVERROR_HTTP_TOO_MANY_REQUESTS},
+        {"refused", 1, 0}, {"dns", 1, 0}, {"s429", S429_CAUSE, S429_ERROR},
         {"s404", 2, AVERROR_HTTP_NOT_FOUND}, {"missing", 2, AVERROR(ENOENT)}, {"notaudio", 2, 1},
         {"s401", 3, AVERROR_HTTP_UNAUTHORIZED}, {"s403", 3, AVERROR_HTTP_FORBIDDEN},
         {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
