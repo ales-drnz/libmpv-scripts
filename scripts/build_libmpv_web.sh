@@ -83,6 +83,9 @@ for arg in "$@"; do
 done
 
 # ── Web-only pins (centralised ones live in _versions.sh) ────────────────────
+# Held at 7.0.0 (16-12-2026): 7.0.5 is out, but the emsdk files of
+# _sources.sha256 (per host) and the emsdk commit of build.yml move with it:
+# a release of its own, with a web Build to check it.
 EMSDK_VERSION="${EMSDK_VERSION:-7.0.0}"
 
 # The browser has no sockets, no TLS store and no SMB: the protocol patches

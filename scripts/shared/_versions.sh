@@ -28,16 +28,16 @@ export FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.3}"
 export LIBASS_VERSION="${LIBASS_VERSION:-0.17.5}"
 export FREETYPE_VERSION="${FREETYPE_VERSION:-2.15.0}"
 export FRIBIDI_VERSION="${FRIBIDI_VERSION:-1.0.18}"
-export HARFBUZZ_VERSION="${HARFBUZZ_VERSION:-15.1.0}"
+export HARFBUZZ_VERSION="${HARFBUZZ_VERSION:-15.2.0}"
 # Since 2.17 the dist tarballs are GitLab generic packages, no longer on the
 # freedesktop release mirror.
-export FONTCONFIG_VERSION="${FONTCONFIG_VERSION:-2.18.3}"
+export FONTCONFIG_VERSION="${FONTCONFIG_VERSION:-2.18.4}"
 
 # ── Compression / system libraries ───────────────────────────────────────────
 # xz stays on the post-backdoor clean line (5.8.x).
 export ZLIB_VERSION="${ZLIB_VERSION:-1.4}"
-export XZ_VERSION="${XZ_VERSION:-5.8.4}"
-export LIBEXPAT_VERSION="${LIBEXPAT_VERSION:-2.10.0}"
+export XZ_VERSION="${XZ_VERSION:-5.8.5}"
+export LIBEXPAT_VERSION="${LIBEXPAT_VERSION:-2.11.0}"
 # libxml2: only pulled in by ffmpeg's DASH and IMF demuxers.
 export LIBXML2_VERSION="${LIBXML2_VERSION:-2.15.4}"
 export LIBPNG_VERSION="${LIBPNG_VERSION:-1.6.59}"
@@ -52,6 +52,10 @@ export LIBICONV_VERSION="${LIBICONV_VERSION:-1.19.1}"
 # reject under -std=c++20 — see patches/rubberband/patch_rubberband_size_t.py.
 export RUBBERBAND_VERSION="${RUBBERBAND_VERSION:-4.0.0}"
 export SPEEXDSP_VERSION="${SPEEXDSP_VERSION:-1.2.1}"
+# Held at 6.0.0 (16-12-2026): 7.0.0 (19-11-2026) is a major release, after
+# 6.3, and patch_ffmpeg_libsmb2.py, patches/ffmpeg/libsmb2.c and the
+# smb_client_test of network_test.sh were written against 6.0. A move needs
+# its own review of the API and the build.
 export LIBSMB2_VERSION="${LIBSMB2_VERSION:-6.0.0}"
 
 # ── PipeWire (Linux, headers and stub source only) ───────────────────────────
@@ -69,9 +73,9 @@ export PIPEWIRE_VERSION="${PIPEWIRE_VERSION:-0.3.57}"
 # it's been deprecated by Apple since 10.15, doesn't support TLS 1.3, and
 # is on its way out of upstream curl/ffmpeg (curl removed it in June 2025).
 #
-# OpenSSL 4.1.0 (2026-10) is the latest release. License Apache 2.0, GPL
+# OpenSSL 4.1.1 (2026-12) is the latest release. License Apache 2.0, GPL
 # compatible: no --enable-nonfree on the ffmpeg side.
-export OPENSSL_VERSION="${OPENSSL_VERSION:-4.1.0}"
+export OPENSSL_VERSION="${OPENSSL_VERSION:-4.1.1}"
 
 # ── libplacebo (every platform) ──────────────────────────────────────────────
 # mpv 0.42.0 needs 7.387.0 or later: video/csputils.c and video/mp_image.c,
