@@ -47,7 +47,9 @@ A flag property, network-hold, no by default. With it:
     (mak_open_cause 1, 3 or 4, patch_open_error.py) ends with its END_FILE
     as before; then the player goes idle with the playlist kept and no
     current entry, as after `stop keep-playlist`, instead of opening the
-    next entry. playlist-play-index opens it again.
+    next entry. playlist-play-index opens it again. Reached by
+    playlist-prev, it is held too: upstream goes on back past a file that
+    fails, and offline would open every entry before it.
 
 The content (a missing file, a 404, an unknown format) moves on as before,
 and so does every error with the flag off.
@@ -62,7 +64,7 @@ Files patched
                                   demuxer-read-retry
     player/playloop.c             the hold, the prefetch, loop-file
     player/audio.c                the gapless EOF (with gapless_chain)
-    player/loadfile.c             the hold at the open
+    player/loadfile.c             the hold at the open, playlist-prev
     demux/demux.h, demux.c        mak_demux_read_retry()
 
 Usage: patch_network_hold.py <mpv source dir>
@@ -250,6 +252,23 @@ NEXT_ENTRY_NEW = (
     '        if (mpctx->stop_play == PT_NEXT_ENTRY || mpctx->stop_play == PT_ERROR ||\n'
 )
 
+PREV_CONTINUE = (
+    '            playlist_prev_continue = mpctx->playing->playlist_prev_attempt &&\n'
+    '                                     nothing_played;\n'
+)
+
+PREV_CONTINUE_NEW = (
+    '            // ' + MARKER + ': not back past a file held for the network,\n'
+    '            // a block or the server (mp_play_files).\n'
+    '            playlist_prev_continue = mpctx->playing->playlist_prev_attempt &&\n'
+    '                                     nothing_played &&\n'
+    '                                     !(mpctx->mak_network_hold &&\n'
+    '                                       mpctx->stop_play == PT_ERROR &&\n'
+    '                                       (mpctx->mak_open_cause == 1 ||\n'
+    '                                        mpctx->mak_open_cause == 3 ||\n'
+    '                                        mpctx->mak_open_cause == 4));\n'
+)
+
 COMPLETED = (
     '        if (!new_entry)\n'
     '            mpctx->playlist->playlist_completed = true;\n'
@@ -296,6 +315,7 @@ def apply(p):
     if p.marked('player/audio.c', 'MAK_GAPLESS_CHAIN_PATCH_V1'):
         p.edits('player/audio.c', [('gapless EOF hold', GAPLESS_EOF, GAPLESS_EOF_NEW)])
     p.edits('player/loadfile.c', [
+        ('play_current_file playlist-prev', PREV_CONTINUE, PREV_CONTINUE_NEW),
         ('mp_play_files next entry', NEXT_ENTRY, NEXT_ENTRY_NEW),
         ('mp_play_files completed', COMPLETED, COMPLETED_NEW),
     ])

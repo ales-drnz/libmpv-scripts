@@ -188,7 +188,7 @@ CASES=(
   "lib read_error_test readerror 2000000::missing=seg2.ts hls"
   "lib open_error_test readerror - refused dns missing notaudio"
   "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off"
-  "lib network_hold_test readerror - open"
+  "lib network_hold_test readerror - open prev"
   "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,page=page.flac s429 s404 s401 s403 page s500"
 )
 # <test> <mode> <reason>: modes that fail on a defect of the patches still

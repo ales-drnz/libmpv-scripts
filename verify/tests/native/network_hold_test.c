@@ -27,6 +27,12 @@
 //             with mak_open_cause 1, then idle with the playlist kept
 //             (playlist-count 2, playlist-pos -1), short.flac not loaded.
 //             playlist-play-index 1 plays it.
+//   prev      short.flac, a port nothing listens on, short.flac again,
+//             paused on the last: playlist-prev weak to the one that fails to
+//             open holds it as open does (END_FILE error with
+//             mak_open_cause 1, idle, playlist-pos -1), and does not go on
+//             back to the first short.flac, as upstream's playlist-prev
+//             does past a file that fails.
 //   content   a 404 (s404 of slow_http.py), then short.flac: the content
 //             moves on, short.flac loads.
 //   off       hold with network-hold no: as upstream, END_FILE eof with
@@ -152,22 +158,24 @@ static int closed_port(void)
 
 int main(int argc, char **argv)
 {
-    static const char *modes[] = {"hold", "retry", "loop", "open", "content", "off", NULL};
+    static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
+                                  NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
-        fprintf(stderr, "usage: %s hold|retry|loop|open|content|off <fixtures> <tmpdir>\n",
+        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off <fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
     }
     int m_hold = !strcmp(mode, "hold"), m_retry = !strcmp(mode, "retry"),
         m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
-        m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off");
+        m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
+        m_prev = !strcmp(mode, "prev");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
-    if (m_open)
+    if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
@@ -184,6 +192,8 @@ int main(int argc, char **argv)
     mpv_set_option_string(h, "network-timeout", "5");
     if (m_loop)
         mpv_set_option_string(h, "loop-file", "inf");
+    if (m_prev) // short.flac would end before the playlist-prev
+        mpv_set_option_string(h, "pause", "yes");
     mpv_initialize(h);
 
     int r = mpv_set_property_string(h, "network-hold", m_off ? "no" : "yes");
@@ -198,9 +208,32 @@ int main(int argc, char **argv)
     mpv_request_log_messages(h, "error");
 
     struct st s = {.held = -1};
-    mt_cmd(h, "loadfile", url, NULL, NULL);
-    if (!m_loop)
+    if (m_prev) {
+        mt_cmd(h, "loadfile", local, NULL, NULL);
+        mt_cmd(h, "loadfile", url, "append", NULL);
         mt_cmd(h, "loadfile", local, "append", NULL);
+        mt_cmd(h, "playlist-play-index", "2", NULL, NULL);
+        mt_wait_until(10, s.loaded >= 1, pump(h, 20, &s));
+        mt_check(s.loaded == 1 && int_now(h, "playlist-pos") == 2, "on the last (%d, %lld)",
+                 s.loaded, (long long)int_now(h, "playlist-pos"));
+        int before = s.ends;
+        mt_cmd(h, "playlist-prev", "weak", NULL, NULL);
+        mt_wait_until(10, s.ends >= before + 2, pump(h, 20, &s));
+        pump(h, 2000, &s);
+        int failed = 0;
+        for (int n = 0; n < s.ends; n++)
+            failed |= s.end[n].reason == MPV_END_FILE_REASON_ERROR &&
+                      s.end[n].mak_open_cause == 1;
+        mt_check(failed, "END_FILE error with mak_open_cause 1");
+        mt_check(s.loaded == 1, "not on back to the first (%d loaded)", s.loaded);
+        mt_check(int_now(h, "playlist-pos") == -1, "no current entry (%lld)",
+                 (long long)int_now(h, "playlist-pos"));
+        mt_check(flag_now(h, "idle-active") == 1, "idle");
+    } else {
+        mt_cmd(h, "loadfile", url, NULL, NULL);
+        if (!m_loop)
+            mt_cmd(h, "loadfile", local, "append", NULL);
+    }
 
     if (m_hold || m_loop) {
         mt_wait_until(20, s.held_seen, pump(h, 20, &s));
