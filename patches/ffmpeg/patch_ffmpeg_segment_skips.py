@@ -45,8 +45,10 @@ after patch_ffmpeg_dash_keepalive.py, whose anchors in dashdec.c it leaves
 alone; it also applies on a dashdec.c without it.
 
 V2: hls.c no longer skips a segment lost to the network, a block or the
-server (every error but a cancel, invalid data, 400, 404, another 4xx and
-ENOENT, which stay skipped as upstream; the end of the file only at the
+server (every error but a cancel and those mak_open_cause() of mpv takes
+for the content of a file: invalid data, 400, 404, another 4xx, no protocol
+or demuxer, ENOENT, ENOTDIR, EISDIR, ENOMEM, EINVAL and ENOSYS, which stay
+skipped as upstream; the end of the file only at the
 open, where http.c gives it for a connection closed before the reply,
 handed on as ECONNRESET). A segment that does not
 open once seg_max_retry is spent, or whose reading fails, ends the reading
@@ -129,12 +131,21 @@ HLS_READ_DATA_NEW = (
     '    switch (err) {\n'
     '    case AVERROR_EOF:\n'
     '        return open;\n'
+    '    /* The content, as mak_open_cause() of mpv (patch_open_error.py)\n'
+    '     * classes a file that failed to open with it. */\n'
     '    case AVERROR_EXIT:\n'
     '    case AVERROR_INVALIDDATA:\n'
     '    case AVERROR_HTTP_BAD_REQUEST:\n'
     '    case AVERROR_HTTP_NOT_FOUND:\n'
     '    case AVERROR_HTTP_OTHER_4XX:\n'
+    '    case AVERROR_PROTOCOL_NOT_FOUND:\n'
+    '    case AVERROR_DEMUXER_NOT_FOUND:\n'
     '    case AVERROR(ENOENT):\n'
+    '    case AVERROR(ENOTDIR):\n'
+    '    case AVERROR(EISDIR):\n'
+    '    case AVERROR(ENOMEM):\n'
+    '    case AVERROR(EINVAL):\n'
+    '    case AVERROR(ENOSYS):\n'
     '        return 0;\n'
     '    }\n'
     '    return err < 0;\n'

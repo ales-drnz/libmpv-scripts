@@ -70,5 +70,48 @@ for f in files:
 PY
 check $? "verify_binaries.sh has a marker for each patched file (http.c, hls.c, dashdec.c)"
 
+# A segment that failed with a code patch_open_error.py classes as the
+# content of a network file (mak_open_cause 2) is skipped, not held for the
+# network: the kit would wait for ever on a file that opening alone would
+# have moved past. The two functions, compiled together, over the codes
+# the open classes.
+{
+  echo '#include <stdbool.h>'
+  echo '#include <stdio.h>'
+  # The insert of open_error up to the end of mak_open_cause().
+  sed '/^static int mak_open_cause/,$!b;/^}/q' "$ROOT/patches/mpv/shared/open_error/open_cause_insert.c"
+  sed -n '/^static int mak_segment_held/,/^}/p' "$T/alone/libavformat/hls.c"
+  cat <<'C'
+int main(void)
+{
+    const int codes[] = {AVERROR_EXIT, AVERROR_EOF, AVERROR_INVALIDDATA,
+        AVERROR_HTTP_BAD_REQUEST, AVERROR_HTTP_UNAUTHORIZED, AVERROR_HTTP_FORBIDDEN,
+        AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_OTHER_4XX, AVERROR_HTTP_SERVER_ERROR,
+        AVERROR_PROTOCOL_NOT_FOUND, AVERROR_DEMUXER_NOT_FOUND, AVERROR(ENOENT),
+        AVERROR(ENOTDIR), AVERROR(EISDIR), AVERROR(ENOMEM), AVERROR(EINVAL),
+        AVERROR(ENOSYS), AVERROR(EACCES), AVERROR(EPERM), AVERROR(ECONNREFUSED),
+        AVERROR(ECONNRESET), AVERROR(ETIMEDOUT), AVERROR(EIO)};
+    int bad = 0;
+    for (unsigned n = 0; n < sizeof codes / sizeof codes[0]; n++) {
+        int cause = mak_open_cause(codes[n], true, false);
+        int held = mak_segment_held(codes[n], 0);
+        if (cause == MAK_OPEN_CAUSE_CONTENT && held) {
+            printf("code %d: content at the open, held as a segment\n", codes[n]);
+            bad++;
+        }
+        if ((cause == MAK_OPEN_CAUSE_NETWORK || cause == MAK_OPEN_CAUSE_SERVER) && !held) {
+            printf("code %d: the network at the open, skipped as a segment\n", codes[n]);
+            bad++;
+        }
+    }
+    return bad != 0;
+}
+C
+} > "$T/segment_cause.c"
+${CC:-gcc} -o "$T/segment_cause" "$T/segment_cause.c" -I"$REF" > "$T/segment_cause.log" 2>&1 &&
+  "$T/segment_cause" >> "$T/segment_cause.log" 2>&1
+check $? "a segment is held for the network as the open is (mak_segment_held, mak_open_cause)"
+[[ -s "$T/segment_cause.log" ]] && cat "$T/segment_cause.log"
+
 if (( fails > 0 )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"
