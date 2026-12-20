@@ -24,6 +24,10 @@
 //                 reads end at the first refused resume, with no wait of
 //                 1 s first (V5; V4 retried after 1 s, upstream 9.0.3
 //                 ends at once, for any 503).
+//   http-retryafter-huge  the same with Retry-After: 4294967295, which an
+//                 int holds as a negative delay: past reconnect_delay_max,
+//                 the reads end at once with the 503 (V6; V5 and the open
+//                 of upstream slept for that negative delay, as unsigned).
 //   http-resume   the same cut, the resume served: every byte, then
 //                 AVERROR_EOF (control).
 //   http-nolength the whole file without Content-Length, so its end is the
@@ -265,12 +269,13 @@ int main(int argc, char **argv)
         snprintf(msg, sizeof msg, "the bytes read are those of data.bin (first wrong: %lld)",
                  (long long)first_bad);
         check(data && first_bad < 0, msg);
-        if (!strcmp(mode, "http-refused") || !strcmp(mode, "http-retryafter")) {
+        int huge = !strcmp(mode, "http-retryafter-huge");
+        if (!strcmp(mode, "http-refused") || !strcmp(mode, "http-retryafter") || huge) {
             snprintf(msg, sizeof msg, "the cut body ends with the 503 of the refused resume, "
                      "not as a complete file (%s)", av_err2str(r));
             check(r == AVERROR_HTTP_SERVER_ERROR, msg);
             check(bytes == 233287, "the bytes up to the cut");
-            int64_t want = strcmp(mode, "http-retryafter") ? 0 : 9;
+            int64_t want = huge ? 4294967295LL : strcmp(mode, "http-retryafter") ? 0 : 9;
             snprintf(msg, sizeof msg, "mak_retry_after is %lld (%lld)", (long long)want,
                      (long long)retry_after);
             check(retry_after == want, msg);

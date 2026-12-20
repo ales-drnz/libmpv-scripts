@@ -68,7 +68,11 @@ open does (respect_retry_after, on by default): the delay before the next
 reconnect is at least the seconds the last reply asked for. One past
 reconnect_delay_max ends the reads at once with the HTTP error, so mpv
 holds the entry and the client waits it out, instead of the reconnect
-asking again after 1 and 3 seconds.
+asking again after 1 and 3 seconds. A Retry-After past INT_MAX (a hostile
+or broken server) is taken as past the limit: copied into the int delay as
+the open does, it turned negative and slept for it as unsigned, and the
+read hung. The open keeps upstream's copy, which it reaches only with
+reconnect_on_http_error, which mpv and the kit leave unset.
 
 V6 (libmpv-r30) takes the close of a body of unknown size, from a server
 with Range support, for a cut, as FFmpeg 9.1 does: the read resumes where
@@ -192,7 +196,10 @@ READ_DELAY_NEW = (
     '        /* ' + MARKER + ': the wait the last reply asked for\n'
     '         * (Retry-After), as the open respects it. */\n'
     '        if (s->respect_retry_after && s->retry_after > (unsigned)reconnect_delay)\n'
-    '            reconnect_delay = s->retry_after;\n'
+    '            /* past reconnect_delay_max it ends the reads: kept as int, a\n'
+    '             * Retry-After past INT_MAX would turn negative and sleep */\n'
+    '            reconnect_delay = s->retry_after > (unsigned)s->reconnect_delay_max ?\n'
+    '                              s->reconnect_delay_max + 1 : (int)s->retry_after;\n'
     '        if (reconnect_delay > s->reconnect_delay_max || (s->reconnect_max_retries >= 0 && conn_attempts > s->reconnect_max_retries) ||\n'
 )
 
