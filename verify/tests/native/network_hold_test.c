@@ -109,6 +109,7 @@ struct st {
     int held;      // last notified network-held, -1 none
     int held_seen; // notified yes once
     char cause[16]; // last notified demuxer-read-cause, "" none
+    char cause_at_held[16]; // the one notified before the last held yes
 };
 
 static void pump(mpv_handle *h, int ms, struct st *s)
@@ -149,6 +150,8 @@ static void pump(mpv_handle *h, int ms, struct st *s)
             if (!strcmp(p->name, "network-held")) {
                 s->held = p->format == MPV_FORMAT_FLAG ? *(int *)p->data : -1;
                 s->held_seen |= s->held == 1;
+                if (s->held == 1)
+                    memcpy(s->cause_at_held, s->cause, sizeof s->cause);
             }
         }
     }
@@ -420,6 +423,11 @@ int main(int argc, char **argv)
                      got ? got : "unavailable");
             mt_check(!strcmp(s.cause, cause), "demuxer-read-cause notified %s (%s)", cause,
                      s.cause);
+            // A client that decides at network-held (the kit) has the cause
+            // by then: it is notified before, not with the next cache update.
+            mt_check(!strcmp(s.cause_at_held, cause),
+                     "demuxer-read-cause %s notified before network-held (%s)", cause,
+                     s.cause_at_held);
             mpv_free(got);
             double after = -1;
             mt_double(h, "demuxer-retry-after", &after);
