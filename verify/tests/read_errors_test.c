@@ -32,6 +32,16 @@
 //                 past the end and got 416, with the same end). The patch
 //                 leaves a body of unknown size alone, or it would retry it
 //                 and end it with EIO.
+//   http-nolength-cut  the same body cut at half, the resume served (206,
+//                 Content-Range bytes A-B/*): every byte, then AVERROR_EOF.
+//                 The close of a body of unknown size from a server with
+//                 Range support is a cut, as FFmpeg 9.1 has it: the read
+//                 resumes there, and the 416 past the end is its end (V6;
+//                 9.0.3 took the cut for the end, with 233287 bytes).
+//   http-nolength-norange-cut  the same cut from a server without Range
+//                 support: 233287 bytes, then AVERROR_EOF. No resume can
+//                 be asked of it, and its close stays the end (V6 leaves
+//                 it as 9.0.3 has it).
 //   http-nolength-norange  the same from a server without Range support:
 //                 every byte, then AVERROR_EOF (9.0.2 ended even the whole
 //                 body with EIO). An end of unknown place cannot be told
@@ -289,10 +299,17 @@ int main(int argc, char **argv)
             snprintf(msg, sizeof msg, "the bytes sent once, up to the cut (%lld of %lld)",
                      (long long)bytes, (long long)want);
             check(bytes == want, msg);
+        } else if (!strcmp(mode, "http-nolength-norange-cut")) {
+            snprintf(msg, sizeof msg, "the body ends with AVERROR_EOF (%s)", av_err2str(r));
+            check(r == AVERROR_EOF, msg);
+            snprintf(msg, sizeof msg, "the bytes up to the cut, no resume (%lld)",
+                     (long long)bytes);
+            check(bytes == 233287, msg);
         } else {
             snprintf(msg, sizeof msg, "the body ends with AVERROR_EOF (%s)", av_err2str(r));
             check(r == AVERROR_EOF, msg);
-            check(bytes == 466574, "every byte");
+            snprintf(msg, sizeof msg, "every byte (%lld)", (long long)bytes);
+            check(bytes == 466574, msg);
         }
     } else {
         int hls = !strncmp(mode, "hls-", 4);

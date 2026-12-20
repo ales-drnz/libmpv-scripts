@@ -70,7 +70,19 @@ reconnect_delay_max ends the reads at once with the HTTP error, so mpv
 holds the entry and the client waits it out, instead of the reconnect
 asking again after 1 and 3 seconds.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V5 in every inserted hunk.
+V6 (libmpv-r30) takes the close of a body of unknown size, from a server
+with Range support, for a cut, as FFmpeg 9.1 does: the read resumes where
+it stopped, and a resume refused with 416 is the end of the body. 9.0.3
+took that close for the end, so a transcode or a stream that hides its
+size and lost the network ended there, with no read error to recover. A
+server without Range support (a live radio) cannot be asked to resume:
+its close stays the end, as 9.0.3 and 9.1 have it. A complete body of
+unknown size costs one request more at its end, the 416. And a resume
+answered with Content-Range "bytes A-B/*" keeps the size unknown: 9.0.3
+read the "*" as 0 and ended the resume before its first byte (9.1 fixed
+it in faab9c8e56).
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V6 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -83,7 +95,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V5'
+MARKER = 'MAK_HTTP_READ_ERRORS_V6'
 
 HTTP = 'libavformat/http.c'
 
@@ -192,6 +204,79 @@ READ_LOOP_NEW = (
     '            return mak_http_error(read_ret) ? read_ret : AVERROR(EIO);\n'
 )
 
+RANGE_STAR = (
+    '        if ((slash = strchr(p, \'/\')) && strlen(slash) > 0)\n'
+    '            s->filesize_from_content_range = strtoull(slash + 1, NULL, 10);\n'
+)
+
+RANGE_STAR_NEW = (
+    '        /* ' + MARKER + ': "bytes A-B/*" tells no complete size; strtoull\n'
+    '         * read it as 0, and the resume took itself for the end */\n'
+    '        if ((slash = strchr(p, \'/\')) && strlen(slash) > 0 && slash[1] != \'*\')\n'
+    '            s->filesize_from_content_range = strtoull(slash + 1, NULL, 10);\n'
+)
+
+BUF_END = (
+    '            (!s->willclose || s->chunksize == UINT64_MAX) &&\n'
+    '            target_end != UINT64_MAX && s->off < target_end) {\n'
+)
+
+BUF_END_NEW = (
+    '            (!s->willclose || s->chunksize == UINT64_MAX) &&\n'
+    '            /* ' + MARKER + ': a body of unknown size from a server\n'
+    '             * with Range support is cut, not ended, by a close */\n'
+    '            (target_end != UINT64_MAX || !h->is_streamed) && s->off < target_end) {\n'
+)
+
+SEEK_FAIL = (
+    '        if (seek_ret < 0) {\n'
+    '            if (seek_ret == AVERROR_EXIT || seek_ret == AVERROR(EAGAIN))\n'
+    '                return (int)seek_ret;\n'
+)
+
+SEEK_FAIL_NEW = SEEK_FAIL + (
+    '            /* ' + MARKER + ': the resume of a body of unknown size refused\n'
+    '             * with 416 starts past its end: the body is complete. */\n'
+    '            if (seek_ret == AVERROR_HTTP_OTHER_4XX && s->http_code == 416 && mak_unsized)\n'
+    '                return AVERROR_EOF;\n'
+)
+
+MORE_OPEN = (
+    '            s->initial_requests = 0; /* continue streaming uninterrupted from now on */\n'
+    '            read_ret = http_open_cnx(h, &options);\n'
+    '            av_dict_free(&options);\n'
+)
+
+MORE_OPEN_NEW = (
+    '            s->initial_requests = 0; /* continue streaming uninterrupted from now on */\n'
+    '            /* ' + MARKER + ': the size before the request, which its reply sets */\n'
+    '            mak_unsized = s->filesize == UINT64_MAX;\n'
+    '            read_ret = http_open_cnx(h, &options);\n'
+    '            av_dict_free(&options);\n'
+    '            /* ' + MARKER + ': the rest of a body of unknown size refused\n'
+    '             * with 416 starts past its end: the body is complete. */\n'
+    '            if (read_ret == AVERROR_HTTP_OTHER_4XX && s->http_code == 416 && mak_unsized)\n'
+    '                return AVERROR_EOF;\n'
+)
+
+SEEK_CALL = '        seek_ret = http_seek_internal(h, target, SEEK_SET, 1);\n'
+
+SEEK_CALL_NEW = (
+    '        /* ' + MARKER + ': the size before the resume, which its reply sets */\n'
+    '        mak_unsized = s->filesize == UINT64_MAX;\n'
+) + SEEK_CALL
+
+READ_VARS = (
+    '    int64_t seek_ret;\n'
+    '    int reconnect_delay = 0;\n'
+    '    int reconnect_delay_total = 0;\n'
+    '    int conn_attempts = 1;\n'
+)
+
+READ_VARS_NEW = READ_VARS + (
+    '    int mak_unsized = 0; /* ' + MARKER + ' */\n'
+)
+
 READ_STREAM = 'static int http_read_stream(URLContext *h, uint8_t *buf, int size)\n'
 
 READ_STREAM_NEW = (
@@ -212,6 +297,12 @@ def apply(p):
         ('options mak_retry_after', OPTION, OPTION_NEW),
         ('http_read_header clears retry_after', HEADER, HEADER_NEW),
         ('the helper of the read loop', READ_STREAM, READ_STREAM_NEW),
+        ('parse_content_range keeps an unknown size', RANGE_STAR, RANGE_STAR_NEW),
+        ('http_buf_read takes a close of unknown size for a cut', BUF_END, BUF_END_NEW),
+        ('http_read_stream keeps the size before the resume', READ_VARS, READ_VARS_NEW),
+        ('http_read_stream ends at the 416 of the rest of a body', MORE_OPEN, MORE_OPEN_NEW),
+        ('http_read_stream reads the size before the resume', SEEK_CALL, SEEK_CALL_NEW),
+        ('http_read_stream ends at the 416 of a body of unknown size', SEEK_FAIL, SEEK_FAIL_NEW),
         ('http_read_stream waits the Retry-After', READ_DELAY, READ_DELAY_NEW),
         ('http_read_stream retries spent', READ_LOOP, READ_LOOP_NEW),
         ('http_seek_internal saves the old context', SAVE, SAVE_NEW),
