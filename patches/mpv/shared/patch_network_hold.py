@@ -310,6 +310,16 @@ OPEN_DONE_NEW = OPEN_DONE + (
     '        mak_demux_set_network_hold(demux, mpctx->mak_open_hold);\n'
 )
 
+ADOPT = (
+    '        mpctx->demuxer = mpctx->open_res_demuxer;\n'
+    '        mpctx->open_res_demuxer = NULL;\n'
+)
+
+ADOPT_NEW = ADOPT + (
+    '        // ' + MARKER + ': network-hold may have changed while it opened.\n'
+    '        mak_demux_set_network_hold(mpctx->demuxer, mpctx->mak_network_hold);\n'
+)
+
 NEXT_ENTRY = (
     '        struct playlist_entry *new_entry = NULL;\n'
     '        if (mpctx->stop_play == PT_NEXT_ENTRY || mpctx->stop_play == PT_ERROR ||\n'
@@ -404,6 +414,7 @@ def apply(p):
     p.edits('player/loadfile.c', [
         ('start_open', START_OPEN, START_OPEN_NEW),
         ('open_demux_thread', OPEN_DONE, OPEN_DONE_NEW),
+        ('open_demux_reentrant adopt', ADOPT, ADOPT_NEW),
         ('play_current_file playlist-prev', PREV_CONTINUE, PREV_CONTINUE_NEW),
         ('mp_play_files next entry', NEXT_ENTRY, NEXT_ENTRY_NEW),
         ('mp_play_files completed', COMPLETED, COMPLETED_NEW),

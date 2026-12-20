@@ -187,7 +187,7 @@ CASES=(
   "lib read_error_test readerror - times"
   "lib read_error_test readerror 2000000::missing=seg2.ts hls"
   "lib open_error_test readerror - refused dns missing notaudio"
-  "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off"
+  "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off adopt"
   "lib network_hold_test readerror - open prev"
   "lib network_hold_test readerror 2000000::seekfail seekfail"
   "lib network_hold_test readerror 2000000:40000:outage,nolength live"

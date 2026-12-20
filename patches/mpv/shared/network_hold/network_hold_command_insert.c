@@ -28,6 +28,11 @@ static int mp_property_network_hold(void *ctx, struct m_property *prop,
         return M_PROPERTY_OK;
     case M_PROPERTY_SET:
         mpctx->mak_network_hold = *(int *)arg != 0;
+        // An open in course (a prefetch) took the flag when it started: it
+        // is not used with the old one, as after a change of the demuxer
+        // options, and the next entry opens again.
+        if (mpctx->open_active && mpctx->mak_open_hold != mpctx->mak_network_hold)
+            mpctx->demuxer_changed = true;
         if (mpctx->demuxer)
             mak_demux_set_network_hold(mpctx->demuxer, mpctx->mak_network_hold);
         mp_wakeup_core(mpctx);

@@ -53,6 +53,11 @@
 //             look like the end. Held at the cut as hold (no END_FILE,
 //             eof-reached no), then after /up demuxer-read-retry plays it
 //             to its end (eof, no read error, past 3.5 s).
+//   adopt     short.flac, then n.flac prefetched with network-hold no,
+//             which reads to the cut and fails there; once the prefetch
+//             opened, network-hold yes and /up: the prefetch, which
+//             opened with the old flag, is not used, and n.flac opens
+//             again and plays to its end (eof, no read error, past 3.5 s).
 //   off       hold with network-hold no: as upstream, END_FILE eof with
 //             mak_read_error 1, and short.flac loads.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
@@ -177,13 +182,13 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  "seekfail", "live", NULL};
+                                  "seekfail", "live", "adopt", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
-        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live "
+        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -192,7 +197,7 @@ int main(int argc, char **argv)
         m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
         m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail"),
-        m_live = !strcmp(mode, "live");
+        m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
     if (m_open || m_prev)
@@ -216,7 +221,7 @@ int main(int argc, char **argv)
         mpv_set_option_string(h, "pause", "yes");
     mpv_initialize(h);
 
-    int r = mpv_set_property_string(h, "network-hold", m_off ? "no" : "yes");
+    int r = mpv_set_property_string(h, "network-hold", m_off || m_adopt ? "no" : "yes");
     mt_check(r >= 0, "network-hold can be set (%s)", mpv_error_string(r));
     if (r < 0) {
         mpv_terminate_destroy(h);
@@ -249,10 +254,26 @@ int main(int argc, char **argv)
         mt_check(int_now(h, "playlist-pos") == -1, "no current entry (%lld)",
                  (long long)int_now(h, "playlist-pos"));
         mt_check(flag_now(h, "idle-active") == 1, "idle");
+    } else if (m_adopt) {
+        mt_cmd(h, "loadfile", local, NULL, NULL);
+        mt_cmd(h, "loadfile", url, "append", NULL);
     } else {
         mt_cmd(h, "loadfile", url, NULL, NULL);
         if (!m_loop)
             mt_cmd(h, "loadfile", local, "append", NULL);
+    }
+
+    if (m_adopt) {
+        mt_wait_until(10, mt_str_is(h, "prefetch-state", "ready"), pump(h, 20, &s));
+        mt_check(mt_str_is(h, "prefetch-state", "ready"), "n.flac prefetched");
+        mt_check(s.ends == 0, "short.flac still plays (%d)", s.ends);
+        mt_check(mpv_set_property_string(h, "network-hold", "yes") >= 0, "network-hold yes");
+        mt_check(http_get(port, "/up"), "the server is back");
+        mt_wait_until(20, s.ends >= 2, pump(h, 20, &s));
+        mt_check(s.ends >= 2 && s.end[1].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[1].mak_read_error == 0 && s.end[1].mak_position > 3.5,
+                 "n.flac opened again, to its end: eof, no read error, past 3.5 s (%.3f)",
+                 s.ends >= 2 ? s.end[1].mak_position : -1);
     }
 
     if (m_hold || m_loop) {
