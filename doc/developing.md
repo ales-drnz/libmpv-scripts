@@ -44,15 +44,16 @@ Four patches tell a client what happened to a file on the network, and
 the player of mpv_audio_kit builds its recovery on them:
 
 - `patch_read_error.py`: the reading stopped on an error
-  (`demuxer-read-error`, `mak_read_error` of END_FILE), and
-  `demuxer-read-retry` tries the read again from the end of the cache.
-  The core refuses that write once it holds the entry or the decoder
-  reached its end, where a read again would end the file;
+  (`demuxer-read-error`, `mak_read_error` of END_FILE), also a seek of
+  the demuxer that failed on the network;
 - `patch_open_error.py`: why a file failed to open, in `mak_open_cause`
   and `mak_open_error` of END_FILE (network, content, blocked, server);
-- `patch_network_hold.py`: with `network-hold`, a network error holds the
-  entry where it stopped (`network-held`) instead of ending it, and a
-  failed open leaves the core idle on the playlist instead of moving on.
+- `patch_network_hold.py`: with `network-hold`, a read error is no end of
+  the file: the reading waits where it stopped, the decoder keeps its
+  state, and the player waits for the cache once it played out
+  (`network-held`). `demuxer-read-retry` reads on from the end of the
+  cache with no seek, so the playback goes on sample for sample. A failed
+  open leaves the core idle on the playlist instead of moving on.
   It is a property, set after the core is initialized: as an option before
   that, it is refused with no message;
 - `patch_ffmpeg_segment_skips.py`: an HLS or DASH segment lost to the

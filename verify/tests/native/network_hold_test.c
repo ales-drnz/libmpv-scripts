@@ -11,10 +11,14 @@
 // once, the open of the next request fails at once).
 //   hold      n.flac stops at the cut: network-held turns yes, notified;
 //             no END_FILE, playlist-pos 0, short.flac neither loaded nor
-//             prefetched (prefetch-state idle), the pause untouched. After
-//             /up a seek to where it waits reads again: network-held no,
-//             n.flac plays to its end (END_FILE eof, mak_read_error 0) with
-//             no decoder error, and short.flac follows.
+//             prefetched (prefetch-state idle), the pause untouched, and
+//             the decoder never at its end: eof-reached no, the player
+//             waiting for the cache (paused-for-cache yes). After /up
+//             demuxer-read-retry reads on from the end of the cache with no
+//             seek of the player: network-held no, one playback-restart up
+//             to the END_FILE of n.flac, which plays to its end (eof,
+//             mak_read_error 0) with no decoder error, and short.flac
+//             follows.
 //   retry     demuxer-read-retry while the cache still plays: refused (an
 //             error) before the read error, then after /up it reads again
 //             from the end of the cache with no seek of the player (one
@@ -260,20 +264,18 @@ int main(int argc, char **argv)
             mt_check(s.restarts == 1, "no loop seek: one playback-restart (%d)", s.restarts);
         } else {
             mt_check(mt_str_is(h, "prefetch-state", "idle"), "the next entry not prefetched");
+            // The decoder keeps its state: no end reached, the player
+            // waits for the cache as on a slow network.
+            mt_check(flag_now(h, "eof-reached") == 0, "eof-reached no while held (%d)",
+                     flag_now(h, "eof-reached"));
+            mt_check(flag_now(h, "paused-for-cache") == 1, "paused-for-cache yes while held (%d)",
+                     flag_now(h, "paused-for-cache"));
             mt_check(http_get(port, "/up"), "the server is back");
-            // The decoder reached the end of what was read: a read again
-            // from the end of the cache would not wake it, and the read
-            // error it clears would end the file where it is held.
             r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
-            mt_check(r < 0, "demuxer-read-retry refused while held (%s)",
+            mt_check(r >= 0, "demuxer-read-retry accepted while held (%s)",
                      mpv_error_string(r));
-            pump(h, 1000, &s);
-            mt_check(s.ends == 0, "still held after the refused retry (%d ends)", s.ends);
-            char at[32];
-            snprintf(at, sizeof at, "%.3f", pos);
-            mt_cmd(h, "seek", at, "absolute+exact", NULL);
             mt_wait_until(5, s.held == 0, pump(h, 20, &s));
-            mt_check(s.held == 0, "network-held no after the seek");
+            mt_check(s.held == 0, "network-held no after the retry");
             mt_wait_until(15, s.ends >= 1 && s.loaded >= 2, pump(h, 20, &s));
             mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                      s.end[0].mak_read_error == 0,
@@ -284,6 +286,8 @@ int main(int argc, char **argv)
                      "n.flac ends past 3.5 s (%.3f)", s.ends ? s.end[0].mak_position : -1);
             mt_check(s.loaded >= 2, "short.flac follows (%d)", s.loaded);
             mt_check(s.decode_errors == 0, "no decoder error at the cut (%d)", s.decode_errors);
+            mt_check(s.restarts_at_end == 1, "no seek of the player: one playback-restart (%d)",
+                     s.restarts_at_end);
         }
     }
 

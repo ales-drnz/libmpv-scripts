@@ -13,7 +13,11 @@ in mak_read_error of END_FILE, patch_read_error.py), and moves to the next
 entry: the user loses the rest of the track for a blip of the network.
 Worse, the demuxer reached its end at the drop, so the prefetch opens the
 next entry right away (playloop.c, `s.eof`), seconds before the cache runs
-out, and the gapless change holds the decoder's EOF for it.
+out, and the gapless change holds the decoder's EOF for it. Parking the file
+at the end of what it read, as keep-open does, is no cure: the decoder took
+the end, flushed its last frames and lost its state, and the read can only
+go on with a seek, which starts the decoder again at a keyframe, a frame
+off or with a gap for most codecs (AAC, MP3, Opus in WebM).
 
 When a file fails to open because the host did not answer or the name did
 not resolve, mpv moves to the next entry as well, which fails the same way:
@@ -27,22 +31,28 @@ Fix
 
 A flag property, network-hold, no by default. With it:
 
-  - A file whose reading stopped on a read error short of its end (more
-    than a second before a known duration, any position of a live stream)
-    is held where keep-open would park it at the end of the last entry,
-    whatever the playlist after it and the keep-open, loop-file and
-    gapless options: no END_FILE, no prefetch of the next entry, no loop
-    seek, the decoder's EOF not held for a gapless change. The pause is
-    not touched: the player waits at the end of what it read, and a seek
-    tries the read again (patch_read_error.py) and plays on. The
-    read-only property network-held says that it waits.
-  - While the cache still plays, demuxer-read-retry (write yes) tries the
-    read again from the end of the cache, with no seek of the player and
-    no gap: mak_demux_read_retry() seeks the low level demuxer there, as a
-    seek of the reader into that range does. Once the audio decoder
-    reached the end of what was read (held, or draining into it) it is
-    refused: the new packets would not wake the decoder, and the read
-    error it clears would end the file where it stopped. A seek does.
+  - A read error short of the end of the file (more than a second before
+    a known duration, anywhere in a live stream) is no end: the demuxer
+    stops reading and waits (demux.c, mak_stalled), the streams not at
+    their end. The cache plays out, the decoder keeps its state, and once
+    the cache is empty the player waits for it as on a slow network
+    (paused-for-cache): no END_FILE, no prefetch of the next entry, no
+    loop seek, no gapless change, the pause untouched. The read-only
+    property network-held says that it waits there: the reading stopped
+    and the playback reached the end of what was read.
+  - demuxer-read-retry (write yes) tries the read again from the end of
+    the cache, while the cache still plays or once it waits, with no seek
+    of the player: mak_demux_read_retry() seeks the low level demuxer
+    there, as a seek of the reader into that range does, and the packets
+    read again are skipped up to the last one the decoder had (the
+    refresh of a track switch). The decoder goes on with the next packet,
+    sample for sample. It is refused when the reading did not stop on a
+    read error, or when nothing was read yet (no range to resume from): a
+    seek of the player reads again as well. With the flag off it is
+    refused too once the decoder reached the end of what was read.
+  - The demuxer learns the flag when the file opens (the open thread) and
+    when the property changes. Turned off while the demuxer waits, the
+    file ends as without it.
   - A file that failed to open for the network, a block or the server
     (mak_open_cause 1, 3 or 4, patch_open_error.py) ends with its END_FILE
     as before; then the player goes idle with the playlist kept and no
@@ -62,10 +72,12 @@ Files patched
     player/core.h                 the flags, mak_network_held_set()
     player/command.c (seam)       network-hold, network-held,
                                   demuxer-read-retry
-    player/playloop.c             the hold, the prefetch, loop-file
-    player/audio.c                the gapless EOF (with gapless_chain)
-    player/loadfile.c             the hold at the open, playlist-prev
-    demux/demux.h, demux.c        mak_demux_read_retry()
+    player/playloop.c             network-held from the reader state
+    player/loadfile.c             the flag at the open, the hold at the
+                                  open, playlist-prev
+    demux/demux.h, demux.c        the wait on a read error,
+                                  mak_demux_read_retry(),
+                                  mak_demux_set_network_hold()
 
 Usage: patch_network_hold.py <mpv source dir>
 """
@@ -93,14 +105,18 @@ CORE_FIELD_NEW = (
     + CORE_FIELD
 )
 
+CORE_OPEN = '    int open_url_flags;\n'
+
+CORE_OPEN_NEW = CORE_OPEN + (
+    '    // ' + MARKER + ': network-hold for the demuxer being opened.\n'
+    '    bool mak_open_hold;\n'
+)
+
 CORE_PROTO = 'void mp_wait_events(struct MPContext *mpctx);\n'
 
 CORE_PROTO_NEW = CORE_PROTO + (
     '// ' + MARKER + ': sets network-held and notifies a change.\n'
     'void mak_network_held_set(struct MPContext *mpctx, bool held);\n'
-    '// ' + MARKER + ': the current file stopped reading on a read error,\n'
-    '// short of its end, with network-hold on: it is to be held.\n'
-    'bool mak_network_hold_now(struct MPContext *mpctx);\n'
 )
 
 
@@ -113,6 +129,105 @@ DEMUX_PROTO = (
 DEMUX_PROTO_NEW = DEMUX_PROTO + (
     '// ' + MARKER + ': tries the read again from the end of the cache.\n'
     'bool mak_demux_read_retry(struct demuxer *demuxer);\n'
+    '// ' + MARKER + ': a read error waits (hold) instead of ending the file.\n'
+    'void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold);\n'
+)
+
+READER_FIELD = (
+    '    int64_t mak_skipped_segments;\n'
+    '    // Positions that can be seeked to'
+)
+
+READER_FIELD_NEW = (
+    '    int64_t mak_skipped_segments;\n'
+    '    // ' + MARKER + ': the reading stopped on a read error and waits for\n'
+    '    // a retry or a seek (network-hold), the streams not at their end.\n'
+    '    bool mak_stalled;\n'
+    '    // Positions that can be seeked to'
+)
+
+DEMUX_FIELDS = (
+    '    bool mak_read_error;\n'
+    '    int64_t mak_skipped_segments;\n'
+    '    double min_secs;\n'
+)
+
+DEMUX_FIELDS_NEW = (
+    '    bool mak_read_error;\n'
+    '    int64_t mak_skipped_segments;\n'
+    '    // ' + MARKER + ': mak_hold, network-hold of the player; mak_stalled,\n'
+    '    // the reading stopped on a read error and waits for a retry or a\n'
+    '    // seek (execute_seek), the streams not at their end.\n'
+    '    bool mak_hold, mak_stalled;\n'
+    '    double min_secs;\n'
+)
+
+READ_GATE = (
+    '    if (!was_reading || in->blocked || demux_cancel_test(in->d_thread))\n'
+    '        return false;\n'
+)
+
+READ_GATE_NEW = READ_GATE + (
+    '\n'
+    '    // ' + MARKER + ': waiting after a read error: no read until a seek.\n'
+    '    if (in->mak_stalled)\n'
+    '        return false;\n'
+)
+
+READ_EOF = (
+    '        in->current_range->mak_read_error = in->mak_read_error;\n'
+    '        if (eof) {\n'
+)
+
+READ_EOF_NEW = (
+    '        in->current_range->mak_read_error = in->mak_read_error;\n'
+    '        /* ' + MARKER + ' ─── with network-hold a read error is no end:\n'
+    '         * the streams are not marked at their end, so the decoder keeps\n'
+    '         * its state and the player waits for the cache as on a slow\n'
+    '         * network; a retry (mak_demux_read_retry) or a seek reads on.\n'
+    '         * Within the last second of a known duration (a server that\n'
+    '         * closed a few bytes early) it ends as before, and so does a\n'
+    '         * cancel. */\n'
+    '        if (eof && in->mak_read_error && in->mak_hold &&\n'
+    '            !demux_cancel_test(in->d_thread))\n'
+    '        {\n'
+    '            double len = demux->duration;\n'
+    '            double start = demux->start_time == MP_NOPTS_VALUE\n'
+    '                           ? 0 : demux->start_time;\n'
+    '            bool near_end = len > 0 && in->demux_ts != MP_NOPTS_VALUE &&\n'
+    '                            in->demux_ts - start >= len - 1.0;\n'
+    '            if (!near_end) {\n'
+    '                if (!in->mak_stalled) {\n'
+    '                    MP_WARN(in, "Read error: waiting to read again.\\n");\n'
+    '                    if (in->wakeup_cb)\n'
+    '                        in->wakeup_cb(in->wakeup_cb_ctx);\n'
+    '                    mp_cond_signal(&in->wakeup);\n'
+    '                }\n'
+    '                in->mak_stalled = true;\n'
+    '                in->eof = false;\n'
+    '                in->reading = false;\n'
+    '                in->mak_skipped_segments = demux->mak_skipped_segments;\n'
+    '                return true;\n'
+    '            }\n'
+    '        }\n'
+    '        if (eof) {\n'
+)
+
+SEEK_CLEAR = (
+    '    in->eof = false;\n'
+    '    in->seeking = false;\n'
+    '    in->seeking_in_progress = pts;\n'
+)
+
+SEEK_CLEAR_NEW = SEEK_CLEAR + (
+    '    in->mak_stalled = false; // ' + MARKER + ': the seek reads again\n'
+)
+
+READER_STATE = '        .mak_read_error = in->mak_read_error, // MAK_READ_ERROR_PATCH_V4\n'
+
+READER_STATE_NEW = READER_STATE + (
+    '        // ' + MARKER + ': not while a seek that reads again is queued.\n'
+    '        .mak_stalled = in->mak_stalled && !in->seeking,\n'
 )
 
 DEMUX_FUNC = (
@@ -136,23 +251,6 @@ WAIT_EVENTS_NEW = (
     '    mp_notify_property(mpctx, "network-held");\n'
     '}\n'
     '\n'
-    '/* ' + MARKER + ' ─── a read error is the end of the file when it\n'
-    ' * comes within the last second of a known duration (a server that\n'
-    ' * closed a few bytes early): that one ends as before. A live stream,\n'
-    ' * with no duration, is held at any position. */\n'
-    'bool mak_network_hold_now(struct MPContext *mpctx)\n'
-    '{\n'
-    '    if (!mpctx->mak_network_hold || !mpctx->demuxer)\n'
-    '        return false;\n'
-    '    struct demux_reader_state s;\n'
-    '    demux_get_reader_state(mpctx->demuxer, &s);\n'
-    '    if (!s.mak_read_error)\n'
-    '        return false;\n'
-    '    double len = get_time_length(mpctx);\n'
-    '    double pos = get_current_time(mpctx);\n'
-    '    return !(len > 0 && pos != MP_NOPTS_VALUE && pos >= len - 1.0);\n'
-    '}\n'
-    '\n'
     + WAIT_EVENTS
 )
 
@@ -168,66 +266,34 @@ RESET_STATE_NEW = (
     + RESET_STATE
 )
 
-PREFETCH = (
-    '    if (s.eof && !busy)\n'
-    '        prefetch_next(mpctx);\n'
-)
+CACHE_HELD = '    mpctx->demux_underrun |= s.underrun;\n'
 
-PREFETCH_NEW = (
-    '    // ' + MARKER + ': not after a read error the file is to be held\n'
-    '    // on: the next entry may never come.\n'
-    '    if (s.eof && !busy && !(mpctx->mak_network_hold && s.mak_read_error))\n'
-    '        prefetch_next(mpctx);\n'
-)
-
-LOOP_FILE = (
-    'static void handle_loop_file(struct MPContext *mpctx)\n'
-    '{\n'
-    '    if (mpctx->stop_play != AT_END_OF_FILE)\n'
-    '        return;\n'
-)
-
-LOOP_FILE_NEW = LOOP_FILE + (
+CACHE_HELD_NEW = (
+    '    // ' + MARKER + ': the reading waits on a read error and the playback\n'
+    '    // reached the end of what was read.\n'
+    '    mak_network_held_set(mpctx, s.mak_stalled && s.underrun);\n'
     '\n'
-    '    // ' + MARKER + ': held, not looped (handle_keep_open).\n'
-    '    if (mak_network_hold_now(mpctx))\n'
-    '        return;\n'
-)
-
-KEEP_OPEN = (
-    'static void handle_keep_open(struct MPContext *mpctx)\n'
-    '{\n'
-    '    struct MPOpts *opts = mpctx->opts;\n'
-)
-
-KEEP_OPEN_NEW = KEEP_OPEN + (
-    '    // ' + MARKER + ': a file that stopped on a read error waits at the\n'
-    '    // end of what it read, the pause untouched; a seek reads again.\n'
-    '    if (mpctx->stop_play == AT_END_OF_FILE && mak_network_hold_now(mpctx)) {\n'
-    '        if (!mpctx->mak_network_held)\n'
-    '            MP_WARN(mpctx, "Read error: holding the file until it reads again.\\n");\n'
-    '        mpctx->stop_play = KEEP_PLAYING;\n'
-    '        mak_network_held_set(mpctx, true);\n'
-    '        return;\n'
-    '    }\n'
-)
-
-
-# ─── audio.c (gapless_chain) ───────────────────────────────────────────
-
-GAPLESS_EOF = (
-    '        mpctx->stop_play == KEEP_PLAYING &&\n'
-    '        mp_next_file(mpctx, +1, false, false);\n'
-)
-
-GAPLESS_EOF_NEW = (
-    '        mpctx->stop_play == KEEP_PLAYING &&\n'
-    '        !mak_network_hold_now(mpctx) && // ' + MARKER + '\n'
-    '        mp_next_file(mpctx, +1, false, false);\n'
+    + CACHE_HELD
 )
 
 
 # ─── loadfile.c ────────────────────────────────────────────────────────
+
+START_OPEN = '    mpctx->open_url_flags = url_flags;\n'
+
+START_OPEN_NEW = START_OPEN + (
+    '    mpctx->mak_open_hold = mpctx->mak_network_hold; // ' + MARKER + '\n'
+)
+
+OPEN_DONE = (
+    '    if (demux) {\n'
+    '        MP_VERBOSE(mpctx, "Opening done: %s\\n", mpctx->open_url);\n'
+)
+
+OPEN_DONE_NEW = OPEN_DONE + (
+    '        // ' + MARKER + ': before the demuxer thread starts reading.\n'
+    '        mak_demux_set_network_hold(demux, mpctx->mak_open_hold);\n'
+)
 
 NEXT_ENTRY = (
     '        struct playlist_entry *new_entry = NULL;\n'
@@ -298,23 +364,30 @@ def apply(p):
             return
     p.edits('player/core.h', [
         ('MPContext flags', CORE_FIELD, CORE_FIELD_NEW),
+        ('MPContext open flag', CORE_OPEN, CORE_OPEN_NEW),
         ('prototypes', CORE_PROTO, CORE_PROTO_NEW),
     ])
-    p.edits('demux/demux.h', [('demux_get_reader_state proto', DEMUX_PROTO, DEMUX_PROTO_NEW)])
+    p.edits('demux/demux.h', [
+        ('demux_get_reader_state proto', DEMUX_PROTO, DEMUX_PROTO_NEW),
+        ('demux_reader_state mak_stalled', READER_FIELD, READER_FIELD_NEW),
+    ])
     p.edits('demux/demux.c', [
+        ('demux_internal fields', DEMUX_FIELDS, DEMUX_FIELDS_NEW),
+        ('read_packet wait', READ_GATE, READ_GATE_NEW),
+        ('read_packet read error', READ_EOF, READ_EOF_NEW),
+        ('execute_seek', SEEK_CLEAR, SEEK_CLEAR_NEW),
+        ('reader state', READER_STATE, READER_STATE_NEW),
         ('mak_demux_read_retry', DEMUX_FUNC,
          p.asset('network_hold/demux_read_retry_insert.c').lstrip('\n') + '\n' + DEMUX_FUNC),
     ])
     p.edits('player/playloop.c', [
         ('helpers', WAIT_EVENTS, WAIT_EVENTS_NEW),
         ('reset_playback_state', RESET_STATE, RESET_STATE_NEW),
-        ('prefetch on eof', PREFETCH, PREFETCH_NEW),
-        ('handle_loop_file', LOOP_FILE, LOOP_FILE_NEW),
-        ('handle_keep_open', KEEP_OPEN, KEEP_OPEN_NEW),
+        ('handle_update_cache', CACHE_HELD, CACHE_HELD_NEW),
     ])
-    if p.marked('player/audio.c', 'MAK_GAPLESS_CHAIN_PATCH_V1'):
-        p.edits('player/audio.c', [('gapless EOF hold', GAPLESS_EOF, GAPLESS_EOF_NEW)])
     p.edits('player/loadfile.c', [
+        ('start_open', START_OPEN, START_OPEN_NEW),
+        ('open_demux_thread', OPEN_DONE, OPEN_DONE_NEW),
         ('play_current_file playlist-prev', PREV_CONTINUE, PREV_CONTINUE_NEW),
         ('mp_play_files next entry', NEXT_ENTRY, NEXT_ENTRY_NEW),
         ('mp_play_files completed', COMPLETED, COMPLETED_NEW),
