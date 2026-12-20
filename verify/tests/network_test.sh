@@ -100,7 +100,7 @@ CASES=(
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns refused"
-  "read_errors_test http-refused http-resume http-nolength http-nolength-norange chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut hls-outage dash-ok dash-404 dash-cut"
+  "read_errors_test http-refused http-gone http-retryafter http-resume http-nolength http-nolength-norange chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut hls-outage dash-ok dash-404 dash-cut"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -387,6 +387,8 @@ read_errors_mode() {
   local m="$1" log="$RUNS/read_errors_test-$1.log" port srv r opts=()
   case "$m" in
     http-refused) opts=(233287) ;;
+    http-gone) opts=(233287 refuse=404) ;;
+    http-retryafter) opts=(233287 refuse=503 retryafter=9) ;;
     http-resume) opts=(233287 resume) ;;
     http-nolength) opts=(nolength) ;;
     http-nolength-norange) opts=(nolength norange) ;;

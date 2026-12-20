@@ -52,7 +52,18 @@ Applied with patch_ffmpeg_segment_skips.py under the read_error toggle,
 the FFmpeg side of patch_read_error.py: with the toggle off the build keeps
 upstream's http.c.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V3 in every inserted hunk.
+V4 (libmpv-r30) keeps the error of the failed request. Once the retries
+are spent the loop answered EIO whatever the server said, and mpv could
+not tell a file gone (404), a signed URL that expired (403) or a server
+that is down (503) from a network that went away. The loop now returns the
+HTTP error of the last failed request (AVERROR_HTTP_*), and EIO as before
+for any other error. And it tells the Retry-After of the last reply: the
+option mak_retry_after (read only, exported), the seconds it asked for, 0
+when it asked for none. http.c read it into retry_after for its own
+reconnects of an open, and never cleared it; a header read now clears it,
+so it is that of the last reply. The open uses it as before.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V4 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -65,7 +76,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V3'
+MARKER = 'MAK_HTTP_READ_ERRORS_V4'
 
 HTTP = 'libavformat/http.c'
 
@@ -122,8 +133,59 @@ RESTORE_NEW = (
 )
 
 
+OPTION = (
+    '    { "respect_retry_after", "respect the Retry-After header when retrying connections", OFFSET(respect_retry_after), AV_OPT_TYPE_BOOL, { .i64 = 1 }, 0, 1, D },\n'
+)
+
+OPTION_NEW = OPTION + (
+    '    /* ' + MARKER + ': the Retry-After of the last reply, for the client\n'
+    '     * that tries again after the reconnects (0 when it asked for none). */\n'
+    '    { "mak_retry_after", "seconds the Retry-After of the last reply asked for", OFFSET(retry_after), AV_OPT_TYPE_UINT, { .i64 = 0 }, 0, UINT_MAX, D | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },\n'
+)
+
+HEADER = (
+    '    av_freep(&s->new_location);\n'
+    '    s->expires = 0;\n'
+)
+
+HEADER_NEW = HEADER + (
+    '    s->retry_after = 0; /* ' + MARKER + ': that of this reply */\n'
+)
+
+READ_LOOP = (
+    '            reconnect_delay_total > s->reconnect_delay_total_max)\n'
+    '            return AVERROR(EIO);\n'
+)
+
+READ_LOOP_NEW = (
+    '            reconnect_delay_total > s->reconnect_delay_total_max)\n'
+    '            /* ' + MARKER + ': the HTTP error of the last failed request\n'
+    '             * (a file gone, a URL that expired, a server down), EIO for\n'
+    '             * the rest as before. */\n'
+    '            return mak_http_error(read_ret) ? read_ret : AVERROR(EIO);\n'
+)
+
+READ_STREAM = 'static int http_read_stream(URLContext *h, uint8_t *buf, int size)\n'
+
+READ_STREAM_NEW = (
+    '/* ' + MARKER + ': whether err is the status of an HTTP reply. */\n'
+    'static int mak_http_error(int err)\n'
+    '{\n'
+    '    return err == AVERROR_HTTP_BAD_REQUEST || err == AVERROR_HTTP_UNAUTHORIZED ||\n'
+    '           err == AVERROR_HTTP_FORBIDDEN || err == AVERROR_HTTP_NOT_FOUND ||\n'
+    '           err == AVERROR_HTTP_TOO_MANY_REQUESTS || err == AVERROR_HTTP_OTHER_4XX ||\n'
+    '           err == AVERROR_HTTP_SERVER_ERROR;\n'
+    '}\n'
+    '\n'
+) + READ_STREAM
+
+
 def apply(p):
     p.edits(HTTP, [
+        ('options mak_retry_after', OPTION, OPTION_NEW),
+        ('http_read_header clears retry_after', HEADER, HEADER_NEW),
+        ('the helper of the read loop', READ_STREAM, READ_STREAM_NEW),
+        ('http_read_stream retries spent', READ_LOOP, READ_LOOP_NEW),
         ('http_seek_internal saves the old context', SAVE, SAVE_NEW),
         ('http_seek_internal failed request', RESTORE, RESTORE_NEW),
     ])

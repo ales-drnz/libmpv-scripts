@@ -48,6 +48,11 @@ with Content-Length 0 (a download cut short for good). The options:
   page=<name>     that file answers 200 with a short text/html page, as a
                   captive portal does
   cutfile=<name>  every response for that file stops at half of it
+  refuse=<code>   once the cut is sent, every request gets that status with
+                  Content-Length 0 (404, 403, 503 ...), until a request for
+                  /up: a file gone, a signed URL that expired, a server
+                  that is down for a while
+  retryafter=<s>  with refuse, the refused reply says Retry-After: <s>
   seekfail        a request with a range that starts past 0 gets no reply
                   (the connection closes before the status line) until a
                   request for /up: the response from the start goes on, a
@@ -71,6 +76,7 @@ OUTAGE = 'outage' in OPTS or 'outagefrom' in OPTS
 CHUNKED, BETWEEN, CLOSE = 'chunked' in OPTS, 'between' in OPTS, 'close' in OPTS
 RANGES = 'ranges' in OPTS
 SEEKFAIL = 'seekfail' in OPTS
+REFUSE = int(OPTS['refuse']) if OPTS.get('refuse') else 0
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
          '.ts': 'video/mp2t', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
 cut_done = False
@@ -79,7 +85,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global cut_done, outage_over
         name = os.path.basename(self.path)
-        if (OUTAGE or SEEKFAIL) and self.path == '/up':
+        if (OUTAGE or SEEKFAIL or REFUSE) and self.path == '/up':
             outage_over = True
             sys.stderr.write('GET /up: outage over\n')
             self.send_response(204); self.send_header('Content-Length', '0'); self.end_headers()
@@ -90,6 +96,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if SEEKFAIL and not outage_over and m0 and int(m0.group(1)) > 0:
             sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (seekfail)\n')
             self.close_connection = True
+            return
+        if REFUSE and cut_done and not outage_over:
+            sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} {REFUSE}\n')
+            self.send_response(REFUSE)
+            if OPTS.get('retryafter'):
+                self.send_header('Retry-After', OPTS['retryafter'])
+            self.send_header('Content-Length', '0'); self.end_headers()
             return
         if OUTAGE and cut_done and not outage_over:
             sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (outage)\n')

@@ -7,11 +7,19 @@
 // serves the files of network_test.sh with the options of each mode.
 //   http-refused  data.bin (466574 bytes) cut at half, the resume answered
 //                 503 with Content-Length 0. With reconnect=1 and
-//                 reconnect_delay_max=1 (mpv uses 7) the reads end with
-//                 EIO after the retries (patch_ffmpeg_http_read_errors.py);
+//                 reconnect_delay_max=1 (mpv uses 7) the reads end after
+//                 the retries with the error of the last refused resume,
+//                 the 503 (patch_ffmpeg_http_read_errors.py; V3 gave EIO);
 //                 upstream 9.0.3 ends them at the first refused resume with
 //                 its error, without the retries (9.0.2: AVERROR_EOF, as a
 //                 complete file).
+//   http-gone     the same cut, every request after it answered 404: the
+//                 reads end with the 404 after the retries, so mpv tells a
+//                 file gone from a network that went away (V3: EIO).
+//   http-retryafter  the same cut, every request after it answered 503
+//                 with Retry-After: 9: the reads end with the 503, and the
+//                 mak_retry_after option of http.c reads 9 (V4; upstream
+//                 has no option).
 //   http-resume   the same cut, the resume served: every byte, then
 //                 AVERROR_EOF (control).
 //   http-nolength the whole file without Content-Length, so its end is the
@@ -39,9 +47,9 @@
 //   ranged-between, ranged-mid  the cuts of chunked-between and chunked-mid
 //                 from a chunked stream that says Accept-Ranges: bytes, so
 //                 http.c resumes it with a range, and the resume answered 503
-//                 with Content-Length 0: EIO after the retries, as for a body
-//                 of known size (upstream: the error of the first refused
-//                 resume, the state of the 503 kept).
+//                 with Content-Length 0: the 503 after the retries, as for a
+//                 body of known size (V3: EIO; upstream: the error of the
+//                 first refused resume, the state of the 503 kept).
 //   ranged-resume the mid cut with the resume served (206, chunked): every
 //                 byte, then AVERROR_EOF (control).
 //   ranged-ok     the whole stream with Accept-Ranges, read with
@@ -124,8 +132,10 @@ static void compare(int64_t pos, const unsigned char *buf, int n)
 // Reads url with avio to its end; *bytes gets the bytes read, the result
 // is the code that ended the reading. With seek_to > 0, after seek_at
 // bytes it seeks there and goes on from where the seek leaves it.
+// *retry_after gets the mak_retry_after option of http.c once the reading
+// ended, -1 when there is none.
 static int read_all(const char *url, int multiple_requests, int64_t seek_at, int64_t seek_to,
-                    int64_t *bytes)
+                    int64_t *bytes, int64_t *retry_after)
 {
     AVIOContext *io = NULL;
     AVDictionary *opts = NULL;
@@ -136,6 +146,7 @@ static int read_all(const char *url, int multiple_requests, int64_t seek_at, int
     int r = avio_open2(&io, url, AVIO_FLAG_READ, NULL, &opts);
     av_dict_free(&opts);
     *bytes = 0;
+    *retry_after = -1;
     if (r < 0)
         return r;
     unsigned char buf[16384];
@@ -155,6 +166,8 @@ static int read_all(const char *url, int multiple_requests, int64_t seek_at, int
                    sr < 0 ? av_err2str((int)sr) : "done", (long long)avio_tell(io));
         }
     }
+    if (av_opt_get_int(io, "mak_retry_after", AV_OPT_SEARCH_CHILDREN, retry_after) < 0)
+        *retry_after = -1;
     avio_closep(&io);
     return r;
 }
@@ -226,26 +239,37 @@ int main(int argc, char **argv)
 
     if (!strncmp(mode, "http-", 5) || !strncmp(mode, "chunked-", 8) ||
         !strncmp(mode, "ranged-", 7)) {
-        int64_t bytes;
+        int64_t bytes, retry_after;
         int seek = !strcmp(mode, "ranged-seek");
         snprintf(url, sizeof url, "http://127.0.0.1:%s/data.bin", argv[2]);
         int r = read_all(url, !strcmp(mode, "ranged-ok"), seek ? 20000 : 0, seek ? 400000 : 0,
-                         &bytes);
+                         &bytes, &retry_after);
         printf("read %lld bytes, ended with %s\n", (long long)bytes, av_err2str(r));
         snprintf(msg, sizeof msg, "the bytes read are those of data.bin (first wrong: %lld)",
                  (long long)first_bad);
         check(data && first_bad < 0, msg);
-        if (!strcmp(mode, "http-refused")) {
-            snprintf(msg, sizeof msg, "the cut body ends with EIO, not as a complete file (%s)",
+        if (!strcmp(mode, "http-refused") || !strcmp(mode, "http-retryafter")) {
+            snprintf(msg, sizeof msg, "the cut body ends with the 503 of the refused resume, "
+                     "not as a complete file (%s)", av_err2str(r));
+            check(r == AVERROR_HTTP_SERVER_ERROR, msg);
+            check(bytes == 233287, "the bytes up to the cut");
+            int64_t want = strcmp(mode, "http-retryafter") ? 0 : 9;
+            snprintf(msg, sizeof msg, "mak_retry_after is %lld (%lld)", (long long)want,
+                     (long long)retry_after);
+            check(retry_after == want, msg);
+        } else if (!strcmp(mode, "http-gone")) {
+            snprintf(msg, sizeof msg, "the cut body ends with the 404 of the file gone (%s)",
                      av_err2str(r));
-            check(r == AVERROR(EIO), msg);
+            check(r == AVERROR_HTTP_NOT_FOUND, msg);
             check(bytes == 233287, "the bytes up to the cut");
         } else if (!strcmp(mode, "chunked-between") || !strcmp(mode, "chunked-mid") ||
                    !strcmp(mode, "ranged-between") || !strcmp(mode, "ranged-mid")) {
             int64_t want = strstr(mode, "-mid") ? 233287 : 14 * 16384;
-            snprintf(msg, sizeof msg, "the chunked stream cut short ends with EIO (%s)",
-                     av_err2str(r));
-            check(r == AVERROR(EIO), msg);
+            // A ranged stream resumes, and its resume is refused with 503.
+            int ranged = !strncmp(mode, "ranged-", 7);
+            snprintf(msg, sizeof msg, "the chunked stream cut short ends with %s (%s)",
+                     ranged ? "the 503 of the resume" : "EIO", av_err2str(r));
+            check(r == (ranged ? AVERROR_HTTP_SERVER_ERROR : AVERROR(EIO)), msg);
             snprintf(msg, sizeof msg, "the bytes sent once, up to the cut (%lld of %lld)",
                      (long long)bytes, (long long)want);
             check(bytes == want, msg);
