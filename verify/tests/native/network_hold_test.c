@@ -35,6 +35,14 @@
 //             does past a file that fails.
 //   content   a 404 (s404 of slow_http.py), then short.flac: the content
 //             moves on, short.flac loads.
+//   seekfail  n.wav from a server that drops every request past its start
+//             (seekfail of slow_http.py) while the first response goes
+//             on: the seek of the WAV demuxer back to its data fails, which
+//             FFmpeg does not check (wavdec.c), and the stream must not
+//             read on from where the old connection stands. The file waits
+//             at its start (network-held yes, no END_FILE, time-pos never
+//             past 0.5 s); after /up a seek to 0 plays it from its start to
+//             its end (eof, no read error, past 5.5 s).
 //   off       hold with network-hold no: as upstream, END_FILE eof with
 //             mak_read_error 1, and short.flac loads.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
@@ -159,27 +167,28 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  NULL};
+                                  "seekfail", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
-        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off <fixtures> <tmpdir>\n",
+        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail "
+                "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
     }
     int m_hold = !strcmp(mode, "hold"), m_retry = !strcmp(mode, "retry"),
         m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
-        m_prev = !strcmp(mode, "prev");
+        m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
     if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-                 m_content ? "s404.flac" : "n.flac");
+                 m_content ? "s404.flac" : m_seekfail ? "n.wav" : "n.flac");
     snprintf(local, sizeof local, "%s/short.flac", argv[2]);
 
     mpv_handle *h = pb_create();
@@ -300,6 +309,26 @@ int main(int argc, char **argv)
         mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                  s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
                  "n.flac to its end: eof, no read error, past 3.5 s");
+    }
+
+    if (m_seekfail) {
+        double max_pos = 0;
+        for (double until = mt_now() + 10; mt_now() < until && !s.held_seen && !s.ends;) {
+            pump(h, 20, &s);
+            double pos = -1;
+            if (mt_double(h, "time-pos", &pos) >= 0 && pos > max_pos)
+                max_pos = pos;
+        }
+        mt_check(s.held_seen, "network-held notified yes");
+        mt_check(s.ends == 0, "no END_FILE while held (%d)", s.ends);
+        mt_check(max_pos < 0.5, "nothing played from the wrong byte (time-pos %.3f)", max_pos);
+        mt_check(http_get(port, "/up"), "the server is back");
+        mt_cmd(h, "seek", "0", "absolute", NULL);
+        mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 5.5,
+                 "n.wav to its end: eof, no read error, past 5.5 s (%.3f)",
+                 s.ends ? s.end[0].mak_position : -1);
     }
 
     if (m_open) {

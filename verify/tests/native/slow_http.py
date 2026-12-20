@@ -48,6 +48,10 @@ with Content-Length 0 (a download cut short for good). The options:
   page=<name>     that file answers 200 with a short text/html page, as a
                   captive portal does
   cutfile=<name>  every response for that file stops at half of it
+  seekfail        a request with a range that starts past 0 gets no reply
+                  (the connection closes before the status line) until a
+                  request for /up: the response from the start goes on, a
+                  seek of the client fails
 
 A range that starts at or past the end of the file gets 416.
 """
@@ -66,6 +70,7 @@ DROP, DOWN = 'drop' in OPTS, 'down' in OPTS
 OUTAGE = 'outage' in OPTS or 'outagefrom' in OPTS
 CHUNKED, BETWEEN, CLOSE = 'chunked' in OPTS, 'between' in OPTS, 'close' in OPTS
 RANGES = 'ranges' in OPTS
+SEEKFAIL = 'seekfail' in OPTS
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
          '.ts': 'video/mp2t', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
 cut_done = False
@@ -74,13 +79,18 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global cut_done, outage_over
         name = os.path.basename(self.path)
-        if OUTAGE and self.path == '/up':
+        if (OUTAGE or SEEKFAIL) and self.path == '/up':
             outage_over = True
             sys.stderr.write('GET /up: outage over\n')
             self.send_response(204); self.send_header('Content-Length', '0'); self.end_headers()
             return
         if name == OPTS.get('outagefrom') and not outage_over:
             cut_done = True
+        m0 = re.match(r'bytes=(\d+)-', self.headers.get('Range', ''))
+        if SEEKFAIL and not outage_over and m0 and int(m0.group(1)) > 0:
+            sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (seekfail)\n')
+            self.close_connection = True
+            return
         if OUTAGE and cut_done and not outage_over:
             sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (outage)\n')
             self.close_connection = True
