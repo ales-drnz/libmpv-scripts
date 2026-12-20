@@ -19,7 +19,11 @@
 //   http-retryafter  the same cut, every request after it answered 503
 //                 with Retry-After: 9: the reads end with the 503, and the
 //                 mak_retry_after option of http.c reads 9 (V4; upstream
-//                 has no option).
+//                 has no option). The reconnect waits the Retry-After, as
+//                 the open does: 9 s is past reconnect_delay_max, so the
+//                 reads end at the first refused resume, with no wait of
+//                 1 s first (V5; V4 retried after 1 s, upstream 9.0.3
+//                 ends at once, for any 503).
 //   http-resume   the same cut, the resume served: every byte, then
 //                 AVERROR_EOF (control).
 //   http-nolength the whole file without Content-Length, so its end is the
@@ -87,6 +91,7 @@
 #include <string.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
+#include <libavutil/time.h>
 #include <libavutil/dict.h>
 #include <libavutil/opt.h>
 
@@ -242,8 +247,10 @@ int main(int argc, char **argv)
         int64_t bytes, retry_after;
         int seek = !strcmp(mode, "ranged-seek");
         snprintf(url, sizeof url, "http://127.0.0.1:%s/data.bin", argv[2]);
+        int64_t t0 = av_gettime_relative();
         int r = read_all(url, !strcmp(mode, "ranged-ok"), seek ? 20000 : 0, seek ? 400000 : 0,
                          &bytes, &retry_after);
+        double took = (av_gettime_relative() - t0) / 1e6;
         printf("read %lld bytes, ended with %s\n", (long long)bytes, av_err2str(r));
         snprintf(msg, sizeof msg, "the bytes read are those of data.bin (first wrong: %lld)",
                  (long long)first_bad);
@@ -257,6 +264,15 @@ int main(int argc, char **argv)
             snprintf(msg, sizeof msg, "mak_retry_after is %lld (%lld)", (long long)want,
                      (long long)retry_after);
             check(retry_after == want, msg);
+            if (want) {
+                snprintf(msg, sizeof msg, "no reconnect sooner than the Retry-After: "
+                         "the reads end at once (%.2f s)", took);
+                check(took < 0.5, msg);
+            } else {
+                snprintf(msg, sizeof msg, "with no Retry-After the reconnect waits its "
+                         "1 s first (%.2f s)", took);
+                check(took >= 0.9, msg);
+            }
         } else if (!strcmp(mode, "http-gone")) {
             snprintf(msg, sizeof msg, "the cut body ends with the 404 of the file gone (%s)",
                      av_err2str(r));

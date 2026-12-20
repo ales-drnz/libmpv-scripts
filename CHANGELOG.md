@@ -5,7 +5,8 @@
 - `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open. Patch `open_error`, V4.
 - HLS keeps a segment lost to the network instead of skipping it, and a seek reads it again. Patch `segment_skips`, V2.
 - `demuxer-read-cause` says why a read stopped, and `demuxer-retry-after` the wait the server asked for. Patch `network_hold`.
-- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V4.
+- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V5.
+- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V5.
 
 **Fixed**
 - The read again after a read error holds back only the last packet, so the decoder gets no frame cut short. Patch `read_error`.

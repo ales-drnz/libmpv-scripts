@@ -63,7 +63,14 @@ when it asked for none. http.c read it into retry_after for its own
 reconnects of an open, and never cleared it; a header read now clears it,
 so it is that of the last reply. The open uses it as before.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V4 in every inserted hunk.
+V5 (libmpv-r30) makes the reconnect of a read wait the Retry-After, as the
+open does (respect_retry_after, on by default): the delay before the next
+reconnect is at least the seconds the last reply asked for. One past
+reconnect_delay_max ends the reads at once with the HTTP error, so mpv
+holds the entry and the client waits it out, instead of the reconnect
+asking again after 1 and 3 seconds.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V5 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -76,7 +83,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V4'
+MARKER = 'MAK_HTTP_READ_ERRORS_V5'
 
 HTTP = 'libavformat/http.c'
 
@@ -157,6 +164,26 @@ READ_LOOP = (
     '            return AVERROR(EIO);\n'
 )
 
+READ_DELAY = (
+    '            else\n'
+    '                break;\n'
+    '        }\n'
+    '\n'
+    '        if (reconnect_delay > s->reconnect_delay_max || (s->reconnect_max_retries >= 0 && conn_attempts > s->reconnect_max_retries) ||\n'
+)
+
+READ_DELAY_NEW = (
+    '            else\n'
+    '                break;\n'
+    '        }\n'
+    '\n'
+    '        /* ' + MARKER + ': the wait the last reply asked for\n'
+    '         * (Retry-After), as the open respects it. */\n'
+    '        if (s->respect_retry_after && s->retry_after > (unsigned)reconnect_delay)\n'
+    '            reconnect_delay = s->retry_after;\n'
+    '        if (reconnect_delay > s->reconnect_delay_max || (s->reconnect_max_retries >= 0 && conn_attempts > s->reconnect_max_retries) ||\n'
+)
+
 READ_LOOP_NEW = (
     '            reconnect_delay_total > s->reconnect_delay_total_max)\n'
     '            /* ' + MARKER + ': the HTTP error of the last failed request\n'
@@ -185,6 +212,7 @@ def apply(p):
         ('options mak_retry_after', OPTION, OPTION_NEW),
         ('http_read_header clears retry_after', HEADER, HEADER_NEW),
         ('the helper of the read loop', READ_STREAM, READ_STREAM_NEW),
+        ('http_read_stream waits the Retry-After', READ_DELAY, READ_DELAY_NEW),
         ('http_read_stream retries spent', READ_LOOP, READ_LOOP_NEW),
         ('http_seek_internal saves the old context', SAVE, SAVE_NEW),
         ('http_seek_internal failed request', RESTORE, RESTORE_NEW),
