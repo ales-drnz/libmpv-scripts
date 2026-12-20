@@ -210,6 +210,16 @@ OPEN_DEFECTS=()
 if [[ "$(pkg-config --modversion libavformat 2>/dev/null)" == 63.16.* ]]; then
   OPEN_DEFECTS+=("analysis_start_test ogg the system FFmpeg 9.1 times the first Vorbis page of gaplate.ogg from zero")
 fi
+# A live AAC cut and read again (network_hold_test live) needs the http.c
+# and the ADTS demuxer of FFmpeg 9.1 (libavformat 63.16), which the build
+# has through patch_ffmpeg_http_read_errors.py V6 and its own 9.0.3: an
+# older system FFmpeg (6.1 on Ubuntu 24.04) finds the ADTS frame at the
+# cut corrupt again once the read goes on, and the file is held for good.
+# The kit's network lab plays the same cut on the libmpv of the build.
+lavf="$(pkg-config --modversion libavformat 2>/dev/null || echo 0)"
+if [[ "$(printf '%s\n' "$lavf" 63.16 | sort -V | head -1)" != 63.16 ]]; then
+  OPEN_DEFECTS+=("network_hold_test live the system FFmpeg is older than 9.1 (libavformat $lavf): its ADTS demuxer finds the cut frame corrupt again after the read goes on")
+fi
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
 # valgrind cannot run at all. A check of a real-time pace is left out by
