@@ -47,6 +47,12 @@
 //             at its start (network-held yes, no END_FILE, time-pos never
 //             past 0.5 s); after /up a seek to 0 plays it from its start to
 //             its end (eof, no read error, past 5.5 s).
+//   live      n.aac, ADTS from a server that never tells the size
+//             (nolength of slow_http.py): mpv knows no duration, and the
+//             one it raises with each packet read must not make the cut
+//             look like the end. Held at the cut as hold (no END_FILE,
+//             eof-reached no), then after /up demuxer-read-retry plays it
+//             to its end (eof, no read error, past 3.5 s).
 //   off       hold with network-hold no: as upstream, END_FILE eof with
 //             mak_read_error 1, and short.flac loads.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
@@ -171,13 +177,13 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  "seekfail", NULL};
+                                  "seekfail", "live", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
-        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail "
+        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -185,14 +191,15 @@ int main(int argc, char **argv)
     int m_hold = !strcmp(mode, "hold"), m_retry = !strcmp(mode, "retry"),
         m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
-        m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail");
+        m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail"),
+        m_live = !strcmp(mode, "live");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
     if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-                 m_content ? "s404.flac" : m_seekfail ? "n.wav" : "n.flac");
+                 m_content ? "s404.flac" : m_seekfail ? "n.wav" : m_live ? "n.aac" : "n.flac");
     snprintf(local, sizeof local, "%s/short.flac", argv[2]);
 
     mpv_handle *h = pb_create();
@@ -313,6 +320,27 @@ int main(int argc, char **argv)
         mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                  s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
                  "n.flac to its end: eof, no read error, past 3.5 s");
+    }
+
+    if (m_live) {
+        mt_wait_until(20, s.held_seen || s.ends, pump(h, 20, &s));
+        mt_check(s.held_seen, "network-held notified yes");
+        mt_check(s.ends == 0, "no END_FILE at the cut (%d, at %.3f)", s.ends,
+                 s.ends ? s.end[0].mak_position : -1);
+        mt_check(flag_now(h, "eof-reached") == 0, "eof-reached no while held (%d)",
+                 flag_now(h, "eof-reached"));
+        if (s.held_seen && !s.ends) {
+            mt_check(http_get(port, "/up"), "the server is back");
+            r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+            mt_check(r >= 0, "demuxer-read-retry accepted while held (%s)",
+                     mpv_error_string(r));
+            mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+            mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                     s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
+                     "n.aac to its end: eof, no read error, past 3.5 s (%.3f)",
+                     s.ends ? s.end[0].mak_position : -1);
+            mt_check(s.decode_errors == 0, "no decoder error at the cut (%d)", s.decode_errors);
+        }
     }
 
     if (m_seekfail) {

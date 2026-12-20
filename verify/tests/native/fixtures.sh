@@ -88,6 +88,8 @@
 #   short.flac  1 s sine, the second entry of the playlist modes
 #   n.wav       6 s pink noise, 16 bit PCM in WAV (1058478 bytes), the
 #               start of its data past the stream's buffer once probed
+#   n.aac       n.flac as ADTS AAC at 128 kb/s: read with no size, mpv
+#               knows no duration for it
 #   vbr.mp3     VBR MP3 without Xing header, 1.5 s of silence then 2.5 s of
 #               pink noise: its duration is an estimate, about 6 s for 4
 #   hls.m3u8    n.flac in AAC as HLS VOD, seg0.ts to seg3.ts of 1 s and
@@ -244,6 +246,7 @@ d="$D/readerror"; mkdir -p "$d"
 [[ -f "$d/short.flac" ]] || ff -f lavfi -i "sine=frequency=660:sample_rate=44100:duration=1" -ac 2 "$d/short.flac"
 [[ -f "$d/n.wav" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=6:seed=1" \
   -ac 2 -c:a pcm_s16le "$d/n.wav"
+[[ -f "$d/n.aac" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f adts "$d/n.aac"
 [[ -f "$d/vbr.mp3" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=4:seed=1" \
   -af "volume=enable='lt(t,1.5)':volume=0" -ac 2 -c:a libmp3lame -q:a 6 -write_xing 0 "$d/vbr.mp3"
 [[ -f "$d/hls.m3u8" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \

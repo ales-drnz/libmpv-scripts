@@ -157,8 +157,12 @@ DEMUX_FIELDS_NEW = (
     '    int64_t mak_skipped_segments;\n'
     '    // ' + MARKER + ': mak_hold, network-hold of the player; mak_stalled,\n'
     '    // the reading stopped on a read error and waits for a retry or a\n'
-    '    // seek (execute_seek), the streams not at their end.\n'
+    '    // seek (execute_seek), the streams not at their end. mak_open_len,\n'
+    '    // the duration the file had when it opened: the one add_packet_locked\n'
+    '    // raises with each packet read would put any cut of a file of no\n'
+    '    // known length (a live stream) in its last second.\n'
     '    bool mak_hold, mak_stalled;\n'
+    '    double mak_open_len;\n'
     '    double min_secs;\n'
 )
 
@@ -185,13 +189,13 @@ READ_EOF_NEW = (
     '         * the streams are not marked at their end, so the decoder keeps\n'
     '         * its state and the player waits for the cache as on a slow\n'
     '         * network; a retry (mak_demux_read_retry) or a seek reads on.\n'
-    '         * Within the last second of a known duration (a server that\n'
+    '         * Within the last second of the duration known at the open (a server that\n'
     '         * closed a few bytes early) it ends as before, and so does a\n'
     '         * cancel. */\n'
     '        if (eof && in->mak_read_error && in->mak_hold &&\n'
     '            !demux_cancel_test(in->d_thread))\n'
     '        {\n'
-    '            double len = demux->duration;\n'
+    '            double len = in->mak_open_len;\n'
     '            double start = demux->start_time == MP_NOPTS_VALUE\n'
     '                           ? 0 : demux->start_time;\n'
     '            bool near_end = len > 0 && in->demux_ts != MP_NOPTS_VALUE &&\n'
@@ -211,6 +215,17 @@ READ_EOF_NEW = (
     '            }\n'
     '        }\n'
     '        if (eof) {\n'
+)
+
+OPEN_LEN = (
+    '        in->duration = in->d_thread->duration;\n'
+    '        demuxer_sort_chapters(demuxer);\n'
+)
+
+OPEN_LEN_NEW = (
+    '        in->duration = in->d_thread->duration;\n'
+    '        in->mak_open_len = in->d_thread->duration; // ' + MARKER + '\n'
+    '        demuxer_sort_chapters(demuxer);\n'
 )
 
 SEEK_CLEAR = (
@@ -376,6 +391,7 @@ def apply(p):
         ('read_packet wait', READ_GATE, READ_GATE_NEW),
         ('read_packet read error', READ_EOF, READ_EOF_NEW),
         ('execute_seek', SEEK_CLEAR, SEEK_CLEAR_NEW),
+        ('open_given_type duration', OPEN_LEN, OPEN_LEN_NEW),
         ('reader state', READER_STATE, READER_STATE_NEW),
         ('mak_demux_read_retry', DEMUX_FUNC,
          p.asset('network_hold/demux_read_retry_insert.c').lstrip('\n') + '\n' + DEMUX_FUNC),
