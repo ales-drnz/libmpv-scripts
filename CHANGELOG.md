@@ -4,10 +4,16 @@
 - `network-hold` keeps the entry on a network error with its decoder, `network-held` says it waits, and `demuxer-read-retry` reads on from the end of the cache, sample for sample. Patch `network_hold`.
 - `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open. Patch `open_error`, V4.
 - HLS keeps a segment lost to the network instead of skipping it, and a seek reads it again. Patch `segment_skips`, V2.
+- `demuxer-read-cause` says why a read stopped, and `demuxer-retry-after` the wait the server asked for. Patch `network_hold`.
+- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V4.
 
 **Fixed**
 - The read again after a read error holds back only the last packet, so the decoder gets no frame cut short. Patch `read_error`.
 - A seek of the demuxer that failed on the network is a read error. A WAV whose first seek failed played from the wrong byte and ended there. Patch `read_error`.
+- A live stream cut by the network is held, not ended. Patch `network_hold`.
+- A file prefetched before `network-hold` changed takes the new value. Patch `network_hold`.
+- The packet held back at a read error is not lost when the read goes on, which cost an M4A one frame. Patch `read_error`.
+- A 404 or data the demuxer cannot parse in the middle of a file ends it instead of holding it. Patch `network_hold`.
 
 **Changed**
 - OpenSSL 4.1.1, HarfBuzz 15.2.0, fontconfig 2.18.4, xz 5.8.5 and expat 2.11.0, and libunibreak 8.0.1 on Linux.

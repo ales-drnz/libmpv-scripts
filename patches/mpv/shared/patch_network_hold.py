@@ -62,7 +62,15 @@ A flag property, network-hold, no by default. With it:
     fails, and offline would open every entry before it.
 
 The content (a missing file, a 404, an unknown format) moves on as before,
-and so does every error with the flag off.
+and so does every error with the flag off. That holds in the middle of a
+file too: a read error is held only for the network, a block or the
+server, with the table of the open (mak_open_cause), on the error of the
+read (patch_read_error.py keeps it, and patch_ffmpeg_http_read_errors.py V4
+keeps the HTTP status of the last resume). A 404 or data the demuxer could
+not parse ends the file. Two read-only properties tell the client what it
+waits for: demuxer-read-cause ("network", "server", "blocked", "content")
+and demuxer-retry-after (the seconds the Retry-After of the reply asked
+for).
 
 Needs read_error and open_error, which run before it.
 
@@ -71,12 +79,14 @@ Files patched
 
     player/core.h                 the flags, mak_network_held_set()
     player/command.c (seam)       network-hold, network-held,
-                                  demuxer-read-retry
+                                  demuxer-read-retry, demuxer-read-cause,
+                                  demuxer-retry-after (notified with the
+                                  cache)
     player/playloop.c             network-held from the reader state
     player/loadfile.c             the flag at the open, the hold at the
                                   open, playlist-prev
-    demux/demux.h, demux.c        the wait on a read error,
-                                  mak_demux_read_retry(),
+    demux/demux.h, demux.c        the wait on a read error and its
+                                  cause, mak_demux_read_retry(),
                                   mak_demux_set_network_hold()
 
 Usage: patch_network_hold.py <mpv source dir>
@@ -134,27 +144,31 @@ DEMUX_PROTO_NEW = DEMUX_PROTO + (
 )
 
 READER_FIELD = (
-    '    int64_t mak_skipped_segments;\n'
+    '    unsigned mak_retry_after;\n'
     '    // Positions that can be seeked to'
 )
 
 READER_FIELD_NEW = (
-    '    int64_t mak_skipped_segments;\n'
+    '    unsigned mak_retry_after;\n'
     '    // ' + MARKER + ': the reading stopped on a read error and waits for\n'
     '    // a retry or a seek (network-hold), the streams not at their end.\n'
     '    bool mak_stalled;\n'
+    '    // The cause of that read error, as mak_open_cause of END_FILE: 1\n'
+    '    // the network, 2 the content, 3 blocked, 4 the server; 0 for none.\n'
+    '    int mak_read_cause;\n'
     '    // Positions that can be seeked to'
 )
 
 DEMUX_FIELDS = (
-    '    bool mak_read_error;\n'
-    '    int64_t mak_skipped_segments;\n'
+    '    unsigned mak_retry_after;\n'
     '    double min_secs;\n'
 )
 
 DEMUX_FIELDS_NEW = (
-    '    bool mak_read_error;\n'
-    '    int64_t mak_skipped_segments;\n'
+    '    unsigned mak_retry_after;\n'
+    '    // ' + MARKER + ': the cause of the read error that set eof (as\n'
+    '    // mak_open_cause), 0 for none.\n'
+    '    int mak_read_cause;\n'
     '    // ' + MARKER + ': mak_hold, network-hold of the player; mak_stalled,\n'
     '    // the reading stopped on a read error and waits for a retry or a\n'
     '    // seek (execute_seek), the streams not at their end. mak_open_len,\n'
@@ -185,14 +199,26 @@ READ_EOF = (
 
 READ_EOF_NEW = (
     '        in->current_range->mak_read_error = in->mak_read_error;\n'
+    '        /* ' + MARKER + ' ─── the cause of the read error, with the table\n'
+    '         * of an open that failed: a file gone (404), a bad format or a\n'
+    '         * cut packet the demuxer could not parse (INVALIDDATA) is the\n'
+    '         * content; a 401 or 403 (a signed URL that expired) is blocked; a\n'
+    '         * 5xx is the server; the rest of a protocol is the network. An\n'
+    '         * error of unknown code (a demuxer of mpv on a stream that failed\n'
+    '         * before r30) counts as the network. */\n'
+    '        in->mak_read_cause = !in->mak_read_error ? 0 :\n'
+    '            mak_open_cause(in->mak_read_err ? in->mak_read_err : AVERROR(EIO),\n'
+    '                           true, false);\n'
     '        /* ' + MARKER + ' ─── with network-hold a read error is no end:\n'
     '         * the streams are not marked at their end, so the decoder keeps\n'
     '         * its state and the player waits for the cache as on a slow\n'
     '         * network; a retry (mak_demux_read_retry) or a seek reads on.\n'
     '         * Within the last second of the duration known at the open (a server that\n'
     '         * closed a few bytes early) it ends as before, and so does a\n'
-    '         * cancel. */\n'
+    '         * cancel, and an error of the content: reading again would give\n'
+    '         * the same. */\n'
     '        if (eof && in->mak_read_error && in->mak_hold &&\n'
+    '            in->mak_read_cause != MAK_READ_CAUSE_CONTENT &&\n'
     '            !demux_cancel_test(in->d_thread))\n'
     '        {\n'
     '            double len = in->mak_open_len;\n'
@@ -243,6 +269,18 @@ READER_STATE = '        .mak_read_error = in->mak_read_error, // MAK_READ_ERROR_
 READER_STATE_NEW = READER_STATE + (
     '        // ' + MARKER + ': not while a seek that reads again is queued.\n'
     '        .mak_stalled = in->mak_stalled && !in->seeking,\n'
+    '        .mak_read_cause = in->mak_read_cause,\n'
+)
+
+# mak_open_cause() is defined by open_error further down in demux.c
+# (open_error/open_cause_insert.c), after read_packet, which needs it.
+PROTOS = 'static void demuxer_sort_chapters(demuxer_t *demuxer);\n'
+
+PROTOS_NEW = PROTOS + (
+    '// ' + MARKER + ': the cause of a read error (open_error, below).\n'
+    '#include <libavutil/error.h>\n'
+    'static int mak_open_cause(int err, bool net, bool page);\n'
+    '#define MAK_READ_CAUSE_CONTENT 2\n'
 )
 
 DEMUX_FUNC = (
@@ -378,6 +416,20 @@ COMMAND_TABLE = (
     '    {"network-hold", mp_property_network_hold},\n'
     '    {"network-held", mp_property_network_held},\n'
     '    {"demuxer-read-retry", mp_property_demuxer_read_retry},\n'
+    '    {"demuxer-read-cause", mp_property_demuxer_read_cause},\n'
+    '    {"demuxer-retry-after", mp_property_demuxer_retry_after},\n'
+)
+
+
+# The cause and the Retry-After change with demuxer-read-error, which the
+# cache update notifies (patch_read_error.py).
+COMMAND_NOTIFY = (
+    '      /* MAK_READ_ERROR_PATCH_V4 */ "demuxer-read-error", "demuxer-skipped-segments"),\n'
+)
+
+COMMAND_NOTIFY_NEW = (
+    '      /* MAK_READ_ERROR_PATCH_V4 */ "demuxer-read-error", "demuxer-skipped-segments",\n'
+    '      /* ' + MARKER + ' */ "demuxer-read-cause", "demuxer-retry-after"),\n'
 )
 
 
@@ -398,6 +450,7 @@ def apply(p):
     ])
     p.edits('demux/demux.c', [
         ('demux_internal fields', DEMUX_FIELDS, DEMUX_FIELDS_NEW),
+        ('prototypes', PROTOS, PROTOS_NEW),
         ('read_packet wait', READ_GATE, READ_GATE_NEW),
         ('read_packet read error', READ_EOF, READ_EOF_NEW),
         ('execute_seek', SEEK_CLEAR, SEEK_CLEAR_NEW),
@@ -421,6 +474,9 @@ def apply(p):
     ])
     seam.getters(p, p.asset('network_hold/network_hold_command_insert.c'))
     seam.table(p, COMMAND_TABLE)
+    p.edits('player/command.c', [
+        ('cache update notification', COMMAND_NOTIFY, COMMAND_NOTIFY_NEW),
+    ])
 
 
 anchor.main(apply, 'patch_network_hold', marker=MARKER)

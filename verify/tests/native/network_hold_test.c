@@ -62,6 +62,19 @@
 //             while the server is still away fail (held again), then /up
 //             and a third reads on: the samples ao_pcm wrote are those of
 //             a clean play of the local file, no packet lost at the cut.
+//   gone      n.flac cut at 311000, and every request after the cut
+//             answered 404 (refuse=404 of slow_http.py): held at the cut
+//             (demuxer-read-cause network), then demuxer-read-retry gets
+//             the 404: the file is gone, the content, which no hold
+//             helps: END_FILE eof with mak_read_error 1, short.flac loads.
+//   blocked   the same with 403 (a signed URL that expired): held again
+//             after the retry, demuxer-read-cause blocked; after /up a
+//             retry plays it to its end.
+//   busy      the same with 503 and Retry-After: 9: held again,
+//             demuxer-read-cause server, demuxer-retry-after 9 (0 with an
+//             FFmpeg without patch_ffmpeg_http_read_errors.py V4, as the
+//             FFmpeg of the system this runs on); after /up a retry
+//             plays it to its end.
 //   off       hold with network-hold no: as upstream, END_FILE eof with
 //             mak_read_error 1, and short.flac loads.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
@@ -95,6 +108,7 @@ struct st {
     struct mak_end_file end[4];
     int held;      // last notified network-held, -1 none
     int held_seen; // notified yes once
+    char cause[16]; // last notified demuxer-read-cause, "" none
 };
 
 static void pump(mpv_handle *h, int ms, struct st *s)
@@ -129,6 +143,9 @@ static void pump(mpv_handle *h, int ms, struct st *s)
         }
         if (e->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             mpv_event_property *p = e->data;
+            if (!strcmp(p->name, "demuxer-read-cause"))
+                snprintf(s->cause, sizeof s->cause, "%s",
+                         p->format == MPV_FORMAT_STRING ? *(char **)p->data : "");
             if (!strcmp(p->name, "network-held")) {
                 s->held = p->format == MPV_FORMAT_FLAG ? *(int *)p->data : -1;
                 s->held_seen |= s->held == 1;
@@ -220,14 +237,15 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  "seekfail", "live", "adopt", "gapless", NULL};
+                                  "seekfail", "live", "adopt", "gapless", "gone", "blocked",
+                                  "busy", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
         fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
-                "gapless "
+                "gapless|gone|blocked|busy "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -237,7 +255,8 @@ int main(int argc, char **argv)
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
         m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail"),
         m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt"),
-        m_gapless = !strcmp(mode, "gapless");
+        m_gapless = !strcmp(mode, "gapless"), m_gone = !strcmp(mode, "gone"),
+        m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
     if (m_open || m_prev)
@@ -283,6 +302,7 @@ int main(int argc, char **argv)
     }
     mt_check(flag_now(h, "network-held") == 0, "network-held no without a file (%d)",
              flag_now(h, "network-held"));
+    mpv_observe_property(h, 2, "demuxer-read-cause", MPV_FORMAT_STRING);
     mpv_observe_property(h, 1, "network-held", MPV_FORMAT_FLAG);
     mpv_request_log_messages(h, "error");
 
@@ -372,6 +392,49 @@ int main(int argc, char **argv)
             mt_check(s.decode_errors == 0, "no decoder error at the cut (%d)", s.decode_errors);
             mt_check(s.restarts_at_end == 1, "no seek of the player: one playback-restart (%d)",
                      s.restarts_at_end);
+        }
+    }
+
+    if (m_gone || m_blocked || m_busy) {
+        mt_wait_until(20, s.held == 1, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "n.flac held at the cut");
+        mt_check(mt_str_is(h, "demuxer-read-cause", "network"),
+                 "demuxer-read-cause network for the cut");
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "demuxer-read-retry accepted (%s)", mpv_error_string(r));
+        pump(h, 500, &s);
+        if (m_gone) {
+            mt_wait_until(10, s.ends >= 1 && s.loaded >= 2, pump(h, 20, &s));
+            mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                     s.end[0].mak_read_error == 1 && s.end[0].mak_position < 3.0,
+                     "the file gone ends at the cut: eof, mak_read_error 1 (%.3f)",
+                     s.ends ? s.end[0].mak_position : -1);
+            mt_check(s.loaded >= 2, "short.flac follows (%d)", s.loaded);
+        } else {
+            mt_wait_until(10, flag_now(h, "network-held") == 1, pump(h, 20, &s));
+            mt_check(flag_now(h, "network-held") == 1 && s.ends == 0, "held again (%d)",
+                     s.ends);
+            const char *cause = m_blocked ? "blocked" : "server";
+            char *got = mpv_get_property_string(h, "demuxer-read-cause");
+            mt_check(got && !strcmp(got, cause), "demuxer-read-cause %s (%s)", cause,
+                     got ? got : "unavailable");
+            mt_check(!strcmp(s.cause, cause), "demuxer-read-cause notified %s (%s)", cause,
+                     s.cause);
+            mpv_free(got);
+            double after = -1;
+            mt_double(h, "demuxer-retry-after", &after);
+            if (m_busy)
+                mt_check(after == 9 || after == 0,
+                         "demuxer-retry-after 9, or 0 with an FFmpeg without V4 (%g)", after);
+            else
+                mt_check(after == 0, "demuxer-retry-after 0 (%g)", after);
+            mt_check(http_get(port, "/up"), "the server is back");
+            r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+            mt_check(r >= 0, "the last retry accepted (%s)", mpv_error_string(r));
+            mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+            mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                     s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
+                     "n.flac to its end: eof, no read error, past 3.5 s");
         }
     }
 

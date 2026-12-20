@@ -47,7 +47,11 @@ python3 - "$T/alone/libavformat" "$ROOT/patches/mpv/shared/patch_read_error.py" 
 import re, sys
 d, mpv = sys.argv[1], open(sys.argv[2]).read()
 read = set(re.findall(r'av_opt_get_int\([^"]*"(\w+)"', mpv))
-assert read == {'skipped_segments'}, f'patch_read_error.py reads {read}'
+assert read == {'skipped_segments', 'mak_retry_after'}, f'patch_read_error.py reads {read}'
+t = open(f'{d}/http.c').read()
+assert re.search(r'\{ "mak_retry_after", "[^"]*", OFFSET\(retry_after\), AV_OPT_TYPE_UINT,'
+                 r'[^}]*\}[^}]*AV_OPT_FLAG_EXPORT \| AV_OPT_FLAG_READONLY \}', t), \
+    'http.c: no exported read-only option mak_retry_after on retry_after'
 for f in ('hls.c', 'dashdec.c'):
     t = open(f'{d}/{f}').read()
     m = re.search(r'\{"(\w+)", "[^"]*",\s*OFFSET\(skipped_segments\), AV_OPT_TYPE_INT64,'
@@ -55,7 +59,7 @@ for f in ('hls.c', 'dashdec.c'):
     assert m, f'{f}: no exported read-only option on skipped_segments'
     assert m.group(1) in read, f'{f} exports {m.group(1)}, mpv reads {read}'
 PY
-check $? "hls.c and dashdec.c export the read-only option patch_read_error.py reads"
+check $? "hls.c, dashdec.c and http.c export the read-only options patch_read_error.py reads"
 
 # verify_binaries.sh finds each patched file in the binaries: one of its
 # FFmpeg markers is in the patched file and not in the pristine one.

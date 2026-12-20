@@ -87,3 +87,45 @@ static int mp_property_demuxer_read_retry(void *ctx, struct m_property *prop,
     return M_PROPERTY_NOT_IMPLEMENTED;
 }
 
+
+/* MAK_NETWORK_HOLD_PATCH_V1 ─── read-only string: why the reading of the
+ * current file stopped on a read error (demuxer-read-error yes), with the
+ * names of the open causes: "network" (no answer, a connection reset or
+ * timed out), "server" (5xx), "blocked" (401, 403: a signed URL that
+ * expired, a login refused) or "content" (a file gone, 404 and the other
+ * 4xx, data the demuxer could not parse). network-hold holds the first
+ * three and ends the file on the content, as before. Unavailable without a
+ * file or a read error. Read it when demuxer-read-error or network-held
+ * turns yes. */
+static int mp_property_demuxer_read_cause(void *ctx, struct m_property *prop,
+                                          int action, void *arg)
+{
+    MPContext *mpctx = ctx;
+    if (!mpctx->demuxer)
+        return M_PROPERTY_UNAVAILABLE;
+    struct demux_reader_state s;
+    demux_get_reader_state(mpctx->demuxer, &s);
+    static const char *const names[] = {
+        [1] = "network", [2] = "content", [3] = "blocked", [4] = "server",
+    };
+    if (!s.mak_read_error || s.mak_read_cause < 1 || s.mak_read_cause > 4)
+        return M_PROPERTY_UNAVAILABLE;
+    return m_property_strdup_ro(action, arg, names[s.mak_read_cause]);
+}
+
+/* MAK_NETWORK_HOLD_PATCH_V1 ─── read-only double: the seconds the
+ * Retry-After of the reply that failed the read asked for (a 503 or a 429
+ * of a server that is busy), 0 when it asked for none or with an FFmpeg
+ * without patch_ffmpeg_http_read_errors.py V4. A client waits that long
+ * before it tries the read again. Unavailable without a file. */
+static int mp_property_demuxer_retry_after(void *ctx, struct m_property *prop,
+                                           int action, void *arg)
+{
+    MPContext *mpctx = ctx;
+    if (!mpctx->demuxer)
+        return M_PROPERTY_UNAVAILABLE;
+    struct demux_reader_state s;
+    demux_get_reader_state(mpctx->demuxer, &s);
+    return m_property_double_ro(action, arg,
+                                s.mak_read_error ? s.mak_retry_after : 0);
+}

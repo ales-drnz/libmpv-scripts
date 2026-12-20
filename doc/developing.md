@@ -52,10 +52,16 @@ the player of mpv_audio_kit builds its recovery on them:
   the file: the reading waits where it stopped, the decoder keeps its
   state, and the player waits for the cache once it played out
   (`network-held`). `demuxer-read-retry` reads on from the end of the
-  cache with no seek, so the playback goes on sample for sample. A failed
-  open leaves the core idle on the playlist instead of moving on.
+  cache with no seek, so the playback goes on sample for sample. Only the
+  network, a block (401, 403) and the server (5xx) are held: a 404 or data
+  the demuxer cannot parse ends the file. `demuxer-read-cause` and
+  `demuxer-retry-after` tell the client why it waits and how long the
+  server asked it to. A failed open leaves the core idle on the playlist
+  instead of moving on.
   It is a property, set after the core is initialized: as an option before
   that, it is refused with no message;
+- `patch_ffmpeg_http_read_errors.py`: a body cut short ends with the HTTP
+  error of its last resume, and `mak_retry_after` tells its Retry-After;
 - `patch_ffmpeg_segment_skips.py`: an HLS or DASH segment lost to the
   network ends the reading with the error instead of being skipped.
 

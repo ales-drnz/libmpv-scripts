@@ -172,6 +172,12 @@ STREAM_FIELD_NEW = STREAM_FIELD + (
     '    // demux_lavf.c cleared it (stream_lavf.c): the stream stands where\n'
     '    // it stood.\n'
     '    bool mak_seek_failed;\n'
+    '    // ' + MARKER + ': the error of the last read that failed (an AVERROR:\n'
+    '    // the HTTP status of http.c, an errno of the network, EIO), and the\n'
+    '    // seconds the Retry-After of its reply asked for (0 for none). Kept\n'
+    '    // until the next error, for the cause of the hold (network_hold).\n'
+    '    int mak_read_err;\n'
+    '    unsigned mak_retry_after;\n'
 )
 
 STREAM_READ = (
@@ -228,6 +234,20 @@ LAVF_FILL_NEW = (
     '    return r;\n'
     '}\n'
     '\n'
+    '// ' + MARKER + ': keeps the error of a failed read or seek, and the\n'
+    '// Retry-After its reply asked for (the option mak_retry_after of http.c,\n'
+    '// patch_ffmpeg_http_read_errors.py; 0 with another FFmpeg).\n'
+    'static void mak_read_failed(stream_t *s, AVIOContext *avio, int err)\n'
+    '{\n'
+    '    int64_t after = 0;\n'
+    '    if (av_opt_get_int(avio, "mak_retry_after", AV_OPT_SEARCH_CHILDREN, &after) < 0)\n'
+    '        after = 0;\n'
+    '    // A connection that closed before the reply (AVERROR_EOF of a new\n'
+    '    // request) is the network, not an end.\n'
+    '    s->mak_read_err = err == AVERROR_EOF ? AVERROR(EIO) : err;\n'
+    '    s->mak_retry_after = after > 0 && after < UINT_MAX ? (unsigned)after : 0;\n'
+    '}\n'
+    '\n'
     '// ' + MARKER + ': opens the protocol again where the stream reads on\n'
     '// (s->pos), after a read error. http.c answers a seek to the offset it\n'
     '// stands at without a new request, so the seek is to the byte before,\n'
@@ -235,8 +255,11 @@ LAVF_FILL_NEW = (
     'static bool mak_open_again(stream_t *s, AVIOContext *avio)\n'
     '{\n'
     '    int64_t pos = s->pos;\n'
-    '    if (mak_protocol_seek(avio, pos > 0 ? pos - 1 : 0) < 0)\n'
+    '    int64_t r = mak_protocol_seek(avio, pos > 0 ? pos - 1 : 0);\n'
+    '    if (r < 0) {\n'
+    '        mak_read_failed(s, avio, (int)r);\n'
     '        return false;\n'
+    '    }\n'
     '    if (pos > 0)\n'
     '        avio_r8(avio);\n'
     '    if (avio_tell(avio) != pos)\n'
@@ -266,6 +289,7 @@ LAVF_FILL_NEW = (
     '    if (r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT) {\n'
     '        s->mak_read_error = true;\n'
     '        s->mak_reopen = s->seekable;\n'
+    '        mak_read_failed(s, avio, r);\n'
     '    }\n'
     '    return (r <= 0) ? -1 : r;\n'
 )
@@ -283,7 +307,9 @@ LAVF_SEEK_NEW = (
     '    // Refused, the reads after it fail at once.\n'
     '    if (s->mak_reopen) {\n'
     '        int64_t at = avio->pos;\n'
-    '        if (mak_protocol_seek(avio, newpos) < 0) {\n'
+    '        int64_t r = mak_protocol_seek(avio, newpos);\n'
+    '        if (r < 0) {\n'
+    '            mak_read_failed(s, avio, (int)r);\n'
     '            s->mak_retry = false;\n'
     '            return 0;\n'
     '        }\n'
@@ -300,8 +326,10 @@ LAVF_SEEK_NEW = (
     '        // after a seek of the demuxer. Not for a seek the protocol\n'
     '        // cannot make (ENOSYS, EINVAL) or a cancel.\n'
     '        if (s->seekable && r != AVERROR(ENOSYS) && r != AVERROR(EINVAL) &&\n'
-    '            r != AVERROR_EXIT)\n'
+    '            r != AVERROR_EXIT) {\n'
     '            s->mak_seek_failed = true;\n'
+    '            mak_read_failed(s, avio, (int)r);\n'
+    '        }\n'
     '        return 0;\n'
     '    }\n'
     '    // ' + MARKER + ': avio keeps the error of a failed read until it is\n'
@@ -318,9 +346,13 @@ READER_STATE = '    uint64_t bytes_per_second; // low level statistics\n'
 
 READER_STATE_NEW = READER_STATE + (
     '    // ' + MARKER + ': the reading stopped on a read error, and the HLS\n'
-    '    // or DASH segments lost to errors (struct demuxer).\n'
+    '    // or DASH segments lost to errors (struct demuxer); the error of\n'
+    '    // that read (an AVERROR, 0 when unknown) and the seconds the\n'
+    '    // Retry-After of its reply asked for (0 for none).\n'
     '    bool mak_read_error;\n'
     '    int64_t mak_skipped_segments;\n'
+    '    int mak_read_err;\n'
+    '    unsigned mak_retry_after;\n'
 )
 
 DEMUXER_END = (
@@ -337,6 +369,8 @@ DEMUXER_END_NEW = (
     '    // mak_skipped_segments: the HLS or DASH segments lost so far.\n'
     '    bool mak_read_error;\n'
     '    int64_t mak_skipped_segments;\n'
+    '    // The error of that read (an AVERROR), 0 for none.\n'
+    '    int mak_read_err;\n'
     '} demuxer_t;\n'
     '\n'
     '// ' + MARKER + ': demux.c keeps the read error with eof\n'
@@ -357,9 +391,13 @@ INTERNAL_EOF = '    bool eof;                   // whether we\'re in EOF state\n
 
 INTERNAL_EOF_NEW = INTERNAL_EOF + (
     '    // ' + MARKER + ': the read that set eof failed with an error, of the\n'
-    '    // demuxer or of its stream; the segments the demuxer lost so far.\n'
+    '    // demuxer or of its stream; the segments the demuxer lost so far;\n'
+    '    // the error of that read and the Retry-After of its reply, from the\n'
+    '    // stream when it failed, else from the demuxer.\n'
     '    bool mak_read_error;\n'
     '    int64_t mak_skipped_segments;\n'
+    '    int mak_read_err;\n'
+    '    unsigned mak_retry_after;\n'
 )
 
 READ_PACKET_EOF = (
@@ -374,6 +412,14 @@ READ_PACKET_EOF_NEW = (
     '        // feed (bulk_analysis) reads with it.\n'
     '        in->mak_read_error = eof && (demux->mak_read_error ||\n'
     '                             (demux->stream && demux->stream->mak_read_error));\n'
+    '        in->mak_read_err = 0;\n'
+    '        in->mak_retry_after = 0;\n'
+    '        if (in->mak_read_error && demux->stream && demux->stream->mak_read_error) {\n'
+    '            in->mak_read_err = demux->stream->mak_read_err;\n'
+    '            in->mak_retry_after = demux->stream->mak_retry_after;\n'
+    '        } else if (in->mak_read_error) {\n'
+    '            in->mak_read_err = demux->mak_read_err;\n'
+    '        }\n'
     '        in->current_range->mak_read_error = in->mak_read_error;\n'
     '        if (eof) {\n'
 )
@@ -464,6 +510,8 @@ READER_STATE_INIT = (
 READER_STATE_INIT_NEW = READER_STATE_INIT + (
     '        .mak_read_error = in->mak_read_error, // ' + MARKER + '\n'
     '        .mak_skipped_segments = in->mak_skipped_segments,\n'
+    '        .mak_read_err = in->mak_read_err,\n'
+    '        .mak_retry_after = in->mak_retry_after,\n'
 )
 
 LAVF_SEEK_FRAME = (
@@ -578,6 +626,7 @@ LAVF_READ_NEW = (
     '    // tenth in a row stops the reading for good, below), and the\n'
     '    // segments lost so far.\n'
     '    demux->mak_read_error = r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT;\n'
+    '    demux->mak_read_err = demux->mak_read_error ? r : 0;\n'
     '    if (priv->mak_skips) {\n'
     '        int64_t skipped = 0;\n'
     '        if (av_opt_get_int(priv->avfc, "skipped_segments",\n'
