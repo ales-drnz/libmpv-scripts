@@ -58,6 +58,10 @@
 //             opened, network-hold yes and /up: the prefetch, which
 //             opened with the old flag, is not used, and n.flac opens
 //             again and plays to its end (eof, no read error, past 3.5 s).
+//   gapless   n.m4a cut inside a packet, held; two demuxer-read-retry
+//             while the server is still away fail (held again), then /up
+//             and a third reads on: the samples ao_pcm wrote are those of
+//             a clean play of the local file, no packet lost at the cut.
 //   off       hold with network-hold no: as upstream, END_FILE eof with
 //             mak_read_error 1, and short.flac loads.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
@@ -164,6 +168,40 @@ static int http_get(const char *port, const char *path)
 }
 
 // A port of 127.0.0.1 nothing listens on: bound, then closed.
+// Plays url alone to its end through ao_pcm into out (no network-hold).
+static void play_pcm(const char *url, const char *out)
+{
+    mpv_handle *c = pb_create();
+    mpv_set_option_string(c, "ao", "pcm");
+    mpv_set_option_string(c, "ao-pcm-file", out);
+    mpv_initialize(c);
+    mt_cmd(c, "loadfile", url, NULL, NULL);
+    struct st cs = {.held = -1};
+    mt_wait_until(20, cs.ends >= 1, pump(c, 20, &cs));
+    mpv_terminate_destroy(c);
+}
+
+// Whether the two files have the same bytes; their sizes in *a and *b.
+static int same_bytes(const char *pa, const char *pb, long *a, long *b)
+{
+    FILE *fa = fopen(pa, "rb"), *fb = fopen(pb, "rb");
+    int same = fa && fb;
+    *a = *b = -1;
+    if (same) {
+        fseek(fa, 0, SEEK_END); fseek(fb, 0, SEEK_END);
+        *a = ftell(fa); *b = ftell(fb);
+        rewind(fa); rewind(fb);
+        same = *a == *b;
+        for (int x, y; same && (x = fgetc(fa)) != EOF;) {
+            y = fgetc(fb);
+            same = x == y;
+        }
+    }
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return same;
+}
+
 static int closed_port(void)
 {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -182,13 +220,14 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  "seekfail", "live", "adopt", NULL};
+                                  "seekfail", "live", "adopt", "gapless", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
-        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt "
+        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
+                "gapless "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -197,17 +236,32 @@ int main(int argc, char **argv)
         m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
         m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail"),
-        m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt");
+        m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt"),
+        m_gapless = !strcmp(mode, "gapless");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
     if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-                 m_content ? "s404.flac" : m_seekfail ? "n.wav" : m_live ? "n.aac" : "n.flac");
+                 m_content ? "s404.flac" : m_seekfail ? "n.wav" : m_live ? "n.aac"
+                 : m_gapless ? "n.m4a" : "n.flac");
     snprintf(local, sizeof local, "%s/short.flac", argv[2]);
 
+    char clean[1100], cut[1100];
+    snprintf(clean, sizeof clean, "%s/clean.wav", argv[3]);
+    snprintf(cut, sizeof cut, "%s/cut.wav", argv[3]);
+    if (m_gapless) {
+        char file[1100];
+        snprintf(file, sizeof file, "%s/n.m4a", argv[2]);
+        play_pcm(file, clean);
+    }
+
     mpv_handle *h = pb_create();
+    if (m_gapless) {
+        mpv_set_option_string(h, "ao", "pcm");
+        mpv_set_option_string(h, "ao-pcm-file", cut);
+    }
     mpv_set_option_string(h, "cache", "yes");
     mpv_set_option_string(h, "demuxer-seekable-cache", "yes");
     mpv_set_option_string(h, "prefetch-playlist", "yes");
@@ -254,6 +308,8 @@ int main(int argc, char **argv)
         mt_check(int_now(h, "playlist-pos") == -1, "no current entry (%lld)",
                  (long long)int_now(h, "playlist-pos"));
         mt_check(flag_now(h, "idle-active") == 1, "idle");
+    } else if (m_gapless) {
+        mt_cmd(h, "loadfile", url, NULL, NULL);
     } else if (m_adopt) {
         mt_cmd(h, "loadfile", local, NULL, NULL);
         mt_cmd(h, "loadfile", url, "append", NULL);
@@ -343,6 +399,30 @@ int main(int argc, char **argv)
                  "n.flac to its end: eof, no read error, past 3.5 s");
     }
 
+    if (m_gapless) {
+        mt_wait_until(20, s.held == 1, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "n.m4a held at the cut");
+        for (int n = 0; n < 2 && s.held == 1; n++) {
+            r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+            mt_check(r >= 0, "retry %d accepted while the server is away (%s)", n + 1,
+                     mpv_error_string(r));
+            pump(h, 300, &s);
+            mt_wait_until(5, s.held == 1, pump(h, 20, &s));
+            mt_check(s.held == 1 && s.ends == 0, "retry %d failed: held again", n + 1);
+        }
+        mt_check(http_get(port, "/up"), "the server is back");
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "the last retry accepted (%s)", mpv_error_string(r));
+        mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 0, "n.m4a to its end: eof, no read error");
+        mpv_terminate_destroy(h);
+        h = NULL;
+        long a, b;
+        int same = same_bytes(clean, cut, &a, &b);
+        mt_check(same, "the samples of a clean play, none lost (clean %ld bytes, cut %ld)", a, b);
+    }
+
     if (m_live) {
         mt_wait_until(20, s.held_seen || s.ends, pump(h, 20, &s));
         mt_check(s.held_seen, "network-held notified yes");
@@ -411,6 +491,7 @@ int main(int argc, char **argv)
         mt_check(!s.held_seen, "never held");
     }
 
-    mpv_terminate_destroy(h);
+    if (h)
+        mpv_terminate_destroy(h);
     return mt_result();
 }
