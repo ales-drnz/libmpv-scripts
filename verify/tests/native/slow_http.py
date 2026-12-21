@@ -56,7 +56,7 @@ with Content-Length 0 (a download cut short for good). The options:
                   Content-Length 0 (404, 403, 503 ...), until a request for
                   /up: a file gone, a signed URL that expired, a server
                   that is down for a while
-  retryafter=<s>  with refuse, the refused reply says Retry-After: <s>
+  retryafter=<s>  with refuse or s<code>, the refused reply says Retry-After: <s>
   seekfail        a request with a range that starts past 0 gets no reply
                   (the connection closes before the status line) until a
                   request for /up: the response from the start goes on, a
@@ -116,6 +116,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if re.fullmatch(r's\d{3}', k) and v == name:
                 sys.stderr.write(f'GET {self.path} {k[1:]}\n')
                 self.send_response(int(k[1:])); self.send_header('Content-Length', '0')
+                if OPTS.get('retryafter'):
+                    self.send_header('Retry-After', OPTS['retryafter'])
                 self.end_headers()
                 return
         if name == OPTS.get('page'):

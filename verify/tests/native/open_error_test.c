@@ -4,7 +4,7 @@
 
 // open_error_test <mode> <fixtures> <tmpdir>: why a file failed to open
 // (patch_open_error.py), in mak_open_cause and mak_open_error of END_FILE
-// (patch_read_error.py V4), read through a copy of the patched layout. Each
+// (patch_read_error.py V5), read through a copy of the patched layout. Each
 // mode loads one file that fails to open, then short.flac: END_FILE of the
 // first has reason error, the error of upstream (loading failed or
 // unrecognized file format) and the cause below, and short.flac loads after
@@ -38,19 +38,27 @@
 //   page      200 with a text/html page (a portal)     3, no code or
 //                                                        invalid data
 //   s500      HTTP 500                                 4 the server
+//   s503      HTTP 503 with Retry-After: 9, which the patched http.c leaves
+//             in the options of the failed open (http-openrefused of
+//             read_errors_test.c): 4, and mak_open_retry_after 9. The
+//             FFmpeg of the host has no such patch, so avio_open2() below
+//             leaves it in its place. 0 in every other mode.
 // The node form of the event (a script, JSON IPC) carries open_cause and
 // open_error as well; mode refused reads it through a second client.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <libavformat/avio.h>
+#include <libavutil/dict.h>
 #include <libavutil/error.h>
 #include "playback_test.h"
 
-// mpv_event_end_file with the fields of patch_read_error.py V4.
+// mpv_event_end_file with the fields of patch_read_error.py V5.
 struct mak_end_file {
     mpv_end_file_reason reason;
     int error;
@@ -63,12 +71,33 @@ struct mak_end_file {
     double mak_position;
     int mak_open_cause;
     int mak_open_error;
+    int64_t mak_open_retry_after;
 };
+
+// Stands before the one of libavformat for libmpv too: the options of an
+// open refused with a 503 come back with the Retry-After, as from the
+// patched http.c.
+int avio_open2(AVIOContext **s, const char *url, int flags, const AVIOInterruptCB *cb,
+               AVDictionary **options)
+{
+    static int (*next)(AVIOContext **, const char *, int, const AVIOInterruptCB *,
+                       AVDictionary **);
+    static int (*set)(AVDictionary **, const char *, const char *, int);
+    if (!next) {
+        next = (void *)dlsym(RTLD_NEXT, "avio_open2");
+        set = (void *)dlsym(RTLD_NEXT, "av_dict_set");
+    }
+    int r = next(s, url, flags, cb, options);
+    if (r < 0 && options && strstr(url, "/s503.flac"))
+        set(options, "mak_retry_after", "9", 0);
+    return r;
+}
 
 struct st {
     int loaded, ends;
     struct mak_end_file end[4];
     int64_t node_cause, node_error; // from the node form, -1 for none
+    int64_t fields; // mak-end-file-fields: how much of the struct is there
 };
 
 static void pump(mpv_handle *h, int ms, struct st *s)
@@ -86,7 +115,8 @@ static void pump(mpv_handle *h, int ms, struct st *s)
             s->loaded++;
         if (e->event_id == MPV_EVENT_END_FILE && s->ends < 4) {
             struct mak_end_file *ef = e->data;
-            s->end[s->ends] = *ef;
+            memcpy(&s->end[s->ends], ef, s->fields >= 7 ? sizeof *ef :
+                   offsetof(struct mak_end_file, mak_open_retry_after));
             printf("END_FILE %d: reason %d, error %d, mak_open_cause %d, mak_open_error %d\n",
                    s->ends, ef->reason, ef->error, ef->mak_open_cause, ef->mak_open_error);
             s->ends++;
@@ -153,14 +183,15 @@ int main(int argc, char **argv)
         {"corrupt", 2, AVERROR_INVALIDDATA},
         {"corrupthttp", 2, AVERROR_INVALIDDATA}, {"nostreams", 2, AVERROR_EOF}, {"denied", 2, AVERROR(EACCES)},
         {"s401", 3, AVERROR_HTTP_UNAUTHORIZED}, {"s403", 3, AVERROR_HTTP_FORBIDDEN},
-        {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
+        {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR},
+        {"s503", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
     };
     const char *mode = argc > 1 ? argv[1] : "";
     int c = 0;
     while (cases[c].mode && strcmp(cases[c].mode, mode))
         c++;
     if (argc < 4 || !cases[c].mode) {
-        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|corrupt|corrupthttp|nostreams|denied|s401|s403|page|s500"
+        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|corrupt|corrupthttp|nostreams|denied|s401|s403|page|s500|s503"
                 " <fixtures> <tmpdir>\n", argv[0]);
         return 2;
     }
@@ -222,10 +253,10 @@ int main(int argc, char **argv)
 
     int64_t fields = 0;
     int r = mpv_get_property(h, "mak-end-file-fields", MPV_FORMAT_INT64, &fields);
-    mt_check(r >= 0 && fields == 6, "mak-end-file-fields 6 (%s, %lld)", mpv_error_string(r),
+    mt_check(r >= 0 && fields == 7, "mak-end-file-fields 7 (%s, %lld)", mpv_error_string(r),
              (long long)fields);
 
-    struct st s = {.node_cause = -1, .node_error = -1};
+    struct st s = {.node_cause = -1, .node_error = -1, .fields = fields};
     mt_cmd(h, "loadfile", url, NULL, NULL);
     mt_cmd(h, "loadfile", local, "append", NULL);
     mt_wait_until(20, s.ends >= 1 && s.loaded >= 1, pump(h, 20, &s));
@@ -245,6 +276,9 @@ int main(int argc, char **argv)
         else if (cases[c].error == 0)
             mt_check(e->mak_open_error < 0, "%s: mak_open_error below 0 (%d)", mode,
                      e->mak_open_error);
+        int want = !strcmp(mode, "s503") ? 9 : 0;
+        mt_check(e->mak_open_retry_after == want, "%s: mak_open_retry_after %d (%lld)", mode,
+                 want, (long long)e->mak_open_retry_after);
         mt_check(e->mak_read_error == 0, "%s: no read error (%d)", mode, e->mak_read_error);
     }
     mt_check(s.loaded >= 1, "%s: short.flac loaded after it, as upstream", mode);

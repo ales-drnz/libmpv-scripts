@@ -86,7 +86,12 @@ answered with Content-Range "bytes A-B/*" keeps the size unknown: 9.0.3
 read the "*" as 0 and ended the resume before its first byte (9.1 fixed
 it in faab9c8e56).
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V6 in every inserted hunk.
+V7 (libmpv-r30) tells the Retry-After of an open that failed: the context
+goes with the failure, and the option mak_retry_after with it, so http_open()
+leaves the seconds as mak_retry_after in the options of the caller, which
+avio_open2() hands back. Nothing is left when the reply asked for no wait.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V7 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -99,7 +104,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V6'
+MARKER = 'MAK_HTTP_READ_ERRORS_V7'
 
 HTTP = 'libavformat/http.c'
 
@@ -223,6 +228,22 @@ RANGE_STAR_NEW = (
     '            s->filesize_from_content_range = strtoull(slash + 1, NULL, 10);\n'
 )
 
+OPEN_FAIL = (
+    'bail_out:\n'
+    '    if (ret < 0) {\n'
+    '        av_dict_free(&s->chained_options);\n'
+)
+
+OPEN_FAIL_NEW = (
+    'bail_out:\n'
+    '    if (ret < 0) {\n'
+    '        /* ' + MARKER + ': the wait the reply asked for, which goes with\n'
+    '         * this context otherwise */\n'
+    '        if (options && s->retry_after > 0)\n'
+    '            av_dict_set_int(options, "mak_retry_after", s->retry_after, 0);\n'
+    '        av_dict_free(&s->chained_options);\n'
+)
+
 BUF_END = (
     '            (!s->willclose || s->chunksize == UINT64_MAX) &&\n'
     '            target_end != UINT64_MAX && s->off < target_end) {\n'
@@ -303,6 +324,7 @@ def apply(p):
     p.edits(HTTP, [
         ('options mak_retry_after', OPTION, OPTION_NEW),
         ('http_read_header clears retry_after', HEADER, HEADER_NEW),
+        ('http_open leaves the Retry-After', OPEN_FAIL, OPEN_FAIL_NEW),
         ('the helper of the read loop', READ_STREAM, READ_STREAM_NEW),
         ('parse_content_range keeps an unknown size', RANGE_STAR, RANGE_STAR_NEW),
         ('http_buf_read takes a close of unknown size for a cut', BUF_END, BUF_END_NEW),

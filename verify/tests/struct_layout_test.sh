@@ -53,16 +53,16 @@ assert sorted(d) == ["ilp32", "lp64"], sorted(d)
 end = {"reason": 0, "error": 4, "playlist_entry_id": 8, "playlist_insert_id": 16,
        "playlist_insert_num_entries": 24, "mak_read_error": 28,
        "mak_skipped_segments": 32, "mak_duration": 40, "mak_position": 48,
-       "mak_open_cause": 56, "mak_open_error": 60}
+       "mak_open_cause": 56, "mak_open_error": 60, "mak_open_retry_after": 64}
 for m in d.values():
-    assert m["mpv_event_end_file"] == {"size": 64, "fields": end}, m["mpv_event_end_file"]
+    assert m["mpv_event_end_file"] == {"size": 72, "fields": end}, m["mpv_event_end_file"]
     assert m["mpv_event"]["fields"]["data"] == 16, m["mpv_event"]
 assert d["lp64"]["mpv_node_list"] == {"size": 24, "fields": {"num": 0, "values": 8, "keys": 16}}
 assert d["ilp32"]["mpv_node_list"] == {"size": 12, "fields": {"num": 0, "values": 4, "keys": 8}}
 assert d["ilp32"]["mpv_event_log_message"]["fields"]["log_level"] == 12
 assert d["lp64"]["mpv_byte_array"]["fields"]["size"] == 8
 PY
-check $? "the numbers of both models, END_FILE of 64 bytes"
+check $? "the numbers of both models, END_FILE of 72 bytes"
 
 header "$TMP/long" long
 python3 -B "$ROOT/verify/struct_layout.py" "$TMP/long" > "$TMP/long.log" 2>&1

@@ -17,7 +17,8 @@
 #   mak_position (double)   48
 #   mak_open_cause (int)    56 (V4, libmpv-r30)
 #   mak_open_error (int)    60
-#   sizeof                  64
+#   mak_open_retry_after    64 (int64_t; V5)
+#   sizeof                  72
 #
 # The same on every target: a 4-byte int64_t alignment (i386) or an 8-byte
 # one (the rest) puts no padding anywhere. With clang every target is
@@ -34,8 +35,8 @@ rm -rf "$T"; mkdir -p "$T"
 fails=0
 check() { if [[ "$1" == 0 ]]; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails + 1)); fi; }
 
-grep -q 'int mak_open_error;' "$SRC/include/mpv/client.h"
-check $? "client.h has the END_FILE fields of patch_read_error.py V4"
+grep -q 'int64_t mak_open_retry_after;' "$SRC/include/mpv/client.h"
+check $? "client.h has the END_FILE fields of patch_read_error.py V5"
 
 cat > "$T/layout.c" <<'C'
 #include <stddef.h>
@@ -52,7 +53,8 @@ AT(mak_duration, 40);
 AT(mak_position, 48);
 AT(mak_open_cause, 56);
 AT(mak_open_error, 60);
-_Static_assert(sizeof(mpv_event_end_file) == 64, "sizeof 64");
+AT(mak_open_retry_after, 64);
+_Static_assert(sizeof(mpv_event_end_file) == 72, "sizeof 72");
 C
 
 if command -v clang > /dev/null; then

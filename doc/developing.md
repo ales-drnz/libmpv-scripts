@@ -47,7 +47,8 @@ the player of mpv_audio_kit builds its recovery on them:
   (`demuxer-read-error`, `mak_read_error` of END_FILE), also a seek of
   the demuxer that failed on the network;
 - `patch_open_error.py`: why a file failed to open, in `mak_open_cause`
-  and `mak_open_error` of END_FILE (network, content, blocked, server);
+  and `mak_open_error` of END_FILE (network, content, blocked, server), and
+  the Retry-After of the refusal in `mak_open_retry_after`;
 - `patch_network_hold.py`: with `network-hold`, a read error is no end of
   the file: the reading waits where it stopped, the decoder keeps its
   state, and the player waits for the cache once it played out

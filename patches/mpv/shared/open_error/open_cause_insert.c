@@ -1,4 +1,4 @@
-/* MAK_OPEN_ERROR_PATCH_V2 ─── why a file failed to open, for
+/* MAK_OPEN_ERROR_PATCH_V3 ─── why a file failed to open, for
  * mak_open_cause of MPV_EVENT_END_FILE. A client decides on it whether to
  * wait for the network, move to the next entry, or stop and tell the
  * user, so the platform's errno values stay here: AVERROR(ECONNREFUSED)
@@ -103,8 +103,10 @@ static void mak_open_failed(struct demuxer_params *params, struct stream *s,
         page = s->mime_type && !strncmp(s->mime_type, "text/html", 9);
         if (!err)
             err = params->mak_open_error;
-        if (net && s->mak_read_err)
+        if (net && s->mak_read_err) {
             err = s->mak_read_err;
+            params->mak_open_retry_after = s->mak_retry_after;
+        }
     } else if (net && err == AVERROR_EOF) {
         err = AVERROR(EIO);
     }

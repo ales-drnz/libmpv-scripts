@@ -2,12 +2,12 @@
 ### All platforms
 **Added**
 - `network-hold` keeps the entry on a network error with its decoder, `network-held` says it waits, and `demuxer-read-retry` reads on from the end of the cache, sample for sample. Patch `network_hold`.
-- `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open. Patch `open_error`, V4.
+- `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open, and `mak_open_retry_after` the wait the server asked for. Patch `open_error`, V3.
 - HLS keeps a segment lost to the network instead of skipping it, and a seek reads it again. Patch `segment_skips`, V2.
 - `demuxer-read-cause` says why a read stopped, and `demuxer-retry-after` the wait the server asked for. Patch `network_hold`.
-- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V6.
-- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V6.
-- A body whose size the server hides goes on after a cut, as in FFmpeg 9.1, and a 416 at its end is the end. It ended at the cut. Patch `http_read_errors`, V6.
+- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V7.
+- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V7.
+- A body whose size the server hides goes on after a cut, as in FFmpeg 9.1, and a 416 at its end is the end. It ended at the cut. Patch `http_read_errors`, V7.
 
 **Fixed**
 - The read again after a read error holds back only the last packet, so the decoder gets no frame cut short. Patch `read_error`.

@@ -28,6 +28,10 @@
 //                 int holds as a negative delay: past reconnect_delay_max,
 //                 the reads end at once with the 503 (V6; V5 and the open
 //                 of upstream slept for that negative delay, as unsigned).
+//   http-openrefused  the open answered 503 with Retry-After: 9: it fails
+//                 with the 503, and the options of avio_open2() come back
+//                 with mak_retry_after 9 (V7; with no context left, a
+//                 client had no way to know the wait).
 //   http-resume   the same cut, the resume served: every byte, then
 //                 AVERROR_EOF (control).
 //   http-nolength the whole file without Content-Length, so its end is the
@@ -157,9 +161,10 @@ static void compare(int64_t pos, const unsigned char *buf, int n)
 // is the code that ended the reading. With seek_to > 0, after seek_at
 // bytes it seeks there and goes on from where the seek leaves it.
 // *retry_after gets the mak_retry_after option of http.c once the reading
-// ended, -1 when there is none.
+// ended, -1 when there is none, and *open_after the one the open left in
+// its options.
 static int read_all(const char *url, int multiple_requests, int64_t seek_at, int64_t seek_to,
-                    int64_t *bytes, int64_t *retry_after)
+                    int64_t *bytes, int64_t *retry_after, int64_t *open_after)
 {
     AVIOContext *io = NULL;
     AVDictionary *opts = NULL;
@@ -168,6 +173,8 @@ static int read_all(const char *url, int multiple_requests, int64_t seek_at, int
     if (multiple_requests)
         av_dict_set(&opts, "multiple_requests", "1", 0);
     int r = avio_open2(&io, url, AVIO_FLAG_READ, NULL, &opts);
+    AVDictionaryEntry *after = av_dict_get(opts, "mak_retry_after", NULL, 0);
+    *open_after = after ? strtoll(after->value, NULL, 10) : -1;
     av_dict_free(&opts);
     *bytes = 0;
     *retry_after = -1;
@@ -263,14 +270,26 @@ int main(int argc, char **argv)
 
     if (!strncmp(mode, "http-", 5) || !strncmp(mode, "chunked-", 8) ||
         !strncmp(mode, "ranged-", 7)) {
-        int64_t bytes, retry_after;
+        int64_t bytes, retry_after, open_after;
         int seek = !strcmp(mode, "ranged-seek");
         snprintf(url, sizeof url, "http://127.0.0.1:%s/data.bin", argv[2]);
         int64_t t0 = av_gettime_relative();
         int r = read_all(url, !strcmp(mode, "ranged-ok"), seek ? 20000 : 0, seek ? 400000 : 0,
-                         &bytes, &retry_after);
+                         &bytes, &retry_after, &open_after);
         double took = (av_gettime_relative() - t0) / 1e6;
         printf("read %lld bytes, ended with %s\n", (long long)bytes, av_err2str(r));
+        if (!strcmp(mode, "http-openrefused")) {
+            snprintf(msg, sizeof msg, "the open fails with the 503 (%s)", av_err2str(r));
+            check(r == AVERROR_HTTP_SERVER_ERROR && bytes == 0, msg);
+            snprintf(msg, sizeof msg, "the options of the open have mak_retry_after 9 (%lld)",
+                     (long long)open_after);
+            check(open_after == 9, msg);
+            printf(fails ? "RESULT FAIL\n" : "RESULT PASS\n");
+            return fails != 0;
+        }
+        snprintf(msg, sizeof msg, "an open that works leaves no mak_retry_after (%lld)",
+                 (long long)open_after);
+        check(open_after == -1, msg);
         snprintf(msg, sizeof msg, "the bytes read are those of data.bin (first wrong: %lld)",
                  (long long)first_bad);
         check(data && first_bad < 0, msg);

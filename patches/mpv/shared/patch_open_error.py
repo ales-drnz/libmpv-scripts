@@ -47,6 +47,12 @@ Fix
     carries them in mak_open_cause and mak_open_error (the fields of
     patch_read_error.py V4), with MPV_END_FILE_REASON_ERROR only.
 
+  - V3: the Retry-After of the reply that refused the open goes the same
+    way, to mak_open_retry_after. http.c leaves it in the options of
+    avio_open2() (patch_ffmpeg_http_read_errors.py V7; another FFmpeg
+    leaves none), and a read that failed while the demuxers probed has it
+    in the stream (patch_read_error.py).
+
 What does not change: the error and reason of END_FILE, the playlist
 advance (patch_network_hold.py holds it on a cause of the network when a
 client asks), the log.
@@ -83,7 +89,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERROR_PATCH_V2'
+MARKER = 'MAK_OPEN_ERROR_PATCH_V3'
 
 
 # ─── stream ────────────────────────────────────────────────────────────
@@ -108,6 +114,8 @@ ARGS_END_NEW = (
     '    // failed, and whether it was FFmpeg (a network protocol).\n'
     '    int mak_open_error;\n'
     '    bool mak_open_net;\n'
+    '    // The seconds its Retry-After asked for, 0 for none.\n'
+    '    unsigned mak_open_retry_after;\n'
     '};\n'
 )
 
@@ -121,6 +129,7 @@ INSTANCE_FAIL_NEW = (
     '        // ' + MARKER + ': the code goes with the stream.\n'
     '        args->mak_open_error = s->mak_open_error;\n'
     '        args->mak_open_net = !strcmp(sinfo->name, "ffmpeg");\n'
+    '        args->mak_open_retry_after = s->mak_retry_after;\n'
     '        talloc_free(s);\n'
 )
 
@@ -132,6 +141,10 @@ LAVF_OPEN = (
 LAVF_OPEN_NEW = LAVF_OPEN + (
     '        // ' + MARKER + ': a cancel (AVERROR_EXIT) is no failure.\n'
     '        stream->mak_open_error = err != AVERROR_EXIT ? err : 0;\n'
+    '        // http.c leaves the Retry-After of its reply in the options.\n'
+    '        AVDictionaryEntry *after = av_dict_get(dict, "mak_retry_after", NULL, 0);\n'
+    '        long long secs = after ? strtoll(after->value, NULL, 10) : 0;\n'
+    '        stream->mak_retry_after = secs > 0 && secs < UINT_MAX ? secs : 0;\n'
 )
 
 FILE_OPEN = (
@@ -160,6 +173,8 @@ PARAMS_RESULT_NEW = PARAMS_RESULT + (
     '    // server, 0 for none or a cancel (mak_open_cause()).\n'
     '    int mak_open_error;\n'
     '    int mak_open_cause;\n'
+    '    // The seconds the server asked to wait (Retry-After), 0 for none.\n'
+    '    unsigned mak_open_retry_after;\n'
 )
 
 OPEN_URL_DOC = (
@@ -179,6 +194,7 @@ OPEN_URL_CREATE_NEW = (
     '    // failed open.\n'
     '    params->mak_open_error = 0;\n'
     '    params->mak_open_cause = 0;\n'
+    '    params->mak_open_retry_after = 0;\n'
     '    struct stream_open_args mak_args = {\n'
     '        .global = global,\n'
     '        .cancel = priv_cancel,\n'
@@ -201,6 +217,8 @@ OPEN_URL_NO_STREAM_NEW = (
     '    if (!s) {\n'
     '        mak_open_failed(params, NULL, mak_args.mak_open_error,\n'
     '                        mak_args.mak_open_net, priv_cancel); // ' + MARKER + '\n'
+    '        if (params->mak_open_cause)\n'
+    '            params->mak_open_retry_after = mak_args.mak_open_retry_after;\n'
     '        talloc_free(priv_cancel);\n'
     '        return NULL;\n'
     '    }\n'
@@ -260,6 +278,7 @@ CORE_RESULT_NEW = CORE_RESULT + (
     '    // ' + MARKER + ': why the open failed (demuxer_params), owned by\n'
     '    // open_thread as the two above.\n'
     '    int open_res_mak_cause, open_res_mak_error;\n'
+    '    unsigned open_res_mak_retry_after;\n'
 )
 
 CORE_FIELD = '    bool playback_initialized; // playloop can be run/is running\n'
@@ -268,6 +287,7 @@ CORE_FIELD_NEW = (
     '    // ' + MARKER + ': why the open of the current file failed, for\n'
     '    // MPV_EVENT_END_FILE; core thread.\n'
     '    int mak_open_cause, mak_open_error;\n'
+    '    unsigned mak_open_retry_after;\n'
     + CORE_FIELD
 )
 
@@ -277,6 +297,7 @@ THREAD_RESULT_NEW = THREAD_RESULT + (
     '    // ' + MARKER + ': stored before open_done, as the result.\n'
     '    mpctx->open_res_mak_cause = demux ? 0 : p.mak_open_cause;\n'
     '    mpctx->open_res_mak_error = demux ? 0 : p.mak_open_error;\n'
+    '    mpctx->open_res_mak_retry_after = demux ? 0 : p.mak_open_retry_after;\n'
 )
 
 REENTRANT_START = (
@@ -287,6 +308,7 @@ REENTRANT_START = (
 
 REENTRANT_START_NEW = REENTRANT_START + (
     '    mpctx->mak_open_cause = mpctx->mak_open_error = 0; // ' + MARKER + '\n'
+    '    mpctx->mak_open_retry_after = 0;\n'
 )
 
 REENTRANT_RESULT = (
@@ -300,6 +322,7 @@ REENTRANT_RESULT_NEW = (
     '        mpctx->error_playing = mpctx->open_res_error;\n'
     '        mpctx->mak_open_cause = mpctx->open_res_mak_cause; // ' + MARKER + '\n'
     '        mpctx->mak_open_error = mpctx->open_res_mak_error;\n'
+    '        mpctx->mak_open_retry_after = mpctx->open_res_mak_retry_after;\n'
     '    }\n'
 )
 
@@ -310,6 +333,7 @@ PLAY_START = (
 
 PLAY_START_NEW = PLAY_START + (
     '    mpctx->mak_open_cause = mpctx->mak_open_error = 0; // ' + MARKER + '\n'
+    '    mpctx->mak_open_retry_after = 0;\n'
 )
 
 END_EVENT_ERROR = (
@@ -321,6 +345,7 @@ END_EVENT_ERROR_NEW = END_EVENT_ERROR + (
     '            // ' + MARKER + ': why, when the open failed.\n'
     '            end_event.mak_open_cause = mpctx->mak_open_cause;\n'
     '            end_event.mak_open_error = mpctx->mak_open_error;\n'
+    '            end_event.mak_open_retry_after = mpctx->mak_open_retry_after;\n'
 )
 
 

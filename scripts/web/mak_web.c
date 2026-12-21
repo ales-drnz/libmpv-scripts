@@ -102,7 +102,7 @@ EMSCRIPTEN_KEEPALIVE int mak_web_abi_version(void)
     return MAK_WEB_ABI;
 }
 
-/* The six fields patch_read_error.py adds at the end of mpv_event_end_file
+/* The seven fields patch_read_error.py adds at the end of mpv_event_end_file
  * (four up to ABI 2).
  * build_libmpv_web.sh defines MAK_WEB_READ_ERROR when the archive has the
  * patch; without it the table gives 0 for each, where no field can sit. */
@@ -113,6 +113,7 @@ EMSCRIPTEN_KEEPALIVE int mak_web_abi_version(void)
 #define MAK_WEB_END_FILE_POSITION offsetof(mpv_event_end_file, mak_position)
 #define MAK_WEB_END_FILE_OPEN_CAUSE offsetof(mpv_event_end_file, mak_open_cause)
 #define MAK_WEB_END_FILE_OPEN_ERROR offsetof(mpv_event_end_file, mak_open_error)
+#define MAK_WEB_END_FILE_OPEN_RETRY offsetof(mpv_event_end_file, mak_open_retry_after)
 #else
 #define MAK_WEB_END_FILE_READ_ERROR 0
 #define MAK_WEB_END_FILE_SKIPPED 0
@@ -120,6 +121,7 @@ EMSCRIPTEN_KEEPALIVE int mak_web_abi_version(void)
 #define MAK_WEB_END_FILE_POSITION 0
 #define MAK_WEB_END_FILE_OPEN_CAUSE 0
 #define MAK_WEB_END_FILE_OPEN_ERROR 0
+#define MAK_WEB_END_FILE_OPEN_RETRY 0
 #endif
 
 /* sizeof and offsetof of the structs the JS side reads, in this order. The
@@ -144,6 +146,7 @@ EMSCRIPTEN_KEEPALIVE const int *mak_web_layout(void)
         MAK_WEB_END_FILE_READ_ERROR, MAK_WEB_END_FILE_SKIPPED,
         MAK_WEB_END_FILE_DURATION, MAK_WEB_END_FILE_POSITION,
         MAK_WEB_END_FILE_OPEN_CAUSE, MAK_WEB_END_FILE_OPEN_ERROR,
+        MAK_WEB_END_FILE_OPEN_RETRY,
         sizeof(mpv_event_hook), offsetof(mpv_event_hook, id),
         -1,
     };

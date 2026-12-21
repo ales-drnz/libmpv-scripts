@@ -264,7 +264,7 @@ SEEK_CLEAR_NEW = SEEK_CLEAR + (
     '    in->mak_stalled = false; // ' + MARKER + ': the seek reads again\n'
 )
 
-READER_STATE = '        .mak_read_error = in->mak_read_error, // MAK_READ_ERROR_PATCH_V4\n'
+READER_STATE = '        .mak_read_error = in->mak_read_error, // MAK_READ_ERROR_PATCH_V5\n'
 
 READER_STATE_NEW = READER_STATE + (
     '        // ' + MARKER + ': not while a seek that reads again is queued.\n'
@@ -428,18 +428,18 @@ COMMAND_TABLE = (
 # The cause and the Retry-After change with demuxer-read-error, which the
 # cache update notifies (patch_read_error.py).
 COMMAND_NOTIFY = (
-    '      /* MAK_READ_ERROR_PATCH_V4 */ "demuxer-read-error", "demuxer-skipped-segments"),\n'
+    '      /* MAK_READ_ERROR_PATCH_V5 */ "demuxer-read-error", "demuxer-skipped-segments"),\n'
 )
 
 COMMAND_NOTIFY_NEW = (
-    '      /* MAK_READ_ERROR_PATCH_V4 */ "demuxer-read-error", "demuxer-skipped-segments",\n'
+    '      /* MAK_READ_ERROR_PATCH_V5 */ "demuxer-read-error", "demuxer-skipped-segments",\n'
     '      /* ' + MARKER + ' */ "demuxer-read-cause", "demuxer-retry-after"),\n'
 )
 
 
 def apply(p):
-    for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V4'),
-                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V2')):
+    for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V5'),
+                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V3')):
         if not p.marked(rel, marker):
             p.fail(f'{rel} has no {marker}: read_error and open_error run first')
             return

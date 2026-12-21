@@ -94,6 +94,9 @@ same end, the same playlist advance, the same keep-open park.
     patch_open_error.py, which runs after this one, sets them for a file
     that failed to open. The layout is the same with or without it, and
     the node form gets open_cause and open_error when the cause is set.
+  - V5 (libmpv-r30) adds mak_open_retry_after at the end, for the same
+    patch, and mak-end-file-fields reads 7: the node form gets
+    open_retry_after when a reply asked for a wait.
 
 Limits. A response with neither Content-Length nor chunked encoding ends
 where its connection closes, and no cut can be told from that end: from a
@@ -137,7 +140,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_READ_ERROR_PATCH_V4'
+MARKER = 'MAK_READ_ERROR_PATCH_V5'
 
 STREAM_H = 'stream/stream.h'
 STREAM_C = 'stream/stream.c'
@@ -740,6 +743,9 @@ CLIENT_NODE_NEW = CLIENT_NODE + (
     '        if (eef->mak_open_cause) {\n'
     '            node_map_add_int64(dst, "open_cause", eef->mak_open_cause);\n'
     '            node_map_add_int64(dst, "open_error", eef->mak_open_error);\n'
+    '            if (eef->mak_open_retry_after)\n'
+    '                node_map_add_int64(dst, "open_retry_after",\n'
+    '                                   eef->mak_open_retry_after);\n'
     '        }\n'
 )
 
