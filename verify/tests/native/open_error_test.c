@@ -13,6 +13,10 @@
 // $HTTP_PORT (run.sh), which answers them with the status CASES names.
 //   refused   a port nothing listens on                1 the network
 //   dns       a name under .invalid (RFC 6761)         1
+//   closed    the connection closes before the reply   1 (V2; the content,
+//             (EOF of the reply)                         2, before)
+//   probecut  the body cut at byte 3000 while the      1 (V2; the content,
+//             demuxer probes, the server gone after     2, before)
 //   s429      HTTP 429                                 1
 //   s404      HTTP 404                                 2 the content
 //   missing   a local file that is not there           2, -ENOENT
@@ -130,7 +134,8 @@ int main(int argc, char **argv)
         int error; // 0: any code below 0; 1: any, 0 too (no demuxer took a
                    // stream that opened: no code)
     } cases[] = {
-        {"refused", 1, 0}, {"dns", 1, 0}, {"s429", S429_CAUSE, S429_ERROR},
+        {"refused", 1, 0}, {"dns", 1, 0}, {"closed", 1, 0}, {"probecut", 1, 0},
+        {"s429", S429_CAUSE, S429_ERROR},
         {"s404", 2, AVERROR_HTTP_NOT_FOUND}, {"missing", 2, AVERROR(ENOENT)}, {"notaudio", 2, 1},
         {"s401", 3, AVERROR_HTTP_UNAUTHORIZED}, {"s403", 3, AVERROR_HTTP_FORBIDDEN},
         {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
@@ -140,7 +145,7 @@ int main(int argc, char **argv)
     while (cases[c].mode && strcmp(cases[c].mode, mode))
         c++;
     if (argc < 4 || !cases[c].mode) {
-        fprintf(stderr, "usage: %s refused|dns|s429|s404|missing|notaudio|s401|s403|page|s500"
+        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|s401|s403|page|s500"
                 " <fixtures> <tmpdir>\n", argv[0]);
         return 2;
     }
@@ -160,6 +165,9 @@ int main(int argc, char **argv)
                 fprintf(f, "name: not audio, line %d\n", n);
             fclose(f);
         }
+    } else if (!strcmp(mode, "probecut")) {
+        // run.sh has slow_http.py cut it at byte 3000, then go silent.
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/n.flac", port);
     } else {
         // s429.flac, page.flac ...: CASES has slow_http.py answer each name.
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s.flac", port, mode);

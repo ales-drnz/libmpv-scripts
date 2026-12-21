@@ -439,7 +439,7 @@ COMMAND_NOTIFY_NEW = (
 
 def apply(p):
     for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V4'),
-                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V1')):
+                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V2')):
         if not p.marked(rel, marker):
             p.fail(f'{rel} has no {marker}: read_error and open_error run first')
             return

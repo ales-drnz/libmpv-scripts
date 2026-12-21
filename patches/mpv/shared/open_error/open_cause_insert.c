@@ -1,4 +1,4 @@
-/* MAK_OPEN_ERROR_PATCH_V1 ─── why a file failed to open, for
+/* MAK_OPEN_ERROR_PATCH_V2 ─── why a file failed to open, for
  * mak_open_cause of MPV_EVENT_END_FILE. A client decides on it whether to
  * wait for the network, move to the next entry, or stop and tell the
  * user, so the platform's errno values stay here: AVERROR(ECONNREFUSED)
@@ -81,7 +81,14 @@ static int mak_open_cause(int err, bool net, bool page)
 
 /* The cause of a failed demux_open_url(): the stream did not open (s is
  * NULL, err and net from its open), or no demuxer took it. A cancel (stop,
- * quit, the next file) is no failure. */
+ * quit, the next file) is no failure.
+ *
+ * V2: two ends of a protocol are the network, not the content. The end of
+ * the reply before its status line (AVERROR_EOF of the open: a connection
+ * that a proxy, a server or the network closed). A read of the stream that
+ * failed while the demuxers probed it (stream->mak_read_err of
+ * patch_read_error.py, kept past the seeks of the probe): they saw a file
+ * cut short and failed on that. */
 static void mak_open_failed(struct demuxer_params *params, struct stream *s,
                             int err, bool net, struct mp_cancel *cancel)
 {
@@ -96,6 +103,10 @@ static void mak_open_failed(struct demuxer_params *params, struct stream *s,
         page = s->mime_type && !strncmp(s->mime_type, "text/html", 9);
         if (!err)
             err = params->mak_open_error;
+        if (net && s->mak_read_err)
+            err = s->mak_read_err;
+    } else if (net && err == AVERROR_EOF) {
+        err = AVERROR(EIO);
     }
     params->mak_open_error = err;
     params->mak_open_cause = mak_open_cause(err, net, page);

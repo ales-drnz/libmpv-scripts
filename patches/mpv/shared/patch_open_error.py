@@ -53,8 +53,9 @@ client asks), the log.
 
 Limits. A failed source of a timeline (EDL, CUE with files of their own)
 fails the timeline with no cause, and so do external files and chapters.
-A read error while a demuxer probes reaches it as an end of the stream,
-which reads as the content.
+A read error while a demuxer probes reaches it as an end of the stream:
+V2 takes the read error of the stream in its place, and the end of a reply
+before its status line as the network (both were the content in V1).
 
 Files patched
 =============
@@ -82,7 +83,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERROR_PATCH_V1'
+MARKER = 'MAK_OPEN_ERROR_PATCH_V2'
 
 
 # ─── stream ────────────────────────────────────────────────────────────
