@@ -173,6 +173,7 @@ CASES=(
   "lib pcm_loop_test playback - file late ab next abnext off afdrop"
   "lib chapter_list_test playback - meta index observe kit same"
   "lib playlist_no_current_test playback - prev next playing"
+  "lib seek_while_loading_test playback - abs rel percent start startabs relpct none idle"
   "lib af_command_args_test playback - prop seek track extern reload next keep rollback order fail labels bridge gprop gseek gtrack gnext gkeep gforget gpending"
   "lib read_error_test readerror 2000000:233000:drop cutlist"
   "lib read_error_test readerror 2000000:233000:down cutpark"
