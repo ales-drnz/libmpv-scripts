@@ -40,9 +40,10 @@ const EXPECTED_LAYOUT = [
   24, 4, 8, 16, // mpv_event: size, error, reply_userdata, data
   12, 4, 8, // mpv_event_property: size, format, data
   16, 8, 12, // mpv_event_log_message: size, text, log_level
-  64, 4, 8, 16, 24, // mpv_event_end_file: size, error, entry, insert, num,
+  72, 4, 8, 16, 24, // mpv_event_end_file: size, error, entry, insert, num,
   28, 32, 40, 48, //   mak_read_error, mak_skipped_segments, mak_duration,
-  56, 60, //           mak_position, mak_open_cause, mak_open_error
+  56, 60, 64, //       mak_position, mak_open_cause, mak_open_error,
+  //                   mak_open_retry_after
   //                   (patch_read_error.py)
   16, 8, // mpv_event_hook: size, id
 ];

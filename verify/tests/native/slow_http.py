@@ -15,6 +15,9 @@ with Content-Length 0 (a download cut short for good). The options:
 
   resume          a request that resumes from cut is served, so the
                   client's reconnect repairs the drop
+  cutfrom=<byte>  cut stops only a response that starts at or past that
+                  byte: the range of a seek, whatever the client read from
+                  the start before it
   drop            a request that resumes from cut gets no reply: the
                   connection closes before the status line
   down            the server exits once the cut is sent, so every reconnect
@@ -80,6 +83,7 @@ OUTAGE = 'outage' in OPTS or 'outagefrom' in OPTS
 CHUNKED, BETWEEN, CLOSE = 'chunked' in OPTS, 'between' in OPTS, 'close' in OPTS
 RANGES = 'ranges' in OPTS
 SEEKFAIL = 'seekfail' in OPTS
+CUTFROM = int(OPTS.get('cutfrom', 0))
 REFUSE = int(OPTS['refuse']) if OPTS.get('refuse') else 0
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
          '.ts': 'video/mp2t', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
@@ -171,7 +175,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         # The offset this response stops at, 0 for none.
         stop = size // 2 if name == OPTS.get('cutfile') else 0
-        if CUT and (NORANGE or not cut_done):
+        if CUT and start >= CUTFROM and (NORANGE or not cut_done):
             stop = CUT
         if m:
             self.send_response(206)

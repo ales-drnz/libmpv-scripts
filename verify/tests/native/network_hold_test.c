@@ -39,12 +39,18 @@
 //             does past a file that fails.
 //   prevblocked, prevserver  prev, with a 403 and a 500 of slow_http.py in
 //             place of the port: held with mak_open_cause 3 and 4.
-//   joined    n.flac from a server of 200 KB/s that cuts at 311000 and
-//             drops the resume from there alone (drop): a seek ahead to 2 s
+//   joined    n.wav from a server of 400 KB/s that cuts at 800001 the
+//             range of a seek (cutfrom), not a response from the start, and
+//             drops the resume from there alone (drop): a seek ahead to 4 s
 //             reads a second range up to the cut, held there; a seek back
 //             to 0 plays the first range on into the second, the two are
 //             joined, and the read error of the second does not end the
-//             file: it plays to its end (eof, no read error, past 3.5 s).
+//             file: it plays to its end (eof, no read error, past 5.5 s).
+//             WAV, whose seek computes its byte: the search of the FLAC
+//             demuxer of FFmpeg 6.1 reads past the cut and spends it. 4 s is
+//             far enough for a request of its own (http.c reads on to a near
+//             one), and the cut over a second from the end, where a read
+//             error is an end.
 //   content   a 404 (s404 of slow_http.py), then short.flac: the content
 //             moves on, short.flac loads.
 //   seekfail  n.wav from a server that drops every request past its start
@@ -305,7 +311,7 @@ int main(int argc, char **argv)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-                 m_content ? "s404.flac" : m_seekfail ? "n.wav" : m_live ? "n.aac"
+                 m_content ? "s404.flac" : m_seekfail || m_joined ? "n.wav" : m_live ? "n.aac"
                  : m_gapless ? "n.m4a" : "n.flac");
     snprintf(local, sizeof local, "%s/short.flac", argv[2]);
 
@@ -593,7 +599,7 @@ int main(int argc, char **argv)
     if (m_joined) {
         mt_wait_until(10, s.restarts >= 1, pump(h, 20, &s));
         pump(h, 300, &s);
-        mt_cmd(h, "seek", "2", "absolute", NULL);
+        mt_cmd(h, "seek", "4", "absolute", NULL);
         mt_wait_until(20, s.held == 1, pump(h, 20, &s));
         mt_check(s.held == 1 && s.ends == 0, "held at the cut, after the seek ahead");
         mt_cmd(h, "seek", "0", "absolute", NULL);
@@ -602,8 +608,8 @@ int main(int argc, char **argv)
         mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
         mt_check(s.joined >= 1, "the two ranges were joined (%d)", s.joined);
         mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
-                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
-                 "n.flac to its end: eof, no read error, past 3.5 s (%.3f)",
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 5.5,
+                 "n.wav to its end: eof, no read error, past 5.5 s (%.3f)",
                  s.ends ? s.end[0].mak_position : -1);
         mt_check(s.restarts_at_end == 3, "no seek but the two of the user (%d)",
                  s.restarts_at_end);

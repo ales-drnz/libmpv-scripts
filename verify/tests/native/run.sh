@@ -202,7 +202,7 @@ CASES=(
   "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off adopt unhold"
   "lib network_hold_test readerror - open prev"
   "lib network_hold_test readerror 2000000::s403=s403.flac,s500=s500.flac prevblocked prevserver"
-  "lib network_hold_test readerror 200000:311000:drop joined"
+  "lib network_hold_test readerror 400000:800001:cutfrom=300000,drop joined"
   "lib network_hold_test readerror 2000000::seekfail seekfail"
   "lib network_hold_test readerror 2000000:40000:outage,nolength live"
   "lib network_hold_test readerror 2000000:40000:outage gapless"
@@ -233,6 +233,13 @@ fi
 lavf="$(pkg-config --modversion libavformat 2>/dev/null || echo 0)"
 if [[ "$(printf '%s\n' "$lavf" 63.16 | sort -V | head -1)" != 63.16 ]]; then
   OPEN_DEFECTS+=("network_hold_test live the system FFmpeg is older than 9.1 (libavformat $lavf): its ADTS demuxer finds the cut frame corrupt again after the read goes on")
+fi
+# MPEG-TS packets with no program in them (open_error_test nostreams): the
+# avformat_find_stream_info() of an older FFmpeg (6.1 on Ubuntu 24.04) does
+# not fail on them, so there is no error to carry. The mode passes on 9.1
+# and on the library of the build (9.0.3, libavformat 63.1).
+if [[ "$(printf '%s\n' "$lavf" 63.1 | sort -V | head -1)" != 63.1 ]]; then
+  OPEN_DEFECTS+=("open_error_test nostreams the system FFmpeg is older than 9.0 (libavformat $lavf): it opens a stream without programs with no error")
 fi
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
