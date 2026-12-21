@@ -48,6 +48,10 @@ with Content-Length 0 (a download cut short for good). The options:
   page=<name>     that file answers 200 with a short text/html page, as a
                   captive portal does
   cutfile=<name>  every response for that file stops at half of it
+  badchunk=<name> that file is sent chunked, in chunks of a quarter of it,
+                  and the third chunk says a size of 2^64 - 1, which http.c
+                  takes for an invalid one (EINVAL): a read error that is
+                  not the network's, at half of the file
   refuse=<code>   once the cut is sent, every request gets that status with
                   Content-Length 0 (404, 403, 503 ...), until a request for
                   /up: a file gone, a signed URL that expired, a server
@@ -127,6 +131,9 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
             return
         size = os.path.getsize(p)
+        if name == OPTS.get('badchunk'):
+            self.send_badchunk(p, size)
+            return
         if CHUNKED:
             m = re.match(r'bytes=(\d+)-', self.headers.get('Range', '')) if RANGES else None
             start = int(m.group(1)) if m else 0
@@ -222,6 +229,24 @@ class H(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(b'%x\r\n' % len(b) + b + b'\r\n')
                     pos += len(b); time.sleep(len(b) / RATE)
                 self.wfile.write(b'0\r\n\r\n')
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+    def send_badchunk(self, p, size):
+        self.protocol_version = 'HTTP/1.1'
+        self.close_connection = True
+        self.send_response(200); self.send_header('Transfer-Encoding', 'chunked')
+        self.send_header('Content-Type', TYPES.get(os.path.splitext(p)[1], 'application/octet-stream'))
+        self.end_headers()
+        sys.stderr.write(f'GET {self.path} badchunk\n')
+        n = (size + 3) // 4
+        with open(p, 'rb') as f:
+            try:
+                for _ in range(2):
+                    b = f.read(n)
+                    self.wfile.write(b'%x\r\n' % len(b) + b + b'\r\n')
+                self.wfile.write(b'ffffffffffffffff\r\n')
+                self.wfile.flush()
+                sys.stderr.write(f'BAD CHUNK at {2 * n}\n')
             except (BrokenPipeError, ConnectionResetError):
                 pass
     def log_message(self, *a): pass

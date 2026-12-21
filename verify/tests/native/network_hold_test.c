@@ -77,6 +77,11 @@
 //             plays it to its end.
 //   off       hold with network-hold no: as upstream, END_FILE eof with
 //             mak_read_error 1, and short.flac loads.
+//   unhold    held at the cut as hold, then network-hold no while the
+//             server is still away (the kit's NetworkRecovery.off during a
+//             wait): the wait ends at once as without the hold, END_FILE
+//             eof with mak_read_error 1 before the cut, network-held no,
+//             and short.flac loads.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
 // every mode fails on it.
 #define _GNU_SOURCE
@@ -241,14 +246,14 @@ int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
                                   "seekfail", "live", "adopt", "gapless", "gone", "blocked",
-                                  "busy", NULL};
+                                  "busy", "unhold", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
         fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
-                "gapless|gone|blocked|busy "
+                "gapless|gone|blocked|busy|unhold "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -259,7 +264,8 @@ int main(int argc, char **argv)
         m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail"),
         m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt"),
         m_gapless = !strcmp(mode, "gapless"), m_gone = !strcmp(mode, "gone"),
-        m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy");
+        m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy"),
+        m_unhold = !strcmp(mode, "unhold");
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
     if (m_open || m_prev)
@@ -549,6 +555,24 @@ int main(int argc, char **argv)
         mt_cmd(h, "playlist-play-index", "1", NULL, NULL);
         mt_wait_until(5, s.loaded >= 1, pump(h, 20, &s));
         mt_check(s.loaded >= 1, "playlist-play-index 1 plays short.flac");
+    }
+
+    if (m_unhold) {
+        mt_wait_until(20, s.held == 1, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "n.flac held at the cut");
+        pump(h, 500, &s);
+        double t0 = mt_now();
+        r = mpv_set_property_string(h, "network-hold", "no");
+        mt_check(r >= 0, "network-hold no while held (%s)", mpv_error_string(r));
+        mt_wait_until(10, s.ends >= 1 && s.loaded >= 2, pump(h, 20, &s));
+        double took = mt_now() - t0;
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 1 && s.end[0].mak_position < 3.0,
+                 "the wait ends at the cut: eof, mak_read_error 1 (%.3f)",
+                 s.ends ? s.end[0].mak_position : -1);
+        mt_check(took < 2.0, "at once, with no read to wake it (%.2f s)", took);
+        mt_check(s.held == 0, "network-held no (%d)", s.held);
+        mt_check(s.loaded >= 2, "short.flac follows (%d)", s.loaded);
     }
 
     if (m_content || m_off) {

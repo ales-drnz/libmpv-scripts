@@ -63,6 +63,9 @@
 # patch_ffmpeg_segment_skips.py, to see read_errors_test fail without them
 # (advanced_editlist the same for editlist_test dash, hls_keepalive for
 # hls_keepalive_test custom-pb, open_error for open_errors_test).
+# COVERAGE=1 builds FFmpeg with gcov too (--coverage): the tests add their
+# counts to the .gcda files of the build dir, which verify/tests/coverage.sh
+# --ffmpeg reads. Use a work dir of its own.
 # About two minutes at JOBS=4, half of it building.
 #
 # Usage: bash verify/tests/network_test.sh [--reuse] <work dir> [test[:mode,...] ...]
@@ -100,7 +103,7 @@ CASES=(
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns refused"
-  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut hls-outage dash-ok dash-404 dash-cut"
+  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-badchunk hls-cut hls-outage dash-ok dash-404 dash-cut"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -130,6 +133,8 @@ RUNS="$WORK/runs" BIN="$WORK/bin" PREFIX="$WORK/prefix" FFPREFIX="$WORK/ffprefix
 SRC="$WORK/src/ffmpeg-$FFMPEG_VERSION" BLD="$WORK/build/ffmpeg" SHARE="$WORK/share"
 rm -rf "$RUNS"; mkdir -p "$RUNS" "$BIN" "$WORK/src"
 ASAN=(-fsanitize=address -fno-omit-frame-pointer)
+COVER=()
+[[ "${COVERAGE:-0}" == 1 ]] && COVER=(--extra-cflags=--coverage --extra-ldflags=--coverage)
 
 # ── Sources ──────────────────────────────────────────────────────────────────
 TARBALL="$WORK/src/ffmpeg-$FFMPEG_VERSION.tar.gz"
@@ -169,7 +174,8 @@ if [[ ! -f "$BLD/config.h" ]]; then
       --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
       --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 \
       --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
-      --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac
+      --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac \
+      "${COVER[@]}"
   ) > "$WORK/logs/configure.log" 2>&1 || { tail -30 "$WORK/logs/configure.log"; die "FFmpeg configure failed"; }
 fi
 # The patches of the tree under test, every run: libsmb2.c is copied again,
@@ -255,7 +261,7 @@ trap cleanup EXIT
 compile() { # compile <test> [flags...]: builds $BIN/<test>, 0 on success
   local t="$1"; shift
   # shellcheck disable=SC2046
-  "$CC" -g -O1 "${ASAN[@]}" "$@" "$HERE/$t.c" -o "$BIN/$t" \
+  "$CC" -g -O1 "${ASAN[@]}" ${COVER[0]:+--coverage} "$@" "$HERE/$t.c" -o "$BIN/$t" \
     $(pkg-config --static --cflags --libs libavformat libsmb2) -lpthread > "$RUNS/$t.cc.log" 2>&1 && return
   echo "FAIL $t: does not compile"; sed 's/^/     /' "$RUNS/$t.cc.log" | head -20
   FAILED+=("$t (compile)")
@@ -403,6 +409,7 @@ read_errors_mode() {
     ranged-resume) opts=(233287 chunked ranges resume) ;;
     ranged-ok|ranged-seek) opts=(chunked ranges) ;;
     hls-404) opts=(missing=seg2.ts) ;;
+    hls-badchunk) opts=(badchunk=seg2.ts) ;;
     hls-cut) opts=(cutfile=seg2.ts) ;;
     hls-outage) opts=(outagefrom=seg2.ts) ;;
     dash-404) opts=(missing=chunk3.m4s) ;;

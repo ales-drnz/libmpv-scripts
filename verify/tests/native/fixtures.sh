@@ -253,3 +253,11 @@ d="$D/readerror"; mkdir -p "$d"
   -af "volume=enable='lt(t,1.5)':volume=0" -ac 2 -c:a libmp3lame -q:a 6 -write_xing 0 "$d/vbr.mp3"
 [[ -f "$d/hls.m3u8" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
+# fLaC, then 4000 bytes that are no FLAC (open_error_test corrupt).
+[[ -f "$d/corrupt.flac" ]] || python3 -I -c 'import sys
+x = 12345
+out = bytearray(b"fLaC")
+for _ in range(4000):
+    x = (x * 1103515245 + 12345) % 2**32
+    out.append((x >> 16) & 0xff)
+open(sys.argv[1], "wb").write(out)' "$d/corrupt.flac"

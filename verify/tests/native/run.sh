@@ -56,6 +56,9 @@
 # MEMCHECK_SLOW are skipped. Use a work dir of its own. It needs valgrind
 # and the debug symbols of the C library (libc6-dbg), and takes about half
 # an hour.
+# COVERAGE=1 also builds libmpv with gcov (-Db_coverage=true): each test
+# adds its counts to the .gcda files of the build dir, which gcov reads after
+# the run (verify/tests/coverage.sh). Use a work dir of its own.
 # The tests take about two minutes, most of it waiting on playback.
 #
 # Usage: bash verify/tests/native/run.sh [--reuse] <work dir> [test[:mode,...] ...]
@@ -80,6 +83,12 @@ WANT_DISABLED="${DISABLED_PATCHES:-}"
 SAN=()
 if [[ "${UBSAN:-0}" == 1 ]]; then
   SAN=(-fsanitize=signed-integer-overflow,float-cast-overflow -fno-sanitize-recover=all)
+fi
+COVER=() COVER_CC=()
+if [[ "${COVERAGE:-0}" == 1 ]]; then
+  # The tests that link objects of mpv link the gcov runtime too.
+  COVER=(-Db_coverage=true) COVER_CC=(--coverage)
+  SAN_TAG="${SAN[*]}${SAN[0]:+ }coverage"
 fi
 # AddressSanitizer and valgrind do not run together.
 MEMCHECK="${MEMCHECK:-0}"
@@ -187,10 +196,10 @@ CASES=(
   "lib read_error_test readerror 2000000:30750:outage retrywebm retrybackwebm retrycues retrybackcues"
   "lib read_error_test readerror - times"
   "lib read_error_test readerror 2000000::missing=seg2.ts hls"
-  "lib open_error_test readerror - refused dns missing notaudio"
+  "lib open_error_test readerror - refused dns missing notaudio corrupt denied"
   "lib open_error_test readerror 2000000::outagefrom=closed.flac closed"
   "lib open_error_test readerror 2000000:3000:outage probecut"
-  "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off adopt"
+  "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off adopt unhold"
   "lib network_hold_test readerror - open prev"
   "lib network_hold_test readerror 2000000::seekfail seekfail"
   "lib network_hold_test readerror 2000000:40000:outage,nolength live"
@@ -198,7 +207,7 @@ CASES=(
   "lib network_hold_test readerror 2000000:311000:refuse=404 gone"
   "lib network_hold_test readerror 2000000:311000:refuse=403 blocked"
   "lib network_hold_test readerror 2000000:311000:refuse=503,retryafter=9 busy"
-  "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,page=page.flac s429 s404 s401 s403 page s500"
+  "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,page=page.flac s429 s404 s401 s403 page s500 corrupthttp"
 )
 # <test> <mode> <reason>: modes that fail on a defect of the patches still
 # open. They are left out, as skipped with the reason, unless the mode is
@@ -383,6 +392,7 @@ if (( NEED_BUILD )) && [[ ! -f "$BLD/libmpv.so" || $REUSE == 0 ]]; then
   ( cd "$SRC" && meson setup "$BLD" -Dbuildtype=debug -Doptimization=1 -Dauto_features=disabled \
       -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dtests=false -Dgl=disabled \
       -Dplain-gl=disabled -Drubberband=disabled -Dzlib=enabled -Dsdl2-audio=enabled -Db_sanitize="$BSAN" -Db_lundef=false \
+      "${COVER[@]}" \
       ${SAN[0]:+-Dc_args="${SAN[*]}" -Dc_link_args="${SAN[*]}"}
   ) > "$WORK/logs/setup.log" 2>&1 || { tail -30 "$WORK/logs/setup.log"; die "meson setup failed"; }
   ninja -C "$BLD" -j"$JOBS" > "$WORK/logs/ninja.log" 2>&1 || {
@@ -431,11 +441,11 @@ compile() { # compile <kind> <test>: builds $BIN/<test>, 0 on success
       # The FFmpeg headers for read_error_test, which stands in for an
       # libavutil function.
       # shellcheck disable=SC2046
-      "$CC" -g -O1 "${ASAN[@]}" "${SAN[@]}" -I"$SRC/include" $(pkg-config --cflags libavutil) \
+      "$CC" -g -O1 "${ASAN[@]}" "${SAN[@]}" "${COVER_CC[@]}" -I"$SRC/include" $(pkg-config --cflags libavutil) \
         "$HERE/$t.c" -o "$BIN/$t" -L"$BLD" -lmpv -Wl,-rpath,"$BLD" -ldl -lpthread -lm > "$log" 2>&1 ;;
     unit)
       # shellcheck disable=SC2046
-      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" \
+      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" "${COVER_CC[@]}" \
         -I"$SRC" -I"$SRC/include" -I"$BLD" $(pkg-config --cflags libavcodec libswresample libavutil libplacebo) \
         "$HERE/$t.c" "${TA[@]}" -o "$BIN/$t" \
         $(pkg-config --libs libavcodec libswresample libavutil) -lpthread -lm > "$log" 2>&1 ;;
@@ -459,7 +469,7 @@ compile() { # compile <kind> <test>: builds $BIN/<test>, 0 on success
       cp "$WORK/mpv/audio/out/ao_audiotrack.c" "$WORK/mpv/audio/out/buffer.c" "$o/audio/out/"
       python3 -B "$AUDIOTRACK_PATCH" "$o" > "$log" 2>&1 || return 1
       # shellcheck disable=SC2046
-      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" \
+      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" "${COVER_CC[@]}" \
         -Wall -Wno-unused-function -I"$o" -I"$SRC" -I"$SRC/include" -I"$BLD" $(pkg-config --cflags libplacebo) -idirafter "$o/jni" \
         "$HERE/$t.c" "${TA[@]}" -o "$BIN/$t" -lpthread -lm >> "$log" 2>&1 ;;
     tizen)
@@ -472,7 +482,7 @@ compile() { # compile <kind> <test>: builds $BIN/<test>, 0 on success
       cp "$WORK/mpv/meson.build" "$WORK/mpv/meson.options" "$o/"
       python3 -B "$TIZEN_PATCH" "$o" > "$log" 2>&1 || return 1
       # shellcheck disable=SC2046
-      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" \
+      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" "${COVER_CC[@]}" \
         -Wall -Wno-unused-function -I"$o" -I"$SRC" -I"$SRC/include" -I"$BLD" $(pkg-config --cflags libplacebo) -I"$HERE/tizen_sim" \
         "$HERE/$t.c" "${TA[@]}" -o "$BIN/$t" -lpthread -lm >> "$log" 2>&1 ;;
     ohos)
@@ -485,7 +495,7 @@ compile() { # compile <kind> <test>: builds $BIN/<test>, 0 on success
       cp "$WORK/mpv/meson.build" "$WORK/mpv/meson.options" "$o/"
       python3 -B "$OHOS_PATCH" "$o" > "$log" 2>&1 || return 1
       # shellcheck disable=SC2046
-      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" \
+      "$CC" -g -O1 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 "${ASAN[@]}" "${SAN[@]}" "${COVER_CC[@]}" \
         -Wall -Wno-unused-function -I"$o" -I"$SRC" -I"$SRC/include" -I"$BLD" $(pkg-config --cflags libplacebo) -I"$HERE/ohos_sim" \
         "$HERE/$t.c" "${TA[@]}" -o "$BIN/$t" -lpthread -lm >> "$log" 2>&1 ;;
   esac

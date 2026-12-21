@@ -21,6 +21,15 @@
 //   s404      HTTP 404                                 2 the content
 //   missing   a local file that is not there           2, -ENOENT
 //   notaudio  a local text file                        2, no code
+//   corrupt   corrupt.flac of fixtures.sh, local: fLaC,  2, AVERROR_INVALIDDATA
+//             then bytes that are no FLAC; the demuxer
+//             takes it and fails on it
+//   corrupthttp  the same over HTTP: the content, not    2, AVERROR_INVALIDDATA
+//             the network, which a hold would wait on
+//             for good
+//   denied    a local file the user may not read         2, -EACCES (the
+//             (mode 000; as root, which reads it, the      app may not read
+//             mode checks nothing)                         it: the content)
 //   s401      HTTP 401                                 3 blocked
 //   s403      HTTP 403                                 3
 //   page      200 with a text/html page (a portal)     3, no code or
@@ -33,6 +42,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <libavutil/error.h>
 #include "playback_test.h"
@@ -137,6 +147,8 @@ int main(int argc, char **argv)
         {"refused", 1, 0}, {"dns", 1, 0}, {"closed", 1, 0}, {"probecut", 1, 0},
         {"s429", S429_CAUSE, S429_ERROR},
         {"s404", 2, AVERROR_HTTP_NOT_FOUND}, {"missing", 2, AVERROR(ENOENT)}, {"notaudio", 2, 1},
+        {"corrupt", 2, AVERROR_INVALIDDATA},
+        {"corrupthttp", 2, AVERROR_INVALIDDATA}, {"denied", 2, AVERROR(EACCES)},
         {"s401", 3, AVERROR_HTTP_UNAUTHORIZED}, {"s403", 3, AVERROR_HTTP_FORBIDDEN},
         {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
     };
@@ -145,7 +157,7 @@ int main(int argc, char **argv)
     while (cases[c].mode && strcmp(cases[c].mode, mode))
         c++;
     if (argc < 4 || !cases[c].mode) {
-        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|s401|s403|page|s500"
+        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|corrupt|corrupthttp|denied|s401|s403|page|s500"
                 " <fixtures> <tmpdir>\n", argv[0]);
         return 2;
     }
@@ -164,6 +176,27 @@ int main(int argc, char **argv)
             for (int n = 0; n < 200; n++)
                 fprintf(f, "name: not audio, line %d\n", n);
             fclose(f);
+        }
+    } else if (!strcmp(mode, "corrupt")) {
+        snprintf(url, sizeof url, "%s/corrupt.flac", argv[2]);
+    } else if (!strcmp(mode, "corrupthttp")) {
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/corrupt.flac", port);
+    } else if (!strcmp(mode, "denied")) {
+        snprintf(url, sizeof url, "%s/denied.flac", argv[3]);
+        char src[1100];
+        snprintf(src, sizeof src, "%s/short.flac", argv[2]);
+        FILE *in = fopen(src, "rb"), *out = fopen(url, "wb");
+        int ch;
+        while (in && out && (ch = fgetc(in)) != EOF)
+            fputc(ch, out);
+        if (in)
+            fclose(in);
+        if (out)
+            fclose(out);
+        chmod(url, 0);
+        if (access(url, R_OK) == 0) {
+            printf("denied: the user reads a file of mode 000 (root), nothing to check\n");
+            return mt_result();
         }
     } else if (!strcmp(mode, "probecut")) {
         // run.sh has slow_http.py cut it at byte 3000, then go silent.

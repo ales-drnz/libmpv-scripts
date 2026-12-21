@@ -87,6 +87,11 @@
 //                 (patch_ffmpeg_segment_skips.py; upstream has no option).
 //   hls-404       seg2.ts answers 404: skipped_segments 1, and the packets
 //                 of the segments after it are read.
+//   hls-badchunk  seg2.ts is sent chunked and says an invalid chunk size at
+//                 half: its reading ends on EINVAL, an error that is not the
+//                 network's, so the rest of seg2 is lost and counted:
+//                 skipped_segments 1, and the packets of the segments after
+//                 it are read.
 //   hls-cut       seg2.ts stops at half on every request: the reading ends
 //                 there with the error (V2 of patch_ffmpeg_segment_skips.py,
 //                 a segment lost to the network is not skipped),
