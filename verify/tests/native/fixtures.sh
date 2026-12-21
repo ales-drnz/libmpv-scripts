@@ -261,3 +261,6 @@ for _ in range(4000):
     x = (x * 1103515245 + 12345) % 2**32
     out.append((x >> 16) & 0xff)
 open(sys.argv[1], "wb").write(out)' "$d/corrupt.flac"
+# 400 null packets of MPEG-TS: the format, and no stream (nostreams).
+[[ -f "$d/nostreams.ts" ]] || python3 -I -c 'import sys
+open(sys.argv[1], "wb").write((bytes([0x47, 0x1f, 0xff, 0x10]) + b"\xff" * 184) * 400)' "$d/nostreams.ts"

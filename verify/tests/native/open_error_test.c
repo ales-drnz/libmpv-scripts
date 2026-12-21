@@ -27,6 +27,9 @@
 //   corrupthttp  the same over HTTP: the content, not    2, AVERROR_INVALIDDATA
 //             the network, which a hold would wait on
 //             for good
+//   nostreams nostreams.ts, MPEG-TS packets with no     2, AVERROR_EOF
+//             program in them, over HTTP: it opens, and
+//             avformat_find_stream_info() fails
 //   denied    a local file the user may not read         2, -EACCES (the
 //             (mode 000; as root, which reads it, the      app may not read
 //             mode checks nothing)                         it: the content)
@@ -148,7 +151,7 @@ int main(int argc, char **argv)
         {"s429", S429_CAUSE, S429_ERROR},
         {"s404", 2, AVERROR_HTTP_NOT_FOUND}, {"missing", 2, AVERROR(ENOENT)}, {"notaudio", 2, 1},
         {"corrupt", 2, AVERROR_INVALIDDATA},
-        {"corrupthttp", 2, AVERROR_INVALIDDATA}, {"denied", 2, AVERROR(EACCES)},
+        {"corrupthttp", 2, AVERROR_INVALIDDATA}, {"nostreams", 2, AVERROR_EOF}, {"denied", 2, AVERROR(EACCES)},
         {"s401", 3, AVERROR_HTTP_UNAUTHORIZED}, {"s403", 3, AVERROR_HTTP_FORBIDDEN},
         {"page", 3, 1}, {"s500", 4, AVERROR_HTTP_SERVER_ERROR}, {NULL, 0, 0},
     };
@@ -157,7 +160,7 @@ int main(int argc, char **argv)
     while (cases[c].mode && strcmp(cases[c].mode, mode))
         c++;
     if (argc < 4 || !cases[c].mode) {
-        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|corrupt|corrupthttp|denied|s401|s403|page|s500"
+        fprintf(stderr, "usage: %s refused|dns|closed|probecut|s429|s404|missing|notaudio|corrupt|corrupthttp|nostreams|denied|s401|s403|page|s500"
                 " <fixtures> <tmpdir>\n", argv[0]);
         return 2;
     }
@@ -181,6 +184,8 @@ int main(int argc, char **argv)
         snprintf(url, sizeof url, "%s/corrupt.flac", argv[2]);
     } else if (!strcmp(mode, "corrupthttp")) {
         snprintf(url, sizeof url, "http://127.0.0.1:%s/corrupt.flac", port);
+    } else if (!strcmp(mode, "nostreams")) {
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/nostreams.ts", port);
     } else if (!strcmp(mode, "denied")) {
         snprintf(url, sizeof url, "%s/denied.flac", argv[3]);
         char src[1100];

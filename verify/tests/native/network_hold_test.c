@@ -37,6 +37,14 @@
 //             mak_open_cause 1, idle, playlist-pos -1), and does not go on
 //             back to the first short.flac, as upstream's playlist-prev
 //             does past a file that fails.
+//   prevblocked, prevserver  prev, with a 403 and a 500 of slow_http.py in
+//             place of the port: held with mak_open_cause 3 and 4.
+//   joined    n.flac from a server of 200 KB/s that cuts at 311000 and
+//             drops the resume from there alone (drop): a seek ahead to 2 s
+//             reads a second range up to the cut, held there; a seek back
+//             to 0 plays the first range on into the second, the two are
+//             joined, and the read error of the second does not end the
+//             file: it plays to its end (eof, no read error, past 3.5 s).
 //   content   a 404 (s404 of slow_http.py), then short.flac: the content
 //             moves on, short.flac loads.
 //   seekfail  n.wav from a server that drops every request past its start
@@ -76,7 +84,9 @@
 //             FFmpeg of the system this runs on); after /up a retry
 //             plays it to its end.
 //   off       hold with network-hold no: as upstream, END_FILE eof with
-//             mak_read_error 1, and short.flac loads.
+//             mak_read_error 1, and short.flac loads. The node form of the
+//             event (a script, JSON IPC) has the read_error, the duration
+//             and the position of the struct.
 //   unhold    held at the cut as hold, then network-hold no while the
 //             server is still away (the kit's NetworkRecovery.off during a
 //             wait): the wait ends at once as without the hold, END_FILE
@@ -113,6 +123,10 @@ struct st {
     struct mak_end_file end[4];
     int held;      // last notified network-held, -1 none
     int held_seen; // notified yes once
+    int joined;    // cached ranges joined, from the log
+    // The first END_FILE in its node form.
+    int node_read_error;
+    double node_duration, node_position;
     char cause[16]; // last notified demuxer-read-cause, "" none
     char cause_at_held[16]; // the one notified before the last held yes
 };
@@ -135,8 +149,19 @@ static void pump(mpv_handle *h, int ms, struct st *s)
         if (e->event_id == MPV_EVENT_END_FILE && s->ends < 4) {
             struct mak_end_file *ef = e->data;
             s->end[s->ends] = *ef;
-            if (s->ends == 0)
+            if (s->ends == 0) {
                 s->restarts_at_end = s->restarts;
+                mpv_node node;
+                if (mpv_event_to_node(&node, e) >= 0) {
+                    mpv_node *r = pb_field(&node, "read_error"),
+                             *d = pb_field(&node, "duration"),
+                             *p = pb_field(&node, "position");
+                    s->node_read_error = r && r->format == MPV_FORMAT_FLAG ? r->u.flag : -1;
+                    s->node_duration = d && d->format == MPV_FORMAT_DOUBLE ? d->u.double_ : -1;
+                    s->node_position = p && p->format == MPV_FORMAT_DOUBLE ? p->u.double_ : -1;
+                    mpv_free_node_contents(&node);
+                }
+            }
             printf("END_FILE %d: reason %d, error %d, mak_read_error %d, mak_open_cause %d, "
                    "mak_position %.3f\n", s->ends, ef->reason, ef->error, ef->mak_read_error,
                    ef->mak_open_cause, ef->mak_position);
@@ -144,7 +169,9 @@ static void pump(mpv_handle *h, int ms, struct st *s)
         }
         if (e->event_id == MPV_EVENT_LOG_MESSAGE) {
             mpv_event_log_message *m = e->data;
-            if (!strcmp(m->prefix, "ffmpeg/audio") || !strcmp(m->prefix, "ad"))
+            s->joined += strstr(m->text, "ranges joined!") != NULL;
+            if (m->log_level <= MPV_LOG_LEVEL_ERROR &&
+                (!strcmp(m->prefix, "ffmpeg/audio") || !strcmp(m->prefix, "ad")))
                 s->decode_errors++;
         }
         if (e->event_id == MPV_EVENT_PROPERTY_CHANGE) {
@@ -246,14 +273,15 @@ int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
                                   "seekfail", "live", "adopt", "gapless", "gone", "blocked",
-                                  "busy", "unhold", NULL};
+                                  "busy", "unhold", "prevblocked", "prevserver",
+                                  "joined", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
         fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
-                "gapless|gone|blocked|busy|unhold "
+                "gapless|gone|blocked|busy|unhold|prevblocked|prevserver|joined "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -261,14 +289,19 @@ int main(int argc, char **argv)
     int m_hold = !strcmp(mode, "hold"), m_retry = !strcmp(mode, "retry"),
         m_loop = !strcmp(mode, "loop"), m_open = !strcmp(mode, "open"),
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
-        m_prev = !strcmp(mode, "prev"), m_seekfail = !strcmp(mode, "seekfail"),
+        m_prev = !strncmp(mode, "prev", 4), m_seekfail = !strcmp(mode, "seekfail"),
         m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt"),
         m_gapless = !strcmp(mode, "gapless"), m_gone = !strcmp(mode, "gone"),
         m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy"),
-        m_unhold = !strcmp(mode, "unhold");
+        m_unhold = !strcmp(mode, "unhold"), m_joined = !strcmp(mode, "joined");
+    // The cause of the file that prev holds, and what the server answers it.
+    int prev_cause = !strcmp(mode, "prevblocked") ? 3 : !strcmp(mode, "prevserver") ? 4 : 1;
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
     char url[1024], local[1024];
-    if (m_open || m_prev)
+    if (m_prev && prev_cause != 1)
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
+                 prev_cause == 3 ? "s403.flac" : "s500.flac");
+    else if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
@@ -313,7 +346,7 @@ int main(int argc, char **argv)
              flag_now(h, "network-held"));
     mpv_observe_property(h, 2, "demuxer-read-cause", MPV_FORMAT_STRING);
     mpv_observe_property(h, 1, "network-held", MPV_FORMAT_FLAG);
-    mpv_request_log_messages(h, "error");
+    mpv_request_log_messages(h, m_joined ? "v" : "error");
 
     struct st s = {.held = -1};
     if (m_prev) {
@@ -331,8 +364,8 @@ int main(int argc, char **argv)
         int failed = 0;
         for (int n = 0; n < s.ends; n++)
             failed |= s.end[n].reason == MPV_END_FILE_REASON_ERROR &&
-                      s.end[n].mak_open_cause == 1;
-        mt_check(failed, "END_FILE error with mak_open_cause 1");
+                      s.end[n].mak_open_cause == prev_cause;
+        mt_check(failed, "END_FILE error with mak_open_cause %d", prev_cause);
         mt_check(s.loaded == 1, "not on back to the first (%d loaded)", s.loaded);
         mt_check(int_now(h, "playlist-pos") == -1, "no current entry (%lld)",
                  (long long)int_now(h, "playlist-pos"));
@@ -557,6 +590,26 @@ int main(int argc, char **argv)
         mt_check(s.loaded >= 1, "playlist-play-index 1 plays short.flac");
     }
 
+    if (m_joined) {
+        mt_wait_until(10, s.restarts >= 1, pump(h, 20, &s));
+        pump(h, 300, &s);
+        mt_cmd(h, "seek", "2", "absolute", NULL);
+        mt_wait_until(20, s.held == 1, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "held at the cut, after the seek ahead");
+        mt_cmd(h, "seek", "0", "absolute", NULL);
+        mt_wait_until(5, s.held == 0, pump(h, 20, &s));
+        mt_check(s.held == 0, "the seek back ends the hold");
+        mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+        mt_check(s.joined >= 1, "the two ranges were joined (%d)", s.joined);
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
+                 "n.flac to its end: eof, no read error, past 3.5 s (%.3f)",
+                 s.ends ? s.end[0].mak_position : -1);
+        mt_check(s.restarts_at_end == 3, "no seek but the two of the user (%d)",
+                 s.restarts_at_end);
+        mt_check(s.decode_errors == 0, "no decoder error at the join (%d)", s.decode_errors);
+    }
+
     if (m_unhold) {
         mt_wait_until(20, s.held == 1, pump(h, 20, &s));
         mt_check(s.held == 1 && s.ends == 0, "n.flac held at the cut");
@@ -583,6 +636,13 @@ int main(int argc, char **argv)
         if (m_off)
             mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                      s.end[0].mak_read_error == 1, "n.flac: eof with mak_read_error 1");
+        if (m_off && s.ends >= 1) {
+            mt_check(s.node_read_error == 1, "the node form: read_error (%d)", s.node_read_error);
+            mt_check(s.node_position == s.end[0].mak_position && s.node_position > 2,
+                     "the node form: position %.3f (%.3f)", s.end[0].mak_position, s.node_position);
+            mt_check(s.node_duration == s.end[0].mak_duration && s.node_duration > 3.9,
+                     "the node form: duration %.3f (%.3f)", s.end[0].mak_duration, s.node_duration);
+        }
         mt_check(!s.held_seen, "never held");
     }
 
