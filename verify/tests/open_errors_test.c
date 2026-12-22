@@ -11,10 +11,21 @@
 //   https     https:// to the same server with reconnect and
 //             reconnect_on_network_error: AVERROR_MAK_TLS_VERIFY within
 //             1.5 s, no new open.
-//   dns       http:// to a name under .invalid (RFC 6761), with reconnect
-//             and reconnect_on_network_error: AVERROR_MAK_DNS within 1.5 s.
+//   dns       http:// to a name under .invalid (RFC 6761): AVERROR_MAK_DNS
+//             within 1.5 s.
+//   dns-reconnect  the same with reconnect and reconnect_on_network_error:
+//             the name may resolve once the network is back, so http opens
+//             again as upstream, for 3 s, then AVERROR_MAK_DNS (V2; V1 did
+//             not open again, so a client that asks FFmpeg to wait for the
+//             network lost a phone with no network at once).
 //   refused   http:// to a port nothing listens on: still AVERROR(ECONNREFUSED),
 //             the network.
+//   denied    http:// with every connect() refused by the system with
+//             EACCES, EPERM and EINVAL (a firewall for the app, Android's
+//             data saver, no route on some systems): AVERROR(ENETUNREACH),
+//             the network (V2; those codes mean a file that may not be read
+//             or a bad argument to the caller, so mpv took them for a login
+//             refused or a bad file).
 // The text of av_strerror() names each new code.
 //
 // Usage: open_errors_test <mode> <port of the TLS server> <closed port>
@@ -24,6 +35,7 @@
 #include <string.h>
 #include <time.h>
 #include <errno.h>
+#include <sys/socket.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
 #include <libavutil/dict.h>
@@ -49,6 +61,17 @@ static double now(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+// connect() of the linked FFmpeg (-Wl,--wrap=connect): denied fails it.
+static int denied;
+int __real_connect(int fd, const struct sockaddr *addr, socklen_t len);
+int __wrap_connect(int fd, const struct sockaddr *addr, socklen_t len)
+{
+    if (!denied)
+        return __real_connect(fd, addr, len);
+    errno = denied;
+    return -1;
 }
 
 static const char *other_ca;
@@ -83,7 +106,7 @@ static int open_url(const char *url, int retry, double *secs)
 int main(int argc, char **argv)
 {
     if (argc < 5) {
-        fprintf(stderr, "usage: open_errors_test tls|https|dns|refused <tls port> <closed port>"
+        fprintf(stderr, "usage: open_errors_test tls|https|dns|dns-reconnect|refused|denied <tls port> <closed port>"
                 " <other certificate>\n");
         return 2;
     }
@@ -108,11 +131,24 @@ int main(int argc, char **argv)
         check(r == AVERROR_MAK_TLS_VERIFY, "https: AVERROR_MAK_TLS_VERIFY");
         check(secs < 1.5, "https: no new open (under 1.5 s)");
     } else if (!strcmp(mode, "dns")) {
-        r = open_url("http://mak-open-errors.invalid/a.flac", 1, &secs);
+        r = open_url("http://mak-open-errors.invalid/a.flac", 0, &secs);
         check(r == AVERROR_MAK_DNS, "dns: AVERROR_MAK_DNS");
         check(secs < 1.5, "dns: no new open (under 1.5 s)");
         av_strerror(AVERROR_MAK_DNS, e, sizeof e);
         check(!strcmp(e, "Host name not resolved"), "its text: Host name not resolved");
+    } else if (!strcmp(mode, "dns-reconnect")) {
+        r = open_url("http://mak-open-errors.invalid/a.flac", 1, &secs);
+        check(r == AVERROR_MAK_DNS, "dns-reconnect: AVERROR_MAK_DNS");
+        check(secs >= 2.9, "dns-reconnect: opened again for 3 s");
+    } else if (!strcmp(mode, "denied")) {
+        static const int codes[] = {EACCES, EPERM, EINVAL};
+        snprintf(url, sizeof url, "http://127.0.0.1:%d/a.flac", closed);
+        for (int n = 0; n < 3; n++) {
+            denied = codes[n];
+            r = open_url(url, 0, &secs);
+            snprintf(e, sizeof e, "denied with %s: AVERROR(ENETUNREACH)", strerror(codes[n]));
+            check(r == AVERROR(ENETUNREACH), e);
+        }
     } else if (!strcmp(mode, "refused")) {
         snprintf(url, sizeof url, "http://127.0.0.1:%d/a.flac", closed);
         r = open_url(url, 0, &secs);

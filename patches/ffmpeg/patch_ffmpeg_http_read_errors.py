@@ -75,12 +75,14 @@ read hung. The open keeps upstream's copy, which it reaches only with
 reconnect_on_http_error, which mpv and the kit leave unset.
 
 V6 (libmpv-r30) takes the close of a body of unknown size, from a server
-with Range support, for a cut, as FFmpeg 9.1 does: the read resumes where
+with Range support, for a cut: the read resumes where
 it stopped, and a resume refused with 416 is the end of the body. 9.0.3
 took that close for the end, so a transcode or a stream that hides its
-size and lost the network ended there, with no read error to recover. A
+size and lost the network ended there, with no read error to recover. This
+is a choice of this patch: n9.1 did the same, and FFmpeg took it back in
+19aaa5e6f0 (release/9.1), where such a close is the end again. A
 server without Range support (a live radio) cannot be asked to resume:
-its close stays the end, as 9.0.3 and 9.1 have it. A complete body of
+its close stays the end, as upstream has it. A complete body of
 unknown size costs one request more at its end, the 416. And a resume
 answered with Content-Range "bytes A-B/*" keeps the size unknown: 9.0.3
 read the "*" as 0 and ended the resume before its first byte (9.1 fixed
@@ -91,7 +93,19 @@ goes with the failure, and the option mak_retry_after with it, so http_open()
 leaves the seconds as mak_retry_after in the options of the caller, which
 avio_open2() hands back. Nothing is left when the reply asked for no wait.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V7 in every inserted hunk.
+V8 (libmpv-r30) closes two holes of V6. A server may say Accept-Ranges and
+ignore the Range of the resume, answering 200 with the body from its start:
+nothing can be resumed there, so after a close, which such a body ends with,
+the read returns the end of the file at once (V6 asked again until the
+retries were spent, and a complete transcode ended with EIO). After any
+other error (a reset, a timeout) bytes are missing for certain, and the
+error stays. And the state of the old response is put back also for a body
+of unknown size from a server with Range support: a 503 with a body left its
+own length as the size of the file, and the next resume, past it, was taken
+for the end of a file that was cut. The 416 is the end only at or past the
+size it tells, when it tells one.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V8 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -104,7 +118,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V7'
+MARKER = 'MAK_HTTP_READ_ERRORS_V8'
 
 HTTP = 'libavformat/http.c'
 
@@ -140,9 +154,10 @@ RESTORE = (
 RESTORE_NEW = (
     '            s->hd      = old_hd;\n'
     '            s->off     = old_off;\n'
-    '            /* ' + MARKER + ': a body of known size, or chunked and\n'
-    '             * before its last chunk, can be cut short. */\n'
-    '            if (old_filesize != UINT64_MAX ||\n'
+    '            /* ' + MARKER + ': a body of known size, one of unknown\n'
+    '             * size that can be resumed, or chunked and before its last\n'
+    '             * chunk, can be cut short. */\n'
+    '            if (old_filesize != UINT64_MAX || !h->is_streamed ||\n'
     '                (old_chunksize != UINT64_MAX && !s->chunkend)) {\n'
     '                av_log(h, AV_LOG_WARNING,\n'
     '                       "New request failed, the old connection goes on at %"PRIu64"\\n",\n'
@@ -244,6 +259,28 @@ OPEN_FAIL_NEW = (
     '        av_dict_free(&s->chained_options);\n'
 )
 
+# Whether the last read of a body of unknown size ended with a close.
+CONTEXT = (
+    '    uint64_t filesize_from_content_range;\n'
+)
+
+CONTEXT_NEW = CONTEXT + (
+    '    int mak_closed; /* ' + MARKER + ': the last read of the body of unknown\n'
+    '                     * size ended with a close, not with an error */\n'
+)
+
+BUF_START = (
+    'static int http_buf_read(URLContext *h, uint8_t *buf, int size)\n'
+    '{\n'
+    '    HTTPContext *s = h->priv_data;\n'
+    '    int len;\n'
+    '\n'
+)
+
+BUF_START_NEW = BUF_START + (
+    '    s->mak_closed = 0; /* ' + MARKER + ' */\n'
+)
+
 BUF_END = (
     '            (!s->willclose || s->chunksize == UINT64_MAX) &&\n'
     '            target_end != UINT64_MAX && s->off < target_end) {\n'
@@ -254,6 +291,7 @@ BUF_END_NEW = (
     '            /* ' + MARKER + ': a body of unknown size from a server\n'
     '             * with Range support is cut, not ended, by a close */\n'
     '            (target_end != UINT64_MAX || !h->is_streamed) && s->off < target_end) {\n'
+    '            s->mak_closed = target_end == UINT64_MAX;\n'
 )
 
 SEEK_FAIL = (
@@ -265,7 +303,11 @@ SEEK_FAIL = (
 SEEK_FAIL_NEW = SEEK_FAIL + (
     '            /* ' + MARKER + ': the resume of a body of unknown size refused\n'
     '             * with 416 starts past its end: the body is complete. */\n'
-    '            if (seek_ret == AVERROR_HTTP_OTHER_4XX && s->http_code == 416 && mak_unsized)\n'
+    '            if (seek_ret == AVERROR_HTTP_OTHER_4XX && mak_unsized && mak_past_end(s, target))\n'
+    '                return AVERROR_EOF;\n'
+    '            /* ' + MARKER + ': the server ignores Range, and the body ended\n'
+    '             * with a close: that was its end. */\n'
+    '            if (mak_unsized && s->mak_closed && s->http_code == 200)\n'
     '                return AVERROR_EOF;\n'
 )
 
@@ -283,7 +325,7 @@ MORE_OPEN_NEW = (
     '            av_dict_free(&options);\n'
     '            /* ' + MARKER + ': the rest of a body of unknown size refused\n'
     '             * with 416 starts past its end: the body is complete. */\n'
-    '            if (read_ret == AVERROR_HTTP_OTHER_4XX && s->http_code == 416 && mak_unsized)\n'
+    '            if (read_ret == AVERROR_HTTP_OTHER_4XX && mak_unsized && mak_past_end(s, target))\n'
     '                return AVERROR_EOF;\n'
 )
 
@@ -317,6 +359,15 @@ READ_STREAM_NEW = (
     '           err == AVERROR_HTTP_SERVER_ERROR;\n'
     '}\n'
     '\n'
+    '/* ' + MARKER + ': whether the last reply is a 416 for off at or past the\n'
+    ' * end of the file, whose size it may tell. */\n'
+    'static int mak_past_end(HTTPContext *s, uint64_t off)\n'
+    '{\n'
+    '    return s->http_code == 416 &&\n'
+    '           (s->filesize_from_content_range == UINT64_MAX ||\n'
+    '            off >= s->filesize_from_content_range);\n'
+    '}\n'
+    '\n'
 ) + READ_STREAM
 
 
@@ -327,6 +378,8 @@ def apply(p):
         ('http_open leaves the Retry-After', OPEN_FAIL, OPEN_FAIL_NEW),
         ('the helper of the read loop', READ_STREAM, READ_STREAM_NEW),
         ('parse_content_range keeps an unknown size', RANGE_STAR, RANGE_STAR_NEW),
+        ('HTTPContext', CONTEXT, CONTEXT_NEW),
+        ('http_buf_read', BUF_START, BUF_START_NEW),
         ('http_buf_read takes a close of unknown size for a cut', BUF_END, BUF_END_NEW),
         ('http_read_stream keeps the size before the resume', READ_VARS, READ_VARS_NEW),
         ('http_read_stream ends at the 416 of the rest of a body', MORE_OPEN, MORE_OPEN_NEW),

@@ -4,10 +4,11 @@
 # Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 """
 The FFmpeg side of open_error: a refused certificate and a name that did
-not resolve get codes of their own, and http does not open again on them.
+not resolve get codes of their own, and a connection the system refused to
+start is the network.
 
-Upstream ends both with AVERROR(EIO), the code of a connection that
-dropped:
+Upstream ends the first two with AVERROR(EIO), the code of a connection
+that dropped:
 
   - tls_openssl.c print_ssl_error() returns EIO for every failure of the
     handshake, a certificate the peer verification refused included;
@@ -15,8 +16,13 @@ dropped:
 
 So mpv cannot tell a certificate refused, which needs the user (a
 certificate to trust, a clock to set), from the network, and with
-reconnect_on_network_error http.c opens again on both, a refused
-certificate for good, for minutes at the most.
+reconnect_on_network_error http.c opens again on a refused certificate, for
+minutes at the most, for nothing.
+
+And connect() of a system that does not let the app out (a firewall for the
+app, Android's data saver, a sandbox) fails with EACCES or EPERM, and with
+EINVAL on some systems with no route: for the caller these mean a file that
+may not be read, a login refused or a bad argument.
 
 Fix:
 
@@ -32,8 +38,14 @@ Fix:
     that does not exist and a phone with no network with the same
     EAI_NODATA, so the client waits for the network on both, and tries on
     its own schedule.
-  - http.c http_should_reconnect(): no new open on these two, whatever
-    reconnect_on_network_error says. The read loop of a body cut short
+  - tcp.c: a connect() that failed with EACCES, EPERM or EINVAL returns
+    AVERROR(ENETUNREACH) (V2). ff_connect_parallel() logs the code of the
+    system.
+  - http.c http_should_reconnect(): no new open on a refused certificate,
+    whatever reconnect_on_network_error says. V1 did the same on a name that
+    did not resolve, and a client that leaves the network to FFmpeg
+    (NetworkRecovery.off of mpv_audio_kit) lost at once a file that upstream
+    opened when the network came back: V2 opens it again. The read loop of a body cut short
     (reconnect, http_read_stream) is left as it is.
 
 The codes are negative errors as any other: a caller that tests for EIO
@@ -55,7 +67,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERRORS_V1'
+MARKER = 'MAK_OPEN_ERRORS_V2'
 
 ERROR_H = 'libavutil/error.h'
 ERROR_C = 'libavutil/error.c'
@@ -128,6 +140,21 @@ TCP_RESOLVE_NEW = (
     '        return AVERROR_MAK_DNS; // ' + MARKER + '\n'
 )
 
+TCP_CONNECT = (
+    '        ret = ff_connect_parallel(ai, s->open_timeout / 1000, 3, h, &fd, customize_fd, s);\n'
+    '        if (ret < 0)\n'
+    '            goto fail1;\n'
+)
+
+TCP_CONNECT_NEW = (
+    '        ret = ff_connect_parallel(ai, s->open_timeout / 1000, 3, h, &fd, customize_fd, s);\n'
+    '        // ' + MARKER + ': the system did not let the connection start.\n'
+    '        if (ret == AVERROR(EACCES) || ret == AVERROR(EPERM) || ret == AVERROR(EINVAL))\n'
+    '            ret = AVERROR(ENETUNREACH);\n'
+    '        if (ret < 0)\n'
+    '            goto fail1;\n'
+)
+
 HTTP_RECONNECT = (
     '    switch (err) {\n'
     '    case AVERROR_HTTP_BAD_REQUEST:\n'
@@ -137,7 +164,6 @@ HTTP_RECONNECT_NEW = (
     '    switch (err) {\n'
     '    // ' + MARKER + ': the same answer on every new open.\n'
     '    case AVERROR_MAK_TLS_VERIFY:\n'
-    '    case AVERROR_MAK_DNS:\n'
     '        return 0;\n'
     '\n'
     '    case AVERROR_HTTP_BAD_REQUEST:\n'
@@ -151,7 +177,10 @@ def apply(p):
         ('print_ssl_error queue', TLS_LOOP, TLS_LOOP_NEW),
         ('print_ssl_error return', TLS_RETURN, TLS_RETURN_NEW),
     ])
-    p.edits(TCP, [('tcp_open getaddrinfo', TCP_RESOLVE, TCP_RESOLVE_NEW)])
+    p.edits(TCP, [
+        ('tcp_open getaddrinfo', TCP_RESOLVE, TCP_RESOLVE_NEW),
+        ('tcp_open connect', TCP_CONNECT, TCP_CONNECT_NEW),
+    ])
     p.edits(HTTP, [('http_should_reconnect', HTTP_RECONNECT, HTTP_RECONNECT_NEW)])
 
 

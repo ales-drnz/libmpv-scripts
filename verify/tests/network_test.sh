@@ -102,8 +102,8 @@ CASES=(
   "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
-  "open_errors_test tls https dns refused"
-  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-badchunk hls-cut hls-outage dash-ok dash-404 dash-cut"
+  "open_errors_test tls https dns dns-reconnect refused denied"
+  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -191,6 +191,9 @@ fi
   fi &&
   if patch_on advanced_editlist; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_advanced_editlist.py" "$SRC"
+  fi &&
+  if patch_on dash_keepalive; then
+    python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_dash_keepalive.py" "$SRC"
   fi &&
   if patch_on read_error; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_http_read_errors.py" "$SRC" &&
@@ -309,7 +312,7 @@ run_tls() {
 
 run_open_errors() {
   local t="$RUNS/open" port closed srv m r
-  compile open_errors_test || return
+  compile open_errors_test -Wl,--wrap=connect || return
   mkdir -p "$t"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
     -subj /CN=network-test -addext subjectAltName=IP:127.0.0.1 \
@@ -409,6 +412,9 @@ read_errors_mode() {
     http-nolength-norange) opts=(nolength norange) ;;
     http-nolength-cut) opts=(233287 nolength resume) ;;
     http-nolength-norange-cut) opts=(233287 nolength norange) ;;
+    http-nolength-fakerange) opts=(nolength fakerange) ;;
+    http-nolength-fakerange-reset) opts=(233287 nolength fakerange reset) ;;
+    http-nolength-503body) opts=(233287 nolength resume refuseonce=19) ;;
     chunked-ok) opts=(chunked) ;;
     chunked-between) opts=(233287 chunked between) ;;
     chunked-mid) opts=(233287 chunked close) ;;
@@ -418,10 +424,17 @@ read_errors_mode() {
     ranged-ok|ranged-seek) opts=(chunked ranges) ;;
     hls-404) opts=(missing=seg2.ts) ;;
     hls-badchunk) opts=(badchunk=seg2.ts) ;;
-    hls-cut) opts=(cutfile=seg2.ts) ;;
+    hls-cut|hls-skip) opts=(cutfile=seg2.ts) ;;
     hls-outage) opts=(outagefrom=seg2.ts) ;;
+    hls-fmp4-outage) opts=(outagefrom=f2.m4s) ;;
+    hls-aac-outage) opts=(outagefrom=a2.aac) ;;
+    hls-live) opts=(live=live.m3u8 outageat=4 outagefor=3) ;;
+    hls-live-fmp4) opts=(live=livef.m3u8 outageat=4 outagefor=3) ;;
+    hls-live-503) opts=(live=live.m3u8 outageat=4 outagefor=2 outagecode=503 outageonly=.ts) ;;
+    hls-live-403) opts=(live=live.m3u8 outageat=4 outagefor=2 outagecode=403 outageonly=.m3u8) ;;
     dash-404) opts=(missing=chunk3.m4s) ;;
-    dash-cut) opts=(cutfile=chunk3.m4s) ;;
+    dash-cut|dash-hold) opts=(cutfile=chunk3.m4s) ;;
+    dash-outage) opts=(outagefrom=chunk3.m4s) ;;
   esac
   port="$(free_port)"
   python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" "$port" 10000000 "${opts[@]}" \
@@ -435,13 +448,13 @@ read_errors_mode() {
   if [[ "$m" == chunked-* ]] && (( $(grep -c '^GET' "$log.http") != 1 )); then
     echo "FAIL one request to the live stream ($(grep -c '^GET' "$log.http"))" >> "$log"; r=1
   fi
-  report "read_errors_test $m" "$r" "$log"
+  echo "$r" > "$log.rc"
 }
 
 run_read_errors() {
-  local d="$WORK/errors" m
+  local d="$WORK/errors" m bg=()
   compile read_errors_test || return
-  if [[ ! -f "$d/d.mpd" ]]; then
+  if [[ ! -f "$d/livef.m3u8" ]]; then
     rm -rf "$d"; mkdir -p "$d"
     {
       python3 -c 'import random, sys; open(sys.argv[1], "wb").write(random.Random(1).randbytes(466574))' \
@@ -451,12 +464,38 @@ run_read_errors() {
         -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8" &&
       ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=4" \
         -ac 2 -c:a aac -b:a 128k -f dash -seg_duration 1 -use_template 1 -use_timeline 0 \
-        -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' "$d/d.mpd"
+        -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' "$d/d.mpd" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=4" \
+        -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod -hls_segment_type fmp4 \
+        -hls_fmp4_init_filename finit.mp4 -hls_segment_filename "$d/f%d.m4s" "$d/f.m3u8" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=4" \
+        -ac 2 -c:a aac -b:a 128k -f segment -segment_time 1 -segment_format adts \
+        -segment_list "$d/a.m3u8" -segment_list_type m3u8 "$d/a%d.aac" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=40" \
+        -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
+        -hls_segment_filename "$d/l%d.ts" "$d/live.m3u8" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=40" \
+        -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod -hls_segment_type fmp4 \
+        -hls_fmp4_init_filename linit.mp4 -hls_segment_filename "$d/lf%d.m4s" "$d/livef.m3u8"
     } > "$WORK/logs/errors_fixtures.log" 2>&1 || {
       tail -5 "$WORK/logs/errors_fixtures.log"; echo "FAIL read_errors_test: no fixtures"
       FAILED+=("read_errors_test (fixtures)"); return; }
   fi
-  for m in "$@"; do read_errors_mode "$m"; done
+  # The live modes play for 12 s each and mostly wait: all at once. The
+  # others two at a time, so those that measure a time are not delayed.
+  local live=() n=0
+  for m in "$@"; do [[ "$m" == hls-live* ]] && { read_errors_mode "$m" & live+=("$!"); }; done
+  for m in "$@"; do
+    [[ "$m" == hls-live* ]] && continue
+    read_errors_mode "$m" & bg+=("$!")
+    n=$((n + 1))
+    if (( n % 2 == 0 )); then wait "${bg[@]}"; bg=(); fi
+  done
+  (( ${#bg[@]} + ${#live[@]} )) && wait "${bg[@]}" "${live[@]}"
+  for m in "$@"; do
+    report "read_errors_test $m" "$(cat "$RUNS/read_errors_test-$m.log.rc" 2> /dev/null || echo 1)" \
+      "$RUNS/read_errors_test-$m.log"
+  done
 }
 
 run_editlist() {

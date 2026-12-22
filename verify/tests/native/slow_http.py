@@ -25,12 +25,26 @@ with Content-Length 0 (a download cut short for good). The options:
   outage          once the cut is sent, every request gets no reply, as with
                   drop, until a request for /up (answered 204) ends the
                   outage: a server that comes back
+  hang            with outage, a request gets no reply and its connection
+                  stays open until /up: a server that does not answer
   outagefrom=<name>
                   the outage starts with the first request for that file,
                   which gets no reply, with no cut (a segment of a stream
                   the network loses); /up ends it
+  live=<name>     that playlist is served live: the segments it lists (1 s
+                  each) enter one per second from the first request on, with
+                  the last 6 of them in it and no end
+  outageat=<s>    the outage starts <s> seconds after the first request of
+                  the live playlist, and lasts outagefor=<s> seconds. Its
+                  requests get no reply, or outagecode=<code> with no body;
+                  outageonly=<suffix> keeps it to the files with that suffix
   norange         no Accept-Ranges, and a Range header is ignored (200 with
                   the whole file); cut stops every response
+  fakerange       a Range header is ignored as with norange, but the server
+                  says Accept-Ranges: bytes
+  reset           the cut ends with a reset of the connection, not a close
+  refuseonce=<n>  the first request after the cut gets 503 with a body of n
+                  bytes, the ones after it are served
   nolength        the size is never told: no Content-Length, the body ends
                   when the connection closes, a range from 0 gets 200 and a
                   range past the end 416 without Content-Range
@@ -67,7 +81,7 @@ with Content-Length 0 (a download cut short for good). The options:
 
 A range that starts at or past the end of the file gets 416.
 """
-import http.server, os, sys, time, re
+import http.server, os, socket, struct, sys, time, re
 ROOT, PORT, RATE = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 CUT = 0
 OPTS = {}
@@ -82,17 +96,28 @@ DROP, DOWN = 'drop' in OPTS, 'down' in OPTS
 OUTAGE = 'outage' in OPTS or 'outagefrom' in OPTS
 CHUNKED, BETWEEN, CLOSE = 'chunked' in OPTS, 'between' in OPTS, 'close' in OPTS
 RANGES = 'ranges' in OPTS
+FAKERANGE, RESET = 'fakerange' in OPTS, 'reset' in OPTS
+refuse_once = int(OPTS.get('refuseonce', 0))
 SEEKFAIL = 'seekfail' in OPTS
 CUTFROM = int(OPTS.get('cutfrom', 0))
 REFUSE = int(OPTS['refuse']) if OPTS.get('refuse') else 0
+LIVE_WINDOW = 6
+live_start = 0.0
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
-         '.ts': 'video/mp2t', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
+         '.ts': 'video/mp2t', '.aac': 'audio/aac', '.mp4': 'audio/mp4', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
 cut_done = False
 outage_over = False
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        global cut_done, outage_over
+        global cut_done, outage_over, live_start, refuse_once
         name = os.path.basename(self.path)
+        if name == OPTS.get('live') and not live_start:
+            live_start = time.time()
+        if self.timed_outage(name):
+            return
+        if name == OPTS.get('live'):
+            self.send_live(os.path.join(ROOT, name))
+            return
         if (OUTAGE or SEEKFAIL or REFUSE) and self.path == '/up':
             outage_over = True
             sys.stderr.write('GET /up: outage over\n')
@@ -112,8 +137,16 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_header('Retry-After', OPTS['retryafter'])
             self.send_header('Content-Length', '0'); self.end_headers()
             return
+        if refuse_once and cut_done:
+            sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} 503 with a body\n')
+            self.send_response(503); self.send_header('Content-Length', str(refuse_once)); self.end_headers()
+            self.wfile.write(b'x' * refuse_once)
+            refuse_once = 0
+            return
         if OUTAGE and cut_done and not outage_over:
             sys.stderr.write(f'GET {self.path} {self.headers.get("Range", "")} dropped (outage)\n')
+            while 'hang' in OPTS and not outage_over:
+                time.sleep(0.05)
             self.close_connection = True
             return
         for k, v in OPTS.items():
@@ -154,7 +187,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_chunked(p, size, start, size if start else CUT)
             return
         start, end = 0, size - 1
-        m = None if NORANGE else re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
+        m = None if NORANGE or FAKERANGE else re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
         if m and NOLENGTH and int(m.group(1)) == 0:
             m = None
         if m:
@@ -175,7 +208,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         # The offset this response stops at, 0 for none.
         stop = size // 2 if name == OPTS.get('cutfile') else 0
-        if CUT and start >= CUTFROM and (NORANGE or not cut_done):
+        if CUT and start >= CUTFROM and (NORANGE or FAKERANGE or not cut_done):
             stop = CUT
         if m:
             self.send_response(206)
@@ -200,6 +233,12 @@ class H(http.server.BaseHTTPRequestHandler):
                         cut_done = cut_done or stop == CUT
                         self.wfile.write(f.read(stop - pos))
                         sys.stderr.write(f'CUT at {stop}\n')
+                        if RESET:
+                            time.sleep(0.2)
+                            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                            os.close(self.connection.detach())
+                            self.close_connection = True
+                            return
                         if DOWN and stop == CUT:
                             self.wfile.flush(); sys.stderr.write('DOWN\n'); sys.stderr.flush()
                             os._exit(0)
@@ -207,6 +246,32 @@ class H(http.server.BaseHTTPRequestHandler):
                     b = f.read(n); self.wfile.write(b); left -= len(b); pos += len(b); time.sleep(len(b) / RATE)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+    def timed_outage(self, name):
+        if 'outageat' not in OPTS or not live_start:
+            return False
+        t = time.time() - live_start - float(OPTS['outageat'])
+        if not 0 <= t < float(OPTS['outagefor']) or not name.endswith(OPTS.get('outageonly', '')):
+            return False
+        sys.stderr.write(f'GET {self.path} {OPTS.get("outagecode", "dropped")} (outage)\n')
+        if 'outagecode' in OPTS:
+            self.send_response(int(OPTS['outagecode']))
+            self.send_header('Content-Length', '0'); self.end_headers()
+        else:
+            self.close_connection = True
+        return True
+    def send_live(self, p):
+        with open(p, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        first = next(i for i, s in enumerate(lines) if s.startswith('#EXTINF'))
+        head = [s for s in lines[:first] if 'MEDIA-SEQUENCE' not in s and 'PLAYLIST-TYPE' not in s]
+        segs = [f'{a}\n{b}' for a, b in zip(lines[first:], lines[first + 1:]) if a.startswith('#EXTINF')]
+        end = min(len(segs), LIVE_WINDOW + int(time.time() - live_start))
+        seq = max(0, end - LIVE_WINDOW)
+        body = '\n'.join(head + [f'#EXT-X-MEDIA-SEQUENCE:{seq}'] + segs[seq:end] + ['']).encode()
+        sys.stderr.write(f'GET {self.path} live {seq}-{end}\n')
+        self.send_response(200); self.send_header('Content-Type', TYPES['.m3u8'])
+        self.send_header('Content-Length', str(len(body))); self.end_headers()
+        self.wfile.write(body)
     def send_chunked(self, p, size, start, cut):
         self.protocol_version = 'HTTP/1.1'
         self.close_connection = True
