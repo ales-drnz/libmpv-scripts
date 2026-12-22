@@ -49,7 +49,7 @@ Fix
 
   - V3: the Retry-After of the reply that refused the open goes the same
     way, to mak_open_retry_after. http.c leaves it in the options of
-    avio_open2() (patch_ffmpeg_http_read_errors.py V8; another FFmpeg
+    avio_open2() (patch_ffmpeg_http_read_errors.py V9; another FFmpeg
     leaves none), and a read that failed while the demuxers probed has it
     in the stream (patch_read_error.py).
 

@@ -7,9 +7,9 @@
 - `demuxer-read-cause` says why a read stopped, and `demuxer-retry-after` the wait the server asked for. Patch `network_hold`.
 - `network-unresolved`, set in the `on_load` hook by a client that could not learn the URL to open, makes the failed open count as the network. Patch `network_hold`.
 - A seek sent while a file opens is kept and made as its playback starts. Patch `seek_while_loading`.
-- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V8.
-- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V8.
-- A body whose size the server hides goes on after a cut, where it ended, and a 416 at its end is the end. Patch `http_read_errors`, V8.
+- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V9.
+- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V9.
+- A body whose size the server hides goes on after a cut, where it ended, and a 416 at its end is the end. Patch `http_read_errors`, V9.
 
 **Fixed**
 - The read again after a read error holds back only the last packet, so the decoder gets no frame cut short. Patch `read_error`.

@@ -67,6 +67,11 @@
 //                 a 503 with a body: every byte (V8; V7 took the length of
 //                 that body for the size of the file, and the next resume
 //                 past it for its end: a cut file ended as complete).
+//   http-nolength-outage  the body of http-nolength-cut, answered 200, with no
+//                 reply to any resume (the network is gone): the bytes up to
+//                 the cut and an error (V9; V8 read the 200 of the first
+//                 request as the reply of the resume, and the cut file ended
+//                 as complete).
 //   chunked-ok    data.bin as a live chunked stream (no Range support),
 //                 closed by its last chunk: every byte, then AVERROR_EOF.
 //   chunked-between  the same stream closed between two chunks, at the
@@ -446,6 +451,12 @@ int main(int argc, char **argv)
                      av_err2str(r));
             check(r < 0 && r != AVERROR_EOF, msg);
             snprintf(msg, sizeof msg, "the bytes up to the reset (%lld)", (long long)bytes);
+            check(bytes == 233287, msg);
+        } else if (!strcmp(mode, "http-nolength-outage")) {
+            snprintf(msg, sizeof msg, "the cut body ends with an error, not as a complete file (%s)",
+                     av_err2str(r));
+            check(r < 0 && r != AVERROR_EOF, msg);
+            snprintf(msg, sizeof msg, "the bytes up to the cut (%lld)", (long long)bytes);
             check(bytes == 233287, msg);
         } else if (!strcmp(mode, "http-nolength-norange-cut")) {
             snprintf(msg, sizeof msg, "the body ends with AVERROR_EOF (%s)", av_err2str(r));

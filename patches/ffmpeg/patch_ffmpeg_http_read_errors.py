@@ -105,7 +105,12 @@ own length as the size of the file, and the next resume, past it, was taken
 for the end of a file that was cut. The 416 is the end only at or past the
 size it tells, when it tells one.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V8 in every inserted hunk.
+V9 (libmpv-r30) reads the 200 of V8 only in a reply to the resume. With no
+reply (the network gone) http_code kept the 200 of the first request, which
+a server that hides its size gives also to a range from 0, and the cut file
+ended as complete. It is cleared before the resume.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V9 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -118,7 +123,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V8'
+MARKER = 'MAK_HTTP_READ_ERRORS_V9'
 
 HTTP = 'libavformat/http.c'
 
@@ -332,8 +337,10 @@ MORE_OPEN_NEW = (
 SEEK_CALL = '        seek_ret = http_seek_internal(h, target, SEEK_SET, 1);\n'
 
 SEEK_CALL_NEW = (
-    '        /* ' + MARKER + ': the size before the resume, which its reply sets */\n'
+    '        /* ' + MARKER + ': the size before the resume, which its reply sets,\n'
+    '         * and no status but that of its reply */\n'
     '        mak_unsized = s->filesize == UINT64_MAX;\n'
+    '        s->http_code = 0;\n'
 ) + SEEK_CALL
 
 READ_VARS = (
