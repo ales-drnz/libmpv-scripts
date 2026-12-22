@@ -36,11 +36,25 @@
 //               interrupt: the close returns at its own 5 s deadline, twice
 //               at most (the file, then the share) (F5-7; r24 waits for a
 //               server that went silent until a stop).
+//   missing, refused  an open that fails returns the errno of its cause,
+//               not EIO: a file not on the share AVERROR(ENOENT), a port
+//               nothing listens on AVERROR(ECONNREFUSED). A client tells
+//               the network from the content by them (r29: EIO for both).
+//               A refused login (AVERROR(EACCES) in libsmb2.c) is not
+//               covered: impacket closes the connection after
+//               STATUS_LOGON_FAILURE, and libsmb2 waits for the reply until
+//               the connect deadline.
+//   badname, nodata  the server lies in its reply to the FileAllInformation
+//               of the open: a file name of 2 GB in 100 bytes, or no data
+//               at all (smb_server.py). The process goes on, whatever the
+//               open returns: the size is optional (libsmb2 6.0.0 read past
+//               the reply, and through a null pointer, and crashed).
 //   stress      30 opens with the server running, each read cut by the
 //               interrupt at a random point: AddressSanitizer finds nothing.
 // A blocked call fails the mode once its limit is past.
 //
 // Usage: SMB_SERVER_PID=<pid> smb_client_test <mode> <url> <timeout_us|-> [file]
+#include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -216,6 +230,24 @@ static int mode_open(int slow)
     if (slow)
         check(t >= 2, "the proxy held the connect for 2 s or more");
     snprintf(msg, sizeof msg, "opened after %.2f s", t);
+    return result(msg);
+}
+
+// want: the code of the failure, or 0 for any outcome (what counts is that the
+// process goes on).
+static int mode_open_fails(int want)
+{
+    AVFormatContext *fc = NULL;
+    char err[128], msg[160];
+    watch("open", 40);
+    int r = open_input(&fc, url);
+    unwatch();
+    if (r >= 0)
+        avformat_close_input(&fc);
+    av_strerror(r, err, sizeof err);
+    snprintf(msg, sizeof msg, want ? "the open returns %d (%s), wants %d" :
+             "the open returns %d (%s), any will do", r, err, want);
+    check(!want || r == want, msg);
     return result(msg);
 }
 
@@ -483,6 +515,12 @@ int main(int argc, char **argv)
         return mode_sum(argc > 4 ? argv[4] : NULL);
     if (!strcmp(mode, "stress"))
         return mode_stress();
+    if (!strcmp(mode, "missing"))
+        return mode_open_fails(AVERROR(ENOENT));
+    if (!strcmp(mode, "refused"))
+        return mode_open_fails(AVERROR(ECONNREFUSED));
+    if (!strcmp(mode, "badname") || !strcmp(mode, "nodata"))
+        return mode_open_fails(0);
     // The modes below stop or kill the server.
     if (server <= 0) {
         fprintf(stderr, "%s needs SMB_SERVER_PID\n", mode);

@@ -12,7 +12,10 @@ demuxer sees a plain EOF. A read error of FFmpeg's own demuxers (HLS and
 DASH open their URLs themselves) ends as EOF too, after ten tries
 (demux_lavf.c). And the HLS and DASH demuxers skip a segment that does not
 open, or whose reading fails, with a warning at most: the stream plays on
-with a hole and ends as a normal EOF.
+with a hole and ends as a normal EOF. (With network-hold they end the
+reading with the error of a segment lost to the network instead,
+patch_ffmpeg_segment_skips.py V3; one lost to its content is still
+skipped.)
 
 This patch carries both to the client, without changing the playback: the
 same end, the same playlist advance, the same keep-open park.
@@ -33,11 +36,27 @@ same end, the same playlist advance, the same keep-open park.
     read after the seek, where the error left it, opens it one byte
     before and drops that byte. Refused again, the reads fail at once,
     with the error, until the next seek.
+  - A seek of the demuxer (lavf) that failed on the network (a new
+    request of http.c that failed: the old connection reads on where it
+    stood, stream_lavf.c tells it) makes the reads fail with the error, as
+    a read error does, until the next seek of the demuxer tries again.
+    demux_lavf.c only logs a failed seek, and the stream read on from
+    where it stood: the refresh seek to 0 of a WAV after its probe played
+    from the byte the probe reached, and ended there, with no error. A
+    seek the protocol cannot make (ENOSYS, EINVAL) is no error, and a
+    seek of the protocol that fails within a demuxer's open (an optional
+    tag at the end) changes nothing.
   - demux_lavf.c remembers that av_read_frame() failed with an error
     (demuxer->mak_read_error), and reads the segments lost so far from the
     skipped_segments option of the HLS and DASH demuxers
     (patch_ffmpeg_segment_skips.py; with another FFmpeg the option is not
     there and the count stays 0).
+  - demux_lavf.c holds back one packet once the read of the stream
+    failed, and drops it when the next read ends: the frames still
+    buffered before the error come out whole, but the last one is what a
+    parser flushes, cut short by the error, and the read tried again would
+    leave it in the cache (the refresh skips the whole one that comes
+    again). A seek, a drop of the buffers and the close let it go.
   - demux.c keeps, with eof, whether the read that ended the file failed
     (demuxer or stream), false again once a read gets on, and the count;
     struct demux_reader_state hands both to the player. It is set before
@@ -70,12 +89,25 @@ same end, the same playlist advance, the same keep-open park.
     when the libmpv has the demuxer-read-error property (libmpv-r20). The node form of the event (scripts,
     JSON IPC) gets read_error and skipped_segments, and duration and
     position when known.
+  - V4 (libmpv-r30) adds two more fields at the end, mak_open_cause and
+    mak_open_error, and mak-end-file-fields reads 6. They are 0 here:
+    patch_open_error.py, which runs after this one, sets them for a file
+    that failed to open. The layout is the same with or without it, and
+    the node form gets open_cause and open_error when the cause is set.
+  - V5 (libmpv-r30) adds mak_open_retry_after at the end, for the same
+    patch, and mak-end-file-fields reads 7: the node form gets
+    open_retry_after when a reply asked for a wait.
+  - V6: the same for a seek a demuxer makes inside its read. mov.c seeks to
+    each sample, and answers a seek that failed as broken data ("partial
+    file", AVERROR_INVALIDDATA), which no attempt mends: a seek of the user
+    in an MP4 past what was read, with the network away, ended the entry.
+    The read counts as failed on the network, with the error of the seek.
+    So does one refused while the protocol has not opened again.
 
 Limits. A response with neither Content-Length nor chunked encoding ends
 where its connection closes, and no cut can be told from that end: from a
-server without Range support http.c reads it as premature (EIO), so such a
-file ends with demuxer-read-error yes even when whole, as an internet radio
-that stops should. A local file (stream_file.c) and the files of a
+server without Range support it ends with demuxer-read-error no, cut or
+whole. A connection reset is a read error. A local file (stream_file.c) and the files of a
 timeline (EDL, CUE with files of their own) report no read error.
 
 The C of the properties is in read_error/read_error_command_insert.c, the
@@ -91,7 +123,8 @@ Files patched
     demux/demux.c                 kept with eof, read by the reader state,
                                   the cached range of a read error, a seek
                                   arms the retry of the stream
-    demux/demux_lavf.c            av_read_frame() errors, skipped_segments
+    demux/demux_lavf.c            av_read_frame() errors, skipped_segments,
+                                  a seek failed on the network
     player/loadfile.c             the END_FILE fields
     player/command.c              the notification
     player/mak_property_getters.inc  the getters of the three properties
@@ -112,7 +145,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_READ_ERROR_PATCH_V3'
+MARKER = 'MAK_READ_ERROR_PATCH_V6'
 
 STREAM_H = 'stream/stream.h'
 STREAM_C = 'stream/stream.c'
@@ -143,6 +176,16 @@ STREAM_FIELD_NEW = STREAM_FIELD + (
     '    // demuxer since (execute_seek of demux.c): the next read opens it\n'
     '    // again first.\n'
     '    bool mak_reopen, mak_retry;\n'
+    '    // ' + MARKER + ': a seek of the protocol failed on the network since\n'
+    '    // demux_lavf.c cleared it (stream_lavf.c): the stream stands where\n'
+    '    // it stood.\n'
+    '    bool mak_seek_failed;\n'
+    '    // ' + MARKER + ': the error of the last read that failed (an AVERROR:\n'
+    '    // the HTTP status of http.c, an errno of the network, EIO), and the\n'
+    '    // seconds the Retry-After of its reply asked for (0 for none). Kept\n'
+    '    // until the next error, for the cause of the hold (network_hold).\n'
+    '    int mak_read_err;\n'
+    '    unsigned mak_retry_after;\n'
 )
 
 STREAM_READ = (
@@ -199,6 +242,20 @@ LAVF_FILL_NEW = (
     '    return r;\n'
     '}\n'
     '\n'
+    '// ' + MARKER + ': keeps the error of a failed read or seek, and the\n'
+    '// Retry-After its reply asked for (the option mak_retry_after of http.c,\n'
+    '// patch_ffmpeg_http_read_errors.py; 0 with another FFmpeg).\n'
+    'static void mak_read_failed(stream_t *s, AVIOContext *avio, int err)\n'
+    '{\n'
+    '    int64_t after = 0;\n'
+    '    if (av_opt_get_int(avio, "mak_retry_after", AV_OPT_SEARCH_CHILDREN, &after) < 0)\n'
+    '        after = 0;\n'
+    '    // A connection that closed before the reply (AVERROR_EOF of a new\n'
+    '    // request) is the network, not an end.\n'
+    '    s->mak_read_err = err == AVERROR_EOF ? AVERROR(EIO) : err;\n'
+    '    s->mak_retry_after = after > 0 && after < UINT_MAX ? (unsigned)after : 0;\n'
+    '}\n'
+    '\n'
     '// ' + MARKER + ': opens the protocol again where the stream reads on\n'
     '// (s->pos), after a read error. http.c answers a seek to the offset it\n'
     '// stands at without a new request, so the seek is to the byte before,\n'
@@ -206,8 +263,11 @@ LAVF_FILL_NEW = (
     'static bool mak_open_again(stream_t *s, AVIOContext *avio)\n'
     '{\n'
     '    int64_t pos = s->pos;\n'
-    '    if (mak_protocol_seek(avio, pos > 0 ? pos - 1 : 0) < 0)\n'
+    '    int64_t r = mak_protocol_seek(avio, pos > 0 ? pos - 1 : 0);\n'
+    '    if (r < 0) {\n'
+    '        mak_read_failed(s, avio, (int)r);\n'
     '        return false;\n'
+    '    }\n'
     '    if (pos > 0)\n'
     '        avio_r8(avio);\n'
     '    if (avio_tell(avio) != pos)\n'
@@ -237,6 +297,7 @@ LAVF_FILL_NEW = (
     '    if (r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT) {\n'
     '        s->mak_read_error = true;\n'
     '        s->mak_reopen = s->seekable;\n'
+    '        mak_read_failed(s, avio, r);\n'
     '    }\n'
     '    return (r <= 0) ? -1 : r;\n'
 )
@@ -254,15 +315,30 @@ LAVF_SEEK_NEW = (
     '    // Refused, the reads after it fail at once.\n'
     '    if (s->mak_reopen) {\n'
     '        int64_t at = avio->pos;\n'
-    '        if (mak_protocol_seek(avio, newpos) < 0) {\n'
+    '        int64_t r = mak_protocol_seek(avio, newpos);\n'
+    '        if (r < 0) {\n'
+    '            mak_read_failed(s, avio, (int)r);\n'
     '            s->mak_retry = false;\n'
+    '            s->mak_seek_failed = r != AVERROR_EXIT;\n'
     '            return 0;\n'
     '        }\n'
     '        if (newpos != at)\n'
     '            s->mak_reopen = s->mak_retry = false;\n'
     '        return 1;\n'
     '    }\n'
-    '    if (avio_seek(avio, newpos, SEEK_SET) < 0) {\n'
+    '    int64_t r = avio_seek(avio, newpos, SEEK_SET);\n'
+    '    if (r < 0) {\n'
+    '        // ' + MARKER + ': a new request that failed on the network\n'
+    '        // leaves the old connection reading on where it stood, not at\n'
+    '        // newpos, and a demuxer that does not check the seek (wavdec.c\n'
+    '        // to its data) would play the wrong bytes. demux_lavf.c reads it\n'
+    '        // after a seek of the demuxer. Not for a seek the protocol\n'
+    '        // cannot make (ENOSYS, EINVAL) or a cancel.\n'
+    '        if (s->seekable && r != AVERROR(ENOSYS) && r != AVERROR(EINVAL) &&\n'
+    '            r != AVERROR_EXIT) {\n'
+    '            s->mak_seek_failed = true;\n'
+    '            mak_read_failed(s, avio, (int)r);\n'
+    '        }\n'
     '        return 0;\n'
     '    }\n'
     '    // ' + MARKER + ': avio keeps the error of a failed read until it is\n'
@@ -279,9 +355,13 @@ READER_STATE = '    uint64_t bytes_per_second; // low level statistics\n'
 
 READER_STATE_NEW = READER_STATE + (
     '    // ' + MARKER + ': the reading stopped on a read error, and the HLS\n'
-    '    // or DASH segments lost to errors (struct demuxer).\n'
+    '    // or DASH segments lost to errors (struct demuxer); the error of\n'
+    '    // that read (an AVERROR, 0 when unknown) and the seconds the\n'
+    '    // Retry-After of its reply asked for (0 for none).\n'
     '    bool mak_read_error;\n'
     '    int64_t mak_skipped_segments;\n'
+    '    int mak_read_err;\n'
+    '    unsigned mak_retry_after;\n'
 )
 
 DEMUXER_END = (
@@ -298,6 +378,8 @@ DEMUXER_END_NEW = (
     '    // mak_skipped_segments: the HLS or DASH segments lost so far.\n'
     '    bool mak_read_error;\n'
     '    int64_t mak_skipped_segments;\n'
+    '    // The error of that read (an AVERROR), 0 for none.\n'
+    '    int mak_read_err;\n'
     '} demuxer_t;\n'
     '\n'
     '// ' + MARKER + ': demux.c keeps the read error with eof\n'
@@ -318,9 +400,13 @@ INTERNAL_EOF = '    bool eof;                   // whether we\'re in EOF state\n
 
 INTERNAL_EOF_NEW = INTERNAL_EOF + (
     '    // ' + MARKER + ': the read that set eof failed with an error, of the\n'
-    '    // demuxer or of its stream; the segments the demuxer lost so far.\n'
+    '    // demuxer or of its stream; the segments the demuxer lost so far;\n'
+    '    // the error of that read and the Retry-After of its reply, from the\n'
+    '    // stream when it failed, else from the demuxer.\n'
     '    bool mak_read_error;\n'
     '    int64_t mak_skipped_segments;\n'
+    '    int mak_read_err;\n'
+    '    unsigned mak_retry_after;\n'
 )
 
 READ_PACKET_EOF = (
@@ -335,6 +421,14 @@ READ_PACKET_EOF_NEW = (
     '        // feed (bulk_analysis) reads with it.\n'
     '        in->mak_read_error = eof && (demux->mak_read_error ||\n'
     '                             (demux->stream && demux->stream->mak_read_error));\n'
+    '        in->mak_read_err = 0;\n'
+    '        in->mak_retry_after = 0;\n'
+    '        if (in->mak_read_error && demux->stream && demux->stream->mak_read_error) {\n'
+    '            in->mak_read_err = demux->stream->mak_read_err;\n'
+    '            in->mak_retry_after = demux->stream->mak_retry_after;\n'
+    '        } else if (in->mak_read_error) {\n'
+    '            in->mak_read_err = demux->mak_read_err;\n'
+    '        }\n'
     '        in->current_range->mak_read_error = in->mak_read_error;\n'
     '        if (eof) {\n'
 )
@@ -425,6 +519,54 @@ READER_STATE_INIT = (
 READER_STATE_INIT_NEW = READER_STATE_INIT + (
     '        .mak_read_error = in->mak_read_error, // ' + MARKER + '\n'
     '        .mak_skipped_segments = in->mak_skipped_segments,\n'
+    '        .mak_read_err = in->mak_read_err,\n'
+    '        .mak_retry_after = in->mak_retry_after,\n'
+)
+
+# The stream after a seek that failed on the network, of the player or of the
+# demuxer inside its read.
+LAVF_FUNC = 'static bool demux_lavf_read_packet(struct demuxer *demux,\n'
+
+LAVF_FUNC_NEW = (
+    '// ' + MARKER + ': a seek of the stream failed on the network: every read\n'
+    '// fails, from what avio and the stream buffered too, until the next seek of\n'
+    '// the demuxer tries again (mak_retry).\n'
+    'static void mak_stream_lost(lavf_priv_t *priv)\n'
+    '{\n'
+    '    stream_drop_buffers(priv->stream);\n'
+    '    avio_flush(priv->avfc->pb);\n'
+    '    priv->stream->mak_reopen = true;\n'
+    '    priv->stream->mak_retry = false;\n'
+    '}\n'
+    '\n'
+    + LAVF_FUNC
+)
+
+LAVF_SEEK_FRAME = (
+    '    int r = av_seek_frame(priv->avfc, seek_stream, seek_pts_av, avsflags);\n'
+)
+
+LAVF_SEEK_FRAME_NEW = (
+    '    if (priv->stream) // ' + MARKER + '\n'
+    '        priv->stream->mak_seek_failed = false;\n'
+    + LAVF_SEEK_FRAME
+)
+
+LAVF_SEEK_FAILED = (
+    '        MP_VERBOSE(demuxer, "Seek failed (%s)\\n", buf);\n'
+    '    }\n'
+)
+
+LAVF_SEEK_FAILED_NEW = LAVF_SEEK_FAILED + (
+    '    // ' + MARKER + ': the seek failed on the network (a new request of\n'
+    '    // http.c, stream_lavf.c), and the stream stands where it stood, not\n'
+    '    // where the player asked (the refresh seek to 0 of a WAV after its\n'
+    '    // probe).\n'
+    '    if (r < 0 && priv->stream && priv->stream->mak_seek_failed) {\n'
+    '        MP_WARN(demuxer, "Seek failed on the network: reads fail until the "\n'
+    '                "next seek.\\n");\n'
+    '        mak_stream_lost(priv);\n'
+    '    }\n'
 )
 
 LAVF_PRIV = '    int retry_counter;\n'
@@ -433,6 +575,8 @@ LAVF_PRIV_NEW = LAVF_PRIV + (
     '\n'
     '    // ' + MARKER + ': the demuxer exports skipped_segments.\n'
     '    bool mak_skips;\n'
+    '    // The packet held back while the stream has failed (read_packet).\n'
+    '    AVPacket *mak_held;\n'
 )
 
 LAVF_OPEN = '    priv->avfc = avfc;\n'
@@ -452,17 +596,98 @@ LAVF_READ = (
     '    update_read_stats(demux);\n'
 )
 
-LAVF_READ_NEW = LAVF_READ + (
-    '    // ' + MARKER + ': whether this read failed with an error and not at\n'
-    '    // the end (the tenth in a row stops the reading for good, below),\n'
-    '    // and the segments lost so far.\n'
+LAVF_READ_NEW = (
+    '    // ' + MARKER + ': a packet held back (below) while the stream\n'
+    '    // opened again goes out first, with no read.\n'
+    '    int r = 0;\n'
+    '    if (priv->mak_held && !(priv->stream && priv->stream->mak_read_error)) {\n'
+    '        av_packet_free(&pkt);\n'
+    '        pkt = priv->mak_held;\n'
+    '        priv->mak_held = NULL;\n'
+    '    } else {\n'
+    '        if (priv->stream)\n'
+    '            priv->stream->mak_seek_failed = false;\n'
+    '        r = av_read_frame(priv->avfc, pkt);\n'
+    '        update_read_stats(demux);\n'
+    '        // ' + MARKER + ': the read failed on a seek the demuxer made in it\n'
+    '        // (mov.c, to its next sample), which it may answer as broken data:\n'
+    '        // the stream failed, with the error of the seek.\n'
+    '        if (r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT && priv->stream &&\n'
+    '            priv->stream->mak_seek_failed)\n'
+    '        {\n'
+    '            mak_stream_lost(priv);\n'
+    '            priv->stream->mak_read_error = true;\n'
+    '        }\n'
+    '    }\n'
+    '    // ' + MARKER + ': once the read of the stream failed, the packets\n'
+    '    // still come whole out of what was buffered before it, but the last\n'
+    '    // one may be cut short (a parser hands out what it holds at the end).\n'
+    '    // One packet is held back: it goes out when the next read gives\n'
+    '    // another, and it is dropped when the next read ends, so that the\n'
+    '    // read tried again after it appends that packet whole. When the\n'
+    '    // stream opened again inside the read that gave the next packet (a\n'
+    '    // retry), the held one still goes out first: the refresh of the\n'
+    '    // retry skips up to the last packet the reader has, and takes the\n'
+    '    // first one past it as that last one again.\n'
+    '    if (priv->stream && priv->stream->mak_read_error) {\n'
+    '        if (r >= 0 && !priv->mak_held) {\n'
+    '            priv->mak_held = pkt;\n'
+    '            pkt = av_packet_alloc();\n'
+    '            MP_HANDLE_OOM(pkt);\n'
+    '            r = av_read_frame(priv->avfc, pkt);\n'
+    '            update_read_stats(demux);\n'
+    '        }\n'
+    '        if (r < 0) {\n'
+    '            av_packet_free(&priv->mak_held);\n'
+    '        } else {\n'
+    '            AVPacket *mak_next = priv->mak_held;\n'
+    '            priv->mak_held = pkt;\n'
+    '            pkt = mak_next;\n'
+    '        }\n'
+    '    } else if (priv->mak_held) {\n'
+    '        if (r >= 0) {\n'
+    '            AVPacket *mak_next = priv->mak_held;\n'
+    '            priv->mak_held = pkt;\n'
+    '            pkt = mak_next;\n'
+    '        } else {\n'
+    '            av_packet_free(&pkt);\n'
+    '            pkt = priv->mak_held;\n'
+    '            priv->mak_held = NULL;\n'
+    '            r = 0;\n'
+    '        }\n'
+    '    }\n'
+    '    // Whether this read failed with an error and not at the end (the\n'
+    '    // tenth in a row stops the reading for good, below), and the\n'
+    '    // segments lost so far.\n'
     '    demux->mak_read_error = r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT;\n'
+    '    demux->mak_read_err = demux->mak_read_error ? r : 0;\n'
     '    if (priv->mak_skips) {\n'
     '        int64_t skipped = 0;\n'
     '        if (av_opt_get_int(priv->avfc, "skipped_segments",\n'
     '                           AV_OPT_SEARCH_CHILDREN, &skipped) >= 0)\n'
     '            demux->mak_skipped_segments = skipped;\n'
     '    }\n'
+)
+
+# A seek, a drop of the buffers and the close let the held packet go.
+LAVF_RESET = (
+    '    lavf_priv_t *priv = demuxer->priv;\n'
+    '    TA_FREEP(&priv->pending_pkt);\n'
+)
+
+LAVF_RESET_NEW = LAVF_RESET + (
+    '    av_packet_free(&priv->mak_held); // ' + MARKER + '\n'
+)
+
+LAVF_CLOSE = (
+    '        TA_FREEP(&priv->pending_pkt);\n'
+    '        if (priv->own_stream)\n'
+)
+
+LAVF_CLOSE_NEW = (
+    '        TA_FREEP(&priv->pending_pkt);\n'
+    '        av_packet_free(&priv->mak_held); // ' + MARKER + '\n'
+    '        if (priv->own_stream)\n'
 )
 
 
@@ -546,6 +771,13 @@ CLIENT_NODE_NEW = CLIENT_NODE + (
     '            node_map_add_double(dst, "duration", eef->mak_duration);\n'
     '        if (eef->mak_position >= 0)\n'
     '            node_map_add_double(dst, "position", eef->mak_position);\n'
+    '        if (eef->mak_open_cause) {\n'
+    '            node_map_add_int64(dst, "open_cause", eef->mak_open_cause);\n'
+    '            node_map_add_int64(dst, "open_error", eef->mak_open_error);\n'
+    '            if (eef->mak_open_retry_after)\n'
+    '                node_map_add_int64(dst, "open_retry_after",\n'
+    '                                   eef->mak_open_retry_after);\n'
+    '        }\n'
 )
 
 END_FILE_STRUCT = (
@@ -583,7 +815,12 @@ def apply(p):
     p.edits(DEMUX_LAVF, [
         ('lavf_priv_t', LAVF_PRIV, LAVF_PRIV_NEW),
         ('demux_open_lavf', LAVF_OPEN, LAVF_OPEN_NEW),
+        ('demux_lavf_read_packet helper', LAVF_FUNC, LAVF_FUNC_NEW),
         ('demux_lavf_read_packet', LAVF_READ, LAVF_READ_NEW),
+        ('reset_dovi_split_state', LAVF_RESET, LAVF_RESET_NEW),
+        ('demux_close_lavf', LAVF_CLOSE, LAVF_CLOSE_NEW),
+        ('demux_seek_lavf av_seek_frame', LAVF_SEEK_FRAME, LAVF_SEEK_FRAME_NEW),
+        ('demux_seek_lavf failed', LAVF_SEEK_FAILED, LAVF_SEEK_FAILED_NEW),
     ])
     p.edits(LOADFILE, [
         ('play_current_file end_event', END_EVENT_INIT, END_EVENT_INIT_NEW),

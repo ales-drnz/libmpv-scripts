@@ -76,7 +76,6 @@ HOST_ARCH="$(uname -m)"
 
 # macOS-only dependency versions (centralised ones live in _versions.sh)
 # shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-LIBSMB2_TAG="v${LIBSMB2_VERSION}"
 
 # ── Build directory ──────────────────────────────────────────────────────────
 # BUILD_ROOT is the shared base; BUILD_DIR is set per-arch inside main()'s

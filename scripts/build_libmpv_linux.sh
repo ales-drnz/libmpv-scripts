@@ -71,7 +71,7 @@ export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 
 # ── Linux-only dependency versions (centralised ones live in _versions.sh) ────
 # shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-LIBUNIBREAK_VERSION="8.0"
+LIBUNIBREAK_VERSION="8.0.1"
 
 BUILD_DIR="${BUILD_DIR:-$LIBMPV_SCRIPTS_ROOT/builds/work/Linux/$ARCH}"
 PREFIX="$BUILD_DIR/prefix"

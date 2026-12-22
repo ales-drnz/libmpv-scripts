@@ -13,8 +13,13 @@ A read at the end of a file gets the error reply Windows and Samba send.
 impacket sends an empty read reply with STATUS_END_OF_FILE, which libsmb2
 cannot parse, so the stream would end with an I/O error instead.
 
-Usage: smb_server.py <share dir>
+With a second argument it is a hostile server: its reply to the
+FileAllInformation of an open says that many bytes of file name in a reply
+that has none, or carries no data at all (nodata).
+
+Usage: smb_server.py <share dir> [<bytes of name>|nodata]
 """
+import struct
 import sys
 
 from impacket import smb3structs as smb2
@@ -36,6 +41,29 @@ def read(conn, smb_server, packet):
     return replies, files, status
 
 
+FILE_ALL_INFORMATION = 18
+lie = sys.argv[2] if len(sys.argv) > 2 else None
+
+
+def query_info(conn, smb_server, packet):
+    replies, files, status = impacket_query_info(conn, smb_server, packet)
+    query = smb2.SMB2QueryInfo(packet['Data'])
+    if lie and query['FileInfoClass'] == FILE_ALL_INFORMATION:
+        reply = replies[0]
+        if lie == 'nodata':
+            data = b''
+        else:
+            data = reply['Buffer']
+            data = data.getData() if hasattr(data, 'getData') else bytes(data)
+            data = data[:100].ljust(100, b'\0')
+            data = data[:96] + struct.pack('<I', int(lie, 0))
+        reply['Buffer'] = data
+        reply['OutputBufferLength'] = len(data)
+        print('lied', lie, flush=True)
+    return replies, files, status
+
+
+impacket_query_info = server.getServer().hookSmb2Command(smb2.SMB2_QUERY_INFO, query_info)
 impacket_read = server.getServer().hookSmb2Command(smb2.SMB2_READ, read)
 print('ready', server.getServer().server_address[1], flush=True)
 server.start()

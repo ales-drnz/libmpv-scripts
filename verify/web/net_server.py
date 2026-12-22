@@ -6,7 +6,7 @@
 """The server of the webio tests (net_harness.mjs): the page and its files,
 and media served the ways the protocol has to cope with.
 
-Two origins: --port serves the page (COOP same-origin, COEP require-corp,
+Two origins: --port serves the page (COOP same-origin, COEP credentialless,
 so the pthreads have SharedArrayBuffer) and the media; --port + 1 serves
 the same media from another origin, with CORS as the query asks.
 
@@ -112,7 +112,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.cors_headers(q)
         else:
             self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
-            self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+            # credentialless, as doc/web.md of the kit asks of an app: under
+            # require-corp a no-cors request of another origin fails without
+            # a Cross-Origin-Resource-Policy, so webio cannot tell a CORS
+            # refusal from the network (corsBlocked of mak_webio.js).
+            self.send_header('Cross-Origin-Embedder-Policy', 'credentialless')
             self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         self.send_header('Cache-Control', 'no-store')
 

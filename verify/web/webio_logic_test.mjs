@@ -4,7 +4,8 @@
 
 // The pure helpers of scripts/web/mak_webio.js in plain Node, without the
 // module: header rules of the browser, the answer of a Range request, the
-// ICY splitter at every chunk boundary, the messages of a refused fetch,
+// ICY splitter at every chunk boundary, the messages of a refused fetch and
+// whether the browser or the network refused it,
 // the second try of a blob fetch left without an answer.
 //
 //   node verify/web/webio_logic_test.mjs
@@ -177,12 +178,16 @@ test('refusing: an origin that refused the extra headers, for REFUSED_MS', () =>
 test('fetchError names CORS, network and mixed content', () => {
   globalThis.location = new URL('https://app.example/');
   try {
-    assert.match(W.fetchError('http://radio/x', new TypeError('Failed to fetch'), false), /mixed content/);
-    assert.match(W.fetchError('https://radio/x', new TypeError('Failed to fetch'), false), /CORS.*Failed to fetch/);
-    assert.match(W.fetchError('https://app.example/x', new TypeError('NetworkError'), true), /network error\): NetworkError/);
+    assert.match(W.fetchError('http://radio/x', new TypeError('Failed to fetch'), false, true), /mixed content/);
+    assert.match(W.fetchError('https://radio/x', new TypeError('Failed to fetch'), false, true), /CORS.*Failed to fetch/);
+    assert.match(W.fetchError('https://radio/x', new TypeError('Failed to fetch'), false, false), /network error\): Failed/);
+    assert.match(W.fetchError('https://app.example/x', new TypeError('NetworkError'), true, false), /network error\): NetworkError/);
+    assert.equal(W.mixed('http://radio/x'), true);
+    assert.equal(W.mixed('https://radio/x'), false);
   } finally {
     delete globalThis.location;
   }
+  assert.equal(W.mixed('http://radio/x'), false, 'no page, no mixed content');
 });
 
 // fetchBlob against a fetch that answers from the given try on (0: never),
@@ -243,5 +248,27 @@ await testAsync('fetchBlob: a stale request is not asked again', async () => {
   const x = await blobFetch(0, { stale: true });
   assert.equal(x.calls.length, 1);
 });
+
+// corsBlocked against a fetch that answers (the server is up, CORS
+// refused the read) or rejects (the network).
+for (const [answers, want] of [[true, true], [false, false]]) {
+  await testAsync(`corsBlocked: a no-cors request that ${answers ? 'gets an answer' : 'fails'} is ${want ? 'blocked' : 'the network'}`, async () => {
+    const saved = globalThis.fetch;
+    const seen = [];
+    globalThis.fetch = async (url, init) => {
+      seen.push(init);
+      if (!answers) throw new TypeError('Failed to fetch');
+      return { type: 'opaque', body: null };
+    };
+    try {
+      assert.equal(await W.corsBlocked('https://radio/x', undefined), want);
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].mode, 'no-cors');
+      assert.equal(seen[0].credentials, 'omit');
+    } finally {
+      globalThis.fetch = saved;
+    }
+  });
+}
 
 console.log(`RESULT pass=${pass} fail=${process.exitCode ? 'some' : 0}`);

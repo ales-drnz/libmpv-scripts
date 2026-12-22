@@ -6,9 +6,9 @@
 # each one behind its toggle (patch_on), and the libsmb2 fixes. Sourced by
 # _audio_only.sh, part of it.
 
-# ── ffmpeg patch application (11 scripts, identical on every platform) ──────
-# Five are always applied and five are toggles, of which read_error runs
-# two scripts. The web build runs an eleventh after them, patch_ffmpeg_webio.py
+# ── ffmpeg patch application (12 scripts, identical on every platform) ──────
+# Five are always applied and six are toggles, of which read_error runs
+# two scripts. The web build runs a twelfth after them, patch_ffmpeg_webio.py
 # (build_libmpv_web.sh).
 # Usage: apply_ffmpeg_patches <ffmpeg_source_dir>
 # Requires SCRIPT_DIR to be set to the directory containing this file.
@@ -87,7 +87,8 @@ apply_ffmpeg_patches() {
   # gets an error reply (a chunked body without its last chunk is EIO
   # upstream from FFmpeg 9.0.3), and the
   # HLS and DASH demuxers count the segments they lose in the read-only
-  # skipped_segments option mpv reads. After dash_keepalive, whose anchors
+  # skipped_segments option mpv reads, or with mak_network_hold (set by
+  # network_hold) return their error and read them again. After dash_keepalive, whose anchors
   # in dashdec.c it leaves alone.
   if patch_on read_error; then
     log "Patching FFmpeg http, HLS and DASH to report read errors..."
@@ -96,6 +97,17 @@ apply_ffmpeg_patches() {
     record_patch read_error
   else
     warn "Skipping disabled patch: read_error (FFmpeg side)"
+  fi
+
+  # The FFmpeg side of open_error, one toggle with the mpv side: a refused
+  # certificate and a name that did not resolve get codes of their own
+  # (EIO upstream), and http does not open again on them.
+  if patch_on open_error; then
+    log "Patching FFmpeg to tell a refused certificate and an unknown host..."
+    python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_open_errors.py" "$ffmpeg_dir"
+    record_patch open_error
+  else
+    warn "Skipping disabled patch: open_error (FFmpeg side)"
   fi
 
   # Embedded CA bundle: compile the Mozilla root store into the OpenSSL TLS
@@ -244,6 +256,9 @@ apply_mpv_patches_common() {
   _mpv_patch playlist_prev_dos_path patch_playlist_prev_dos_path.py "$mpv_dir"
   _mpv_patch chapter_list_reset patch_chapter_list_reset.py "$mpv_dir"
   _mpv_patch playlist_no_current patch_playlist_no_current.py "$mpv_dir"
+  # seek_while_loading: a seek sent while a file opens is kept and made at
+  # the start of its playback, as start is, instead of refused.
+  _mpv_patch seek_while_loading patch_seek_while_loading.py "$mpv_dir"
   # fd_pread: each stream of an fd://N (an Android content:// URI) reads at
   # its own position, so the prefetch of the same entry does not move the
   # offset the current file reads at.
@@ -260,10 +275,27 @@ apply_mpv_patches_common() {
   # again. The FFmpeg side of the same toggle (apply_ffmpeg_patches) fixes
   # the EIO of http.c and counts the segments; without it the count stays 0.
   _mpv_patch read_error         patch_read_error.py         "$mpv_dir"
+  # open_error: why a file failed to open (the network, the content, a
+  # block, the server) in the two END_FILE fields read_error adds. Its
+  # anchors are upstream text, but the fields are read_error's: skipped,
+  # with a warning, when read_error is disabled.
+  if patch_on read_error; then
+    _mpv_patch open_error       patch_open_error.py         "$mpv_dir"
+  elif patch_on open_error; then
+    warn "Skipping open_error: it requires read_error (disabled)"
+  fi
   # gapless_chain: the audio filters, with their state and the samples they
   # hold back, go on from one file to the next of a gapless change, so a
   # stateful filter (equalizer, limiter, afir) no longer clicks at the join.
   _mpv_patch gapless_chain      patch_gapless_chain.py      "$mpv_dir"
+  # network_hold: with network-hold on, a read error holds the file at the
+  # end of what it read, and a failed open for the network holds the
+  # playlist, instead of the next entry. Needs read_error and open_error.
+  if patch_on read_error && patch_on open_error; then
+    _mpv_patch network_hold     patch_network_hold.py       "$mpv_dir"
+  elif patch_on network_hold; then
+    warn "Skipping network_hold: it requires read_error and open_error"
+  fi
   # NOTE: the `timer_resolution` patch is Windows-only (it edits the
   # win32-only osdep/timer-win32.c), so it lives in patches/mpv/windows/ and
   # is applied — still toggleable via `patch_on timer_resolution` — inline in

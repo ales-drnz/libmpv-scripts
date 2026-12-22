@@ -86,6 +86,12 @@
 #   n.webm      n.flac as Opus at 128 kb/s in WebM (46128 bytes), its Cues
 #               after the cluster; nf.webm the same with the Cues before it
 #   short.flac  1 s sine, the second entry of the playlist modes
+#   n.wav       6 s pink noise, 16 bit PCM in WAV (1058478 bytes), the
+#               start of its data past the stream's buffer once probed
+#   n.m4a       n.flac as AAC at 128 kb/s in MP4, moov first (65763 bytes)
+#   na.m4a      n.wav ten times as ALAC in MP4, moov first (60 s, about 4 MB)
+#   n.aac       n.flac as ADTS AAC at 128 kb/s: read with no size, mpv
+#               knows no duration for it
 #   vbr.mp3     VBR MP3 without Xing header, 1.5 s of silence then 2.5 s of
 #               pink noise: its duration is an estimate, about 6 s for 4
 #   hls.m3u8    n.flac in AAC as HLS VOD, seg0.ts to seg3.ts of 1 s and
@@ -240,7 +246,27 @@ d="$D/readerror"; mkdir -p "$d"
 [[ -f "$d/n.webm" ]] || ff -i "$d/n.flac" -c:a libopus -b:a 128k "$d/n.webm"
 [[ -f "$d/nf.webm" ]] || ff -i "$d/n.flac" -c:a libopus -b:a 128k -cues_to_front 1 "$d/nf.webm"
 [[ -f "$d/short.flac" ]] || ff -f lavfi -i "sine=frequency=660:sample_rate=44100:duration=1" -ac 2 "$d/short.flac"
+[[ -f "$d/n.wav" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=6:seed=1" \
+  -ac 2 -c:a pcm_s16le "$d/n.wav"
+[[ -f "$d/n.m4a" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -movflags +faststart "$d/n.m4a"
+[[ -f "$d/na.m4a" ]] || ff -stream_loop 9 -i "$d/n.wav" -c:a alac -movflags +faststart "$d/na.m4a"
+[[ -f "$d/n.aac" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f adts "$d/n.aac"
 [[ -f "$d/vbr.mp3" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=4:seed=1" \
   -af "volume=enable='lt(t,1.5)':volume=0" -ac 2 -c:a libmp3lame -q:a 6 -write_xing 0 "$d/vbr.mp3"
 [[ -f "$d/hls.m3u8" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
+# fLaC, then 4000 bytes that are no FLAC (open_error_test corrupt).
+[[ -f "$d/corrupt.flac" ]] || python3 -I -c 'import sys
+x = 12345
+out = bytearray(b"fLaC")
+for _ in range(4000):
+    x = (x * 1103515245 + 12345) % 2**32
+    out.append((x >> 16) & 0xff)
+open(sys.argv[1], "wb").write(out)' "$d/corrupt.flac"
+# 400 null packets of MPEG-TS: the format, and no stream (nostreams).
+[[ -f "$d/nostreams.ts" ]] || python3 -I -c 'import sys
+open(sys.argv[1], "wb").write((bytes([0x47, 0x1f, 0xff, 0x10]) + b"\xff" * 184) * 400)' "$d/nostreams.ts"
+# A Sun audio header of an encoding that does not exist, then silence
+# (open_error_test unsupported).
+[[ -f "$d/unsupported.au" ]] || python3 -I -c 'import struct, sys
+open(sys.argv[1], "wb").write(b".snd" + struct.pack(">5I", 24, 200000, 99, 44100, 2) + bytes(200000))' "$d/unsupported.au"

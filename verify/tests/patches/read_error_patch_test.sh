@@ -34,7 +34,7 @@ for side in alone keepalive; do
   fi
   apply "$T/$side" > "$T/$side.log" 2>&1; check $? "$side: the patches apply"
   for f in $FILES; do
-    case "$f" in http.c) m=MAK_HTTP_READ_ERRORS_V3 ;; *) m=MAK_SEGMENT_SKIPS_V1 ;; esac
+    case "$f" in http.c) m=MAK_HTTP_READ_ERRORS_V9 ;; *) m=MAK_SEGMENT_SKIPS_V3 ;; esac
     grep -q "$m" "$T/$side/libavformat/$f"; check $? "$side: $f carries $m"
   done
   cp -a "$T/$side" "$T/$side.before"
@@ -47,7 +47,11 @@ python3 - "$T/alone/libavformat" "$ROOT/patches/mpv/shared/patch_read_error.py" 
 import re, sys
 d, mpv = sys.argv[1], open(sys.argv[2]).read()
 read = set(re.findall(r'av_opt_get_int\([^"]*"(\w+)"', mpv))
-assert read == {'skipped_segments'}, f'patch_read_error.py reads {read}'
+assert read == {'skipped_segments', 'mak_retry_after'}, f'patch_read_error.py reads {read}'
+t = open(f'{d}/http.c').read()
+assert re.search(r'\{ "mak_retry_after", "[^"]*", OFFSET\(retry_after\), AV_OPT_TYPE_UINT,'
+                 r'[^}]*\}[^}]*AV_OPT_FLAG_EXPORT \| AV_OPT_FLAG_READONLY \}', t), \
+    'http.c: no exported read-only option mak_retry_after on retry_after'
 for f in ('hls.c', 'dashdec.c'):
     t = open(f'{d}/{f}').read()
     m = re.search(r'\{"(\w+)", "[^"]*",\s*OFFSET\(skipped_segments\), AV_OPT_TYPE_INT64,'
@@ -55,7 +59,7 @@ for f in ('hls.c', 'dashdec.c'):
     assert m, f'{f}: no exported read-only option on skipped_segments'
     assert m.group(1) in read, f'{f} exports {m.group(1)}, mpv reads {read}'
 PY
-check $? "hls.c and dashdec.c export the read-only option patch_read_error.py reads"
+check $? "hls.c, dashdec.c and http.c export the read-only options patch_read_error.py reads"
 
 # verify_binaries.sh finds each patched file in the binaries: one of its
 # FFmpeg markers is in the patched file and not in the pristine one.
@@ -69,6 +73,49 @@ for f in files:
     assert any(m in new and m not in old for m in markers), f'{f}: no marker of verify_binaries.sh'
 PY
 check $? "verify_binaries.sh has a marker for each patched file (http.c, hls.c, dashdec.c)"
+
+# A segment that failed with a code patch_open_error.py classes as the
+# content of a network file (mak_open_cause 2) is skipped, not held for the
+# network: the kit would wait for ever on a file that opening alone would
+# have moved past. The two functions, compiled together, over the codes
+# the open classes.
+{
+  echo '#include <stdbool.h>'
+  echo '#include <stdio.h>'
+  # The insert of open_error up to the end of mak_open_cause().
+  sed '/^static int mak_open_cause/,$!b;/^}/q' "$ROOT/patches/mpv/shared/open_error/open_cause_insert.c"
+  sed -n '/^static int mak_segment_held/,/^}/p' "$T/alone/libavformat/hls.c"
+  cat <<'C'
+int main(void)
+{
+    const int codes[] = {AVERROR_EXIT, AVERROR_EOF, AVERROR_INVALIDDATA,
+        AVERROR_HTTP_BAD_REQUEST, AVERROR_HTTP_UNAUTHORIZED, AVERROR_HTTP_FORBIDDEN,
+        AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_OTHER_4XX, AVERROR_HTTP_SERVER_ERROR,
+        AVERROR_PROTOCOL_NOT_FOUND, AVERROR_DEMUXER_NOT_FOUND, AVERROR(ENOENT),
+        AVERROR(ENOTDIR), AVERROR(EISDIR), AVERROR(ENOMEM), AVERROR(EINVAL),
+        AVERROR(ENOSYS), AVERROR(EACCES), AVERROR(EPERM), AVERROR(ECONNREFUSED),
+        AVERROR(ECONNRESET), AVERROR(ETIMEDOUT), AVERROR(EIO)};
+    int bad = 0;
+    for (unsigned n = 0; n < sizeof codes / sizeof codes[0]; n++) {
+        int cause = mak_open_cause(codes[n], true, false);
+        int held = mak_segment_held(codes[n], 0);
+        if (cause == MAK_OPEN_CAUSE_CONTENT && held) {
+            printf("code %d: content at the open, held as a segment\n", codes[n]);
+            bad++;
+        }
+        if ((cause == MAK_OPEN_CAUSE_NETWORK || cause == MAK_OPEN_CAUSE_SERVER) && !held) {
+            printf("code %d: the network at the open, skipped as a segment\n", codes[n]);
+            bad++;
+        }
+    }
+    return bad != 0;
+}
+C
+} > "$T/segment_cause.c"
+${CC:-gcc} -o "$T/segment_cause" "$T/segment_cause.c" -I"$REF" > "$T/segment_cause.log" 2>&1 &&
+  "$T/segment_cause" >> "$T/segment_cause.log" 2>&1
+check $? "a segment is held for the network as the open is (mak_segment_held, mak_open_cause)"
+[[ -s "$T/segment_cause.log" ]] && cat "$T/segment_cause.log"
 
 if (( fails > 0 )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

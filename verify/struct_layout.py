@@ -35,6 +35,7 @@ STRUCTS = {
         "reason", "error", "playlist_entry_id", "playlist_insert_id",
         "playlist_insert_num_entries", "mak_read_error",
         "mak_skipped_segments", "mak_duration", "mak_position",
+        "mak_open_cause", "mak_open_error", "mak_open_retry_after",
     ],
     "mpv_event_property": ["name", "format", "data"],
     "mpv_event_log_message": ["prefix", "level", "text", "log_level"],

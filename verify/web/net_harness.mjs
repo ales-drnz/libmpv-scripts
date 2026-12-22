@@ -445,6 +445,7 @@ export async function runNetHarness(factory, env, log) {
     const e = await l.ended;
     check(e && e.reason === END.ERROR && now() - l.t0 < 3000, 'status404.error', `${(now() - l.t0).toFixed(1)} ms`);
     check(logs(core, /HTTP 404/).length > 0, 'status404.message', logs(core, /webio/).slice(0, 2).join(' | '));
+    check(e && e.openCause === 2, 'status404.content', String(e && e.openCause));
   });
   if (env.browser) {
     await run('nocors', async (core) => {
@@ -452,6 +453,8 @@ export async function runNetHarness(factory, env, log) {
       const e = await l.ended;
       check(e && e.reason === END.ERROR && now() - l.t0 < 3000, 'nocors.error', `${(now() - l.t0).toFixed(1)} ms`);
       check(logs(core, /CORS/).length > 0, 'nocors.message', logs(core, /webio/).slice(0, 2).join(' | '));
+      // patch_open_error.py: blocked, not the network (the server answers).
+      check(e && e.openCause === 3, 'nocors.blocked', String(e && e.openCause));
     });
     await run('cross_cors', async (core) => {
       const l = await load(core, `${env.cross}/media/range/long_60s.flac?cors=1&tag=xc`);

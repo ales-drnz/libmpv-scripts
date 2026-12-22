@@ -15,15 +15,16 @@
 # Verifies, for each libmpv (per platform / per arch):
 #   1.  File format / arch matches platform expectation
 #   2.  Exactly 54 mpv_* and 9 mak_pcm_* exports, zero leaks
-#   3.  Patched mpv properties present (all 22: prefetch-state,
+#   3.  Patched mpv properties present (all 26: prefetch-state,
 #       -cache-duration, -open-filename and -playlist-entry-id,
 #       audio-output-state, embedded-cover-art-data and -mime,
 #       pcm-tap-frame, audio-tap-frames, analyzer-taps, waveform-data and
 #       -enabled, waveform-duration-hint, duration-estimated,
 #       loudness-scan-data and -enabled, af-command-saves-args and
 #       -replays-graphs,
-#       demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields
-#       and keep-open-parked)
+#       demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields,
+#       keep-open-parked, network-hold, network-held,
+#       network-unresolved and demuxer-read-retry)
 #   4.  FFmpeg patches present (libsmb2 protocol, mak_frag_editlist of mov,
 #       the segment count of HLS and DASH, filter bounds)
 #   5.  Required audio decoder whitelist sample present

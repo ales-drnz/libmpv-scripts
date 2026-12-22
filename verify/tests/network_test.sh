@@ -12,7 +12,8 @@
 # demuxers and the aac decoder, with patch_ffmpeg_libsmb2.py,
 # patch_ffmpeg_embed_cacert.py, patch_ffmpeg_advanced_editlist.py,
 # patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py and
-# patch_ffmpeg_hls_keepalive.py and patch_ffmpeg_tls_extra_ca.py applied.
+# patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py and
+# patch_ffmpeg_open_errors.py applied.
 # Then it runs, each mode in its own process:
 #   - smb_url_test: the URL handling of libsmb2.c, password and percent
 #     decoding (F85, F86);
@@ -22,6 +23,9 @@
 #   - smb_client_test: opens, reads and stops against impacket's server
 #     (smb_server.py, one per mode, stopped with SIGSTOP), and a TCP connect
 #     slowed by slow_connect.py (F83, F84, F85);
+#   - open_errors_test: a refused certificate and a name that did not
+#     resolve get codes of their own, and http does not open again on them
+#     (patch_ffmpeg_open_errors.py), against openssl s_server;
 #   - read_errors_test: an HTTP body cut short ends with EIO when the
 #     reconnect gets an error reply or a chunked stream stops before its
 #     last chunk (with Accept-Ranges too, its resume refused), and the HLS
@@ -58,7 +62,10 @@
 # DISABLED_PATCHES=read_error leaves out patch_ffmpeg_http_read_errors.py and
 # patch_ffmpeg_segment_skips.py, to see read_errors_test fail without them
 # (advanced_editlist the same for editlist_test dash, hls_keepalive for
-# hls_keepalive_test custom-pb).
+# hls_keepalive_test custom-pb, open_error for open_errors_test).
+# COVERAGE=1 builds FFmpeg with gcov too (--coverage): the tests add their
+# counts to the .gcda files of the build dir, which verify/tests/coverage.sh
+# --ffmpeg reads. Use a work dir of its own.
 # About two minutes at JOBS=4, half of it building.
 #
 # Usage: bash verify/tests/network_test.sh [--reuse] <work dir> [test[:mode,...] ...]
@@ -92,10 +99,11 @@ DISABLED_PATCHES="$WANT_DISABLED"
 CASES=(
   "smb_url_test strip decode parse"
   "tls_roots_test verify"
-  "smb_client_test open dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
+  "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
-  "read_errors_test http-refused http-resume http-nolength http-nolength-norange chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-cut dash-ok dash-404 dash-cut"
+  "open_errors_test tls https dns dns-reconnect refused denied"
+  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -125,12 +133,14 @@ RUNS="$WORK/runs" BIN="$WORK/bin" PREFIX="$WORK/prefix" FFPREFIX="$WORK/ffprefix
 SRC="$WORK/src/ffmpeg-$FFMPEG_VERSION" BLD="$WORK/build/ffmpeg" SHARE="$WORK/share"
 rm -rf "$RUNS"; mkdir -p "$RUNS" "$BIN" "$WORK/src"
 ASAN=(-fsanitize=address -fno-omit-frame-pointer)
+COVER=()
+[[ "${COVERAGE:-0}" == 1 ]] && COVER=(--extra-cflags=--coverage --extra-ldflags=--coverage)
 
 # ── Sources ──────────────────────────────────────────────────────────────────
 TARBALL="$WORK/src/ffmpeg-$FFMPEG_VERSION.tar.gz"
 [[ -s "$TARBALL" || -z "${FFMPEG_TARBALL:-}" ]] || cp "$FFMPEG_TARBALL" "$TARBALL"
 download "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "$TARBALL" || exit 1
-download_git "https://github.com/sahlberg/libsmb2.git" "$WORK/src/libsmb2" "v$LIBSMB2_VERSION" || exit 1
+download_git "https://github.com/sahlberg/libsmb2.git" "$WORK/src/libsmb2" "$LIBSMB2_TAG" || exit 1
 
 echo "FFmpeg $FFMPEG_VERSION, libsmb2 $LIBSMB2_VERSION, $("$CC" --version | head -1)," \
   "$(openssl version 2>/dev/null || echo 'no openssl command')"
@@ -155,15 +165,17 @@ if [[ ! -f "$BLD/config.h" ]]; then
   rm -rf "$SRC" "$BLD" "$FFPREFIX" "$WORK/pristine"
   tar -xzf "$TARBALL" -C "$WORK/src" || die "cannot extract $TARBALL"
   mkdir -p "$WORK/pristine" "$BLD"
-  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
+  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
+  for f in error.h error.c; do cp "$SRC/libavutil/$f" "$WORK/pristine/"; done
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" \
     > "$WORK/logs/patch.log" 2>&1 || { cat "$WORK/logs/patch.log"; die "patch_ffmpeg_libsmb2.py failed"; }
   ( cd "$BLD" && "$SRC/configure" --prefix="$FFPREFIX" --cc="$CC" --toolchain="$TOOLCHAIN" \
       --disable-everything --disable-autodetect --disable-programs --disable-doc \
       --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
       --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 \
-      --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,libsmb2 \
-      --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac
+      --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
+      --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac \
+      "${COVER[@]}"
   ) > "$WORK/logs/configure.log" 2>&1 || { tail -30 "$WORK/logs/configure.log"; die "FFmpeg configure failed"; }
 fi
 # The patches of the tree under test, every run: libsmb2.c is copied again,
@@ -171,7 +183,8 @@ fi
 # keeps them newer than their objects, so make rebuilds them).
 { python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" &&
   touch "$SRC/libavformat/libsmb2.c" &&
-  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
+  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
+  for f in error.h error.c; do cp "$WORK/pristine/$f" "$SRC/libavutil/$f"; done &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_embed_cacert.py" "$SRC" &&
   if patch_on tls_extra_ca; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_tls_extra_ca.py" "$SRC"
@@ -179,12 +192,18 @@ fi
   if patch_on advanced_editlist; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_advanced_editlist.py" "$SRC"
   fi &&
+  if patch_on dash_keepalive; then
+    python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_dash_keepalive.py" "$SRC"
+  fi &&
   if patch_on read_error; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_http_read_errors.py" "$SRC" &&
       python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_segment_skips.py" "$SRC"
   fi &&
   if patch_on hls_keepalive; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_hls_keepalive.py" "$SRC"
+  fi &&
+  if patch_on open_error; then
+    python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_open_errors.py" "$SRC"
   fi
 } > "$WORK/logs/patch.log" 2>&1 || { cat "$WORK/logs/patch.log"; die "the FFmpeg patches failed"; }
 [[ -n "$DISABLED_PATCHES" ]] && echo "disabled patches: $DISABLED_PATCHES"
@@ -245,7 +264,7 @@ trap cleanup EXIT
 compile() { # compile <test> [flags...]: builds $BIN/<test>, 0 on success
   local t="$1"; shift
   # shellcheck disable=SC2046
-  "$CC" -g -O1 "${ASAN[@]}" "$@" "$HERE/$t.c" -o "$BIN/$t" \
+  "$CC" -g -O1 "${ASAN[@]}" ${COVER[0]:+--coverage} "$@" "$HERE/$t.c" -o "$BIN/$t" \
     $(pkg-config --static --cflags --libs libavformat libsmb2) -lpthread > "$RUNS/$t.cc.log" 2>&1 && return
   echo "FAIL $t: does not compile"; sed 's/^/     /' "$RUNS/$t.cc.log" | head -20
   FAILED+=("$t (compile)")
@@ -291,12 +310,39 @@ run_tls() {
   report "tls_roots_test verify" "$r" "$RUNS/tls_roots_test-verify.log"
 }
 
+run_open_errors() {
+  local t="$RUNS/open" port closed srv m r
+  compile open_errors_test -Wl,--wrap=connect || return
+  mkdir -p "$t"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+    -subj /CN=network-test -addext subjectAltName=IP:127.0.0.1 \
+    -keyout "$t/key.pem" -out "$t/cert.pem" > "$t/req.log" 2>&1 &&
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+    -subj /CN=other -keyout "$t/other_key.pem" -out "$t/other.pem" >> "$t/req.log" 2>&1 || {
+    echo "FAIL open_errors_test: no test certificates"; FAILED+=("open_errors_test"); return; }
+  port="$(free_port)" closed="$(free_port)"
+  openssl s_server -accept "127.0.0.1:$port" -cert "$t/cert.pem" -key "$t/key.pem" -quiet \
+    > "$t/server.log" 2>&1 &
+  srv=$!; echo "$srv" >> "$PIDS"
+  wait_port "$port" || echo "openssl s_server did not start on port $port" >> "$t/server.log"
+  for m in "$@"; do
+    timeout 120 "$BIN/open_errors_test" "$m" "$port" "$closed" "$t/other.pem" \
+      > "$RUNS/open_errors_test-$m.log" 2>&1; r=$?
+    report "open_errors_test $m" "$r" "$RUNS/open_errors_test-$m.log"
+  done
+  kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
+}
+
 # smb_mode <mode>[@<timeout in s>]: one mode against its own server; the
 # exit code goes to <log>.rc.
 smb_mode() {
-  local mode="${1%@*}" tmo="-" log="$RUNS/smb_client_test-$1.log" port srv proxy url file="" r
+  local mode="${1%@*}" tmo="-" log="$RUNS/smb_client_test-$1.log" port srv proxy url file="" lie="" r
   [[ "$1" == *@* ]] && tmo="${1#*@}000000"
-  "$SMB_PYTHON" -I "$HERE/smb_server.py" "$SHARE" > "$log.server" 2>&1 &
+  case "$mode" in
+    badname) lie=0x7fffffff ;;
+    nodata) lie=nodata ;;
+  esac
+  "$SMB_PYTHON" -I "$HERE/smb_server.py" "$SHARE" ${lie:+"$lie"} > "$log.server" 2>&1 &
   srv=$!; echo "$srv" >> "$PIDS"
   if ! wait_line "$log.server" '^ready'; then
     echo "RESULT FAIL: smb_server.py did not start" > "$log"; echo 1 > "$log.rc"; return
@@ -305,6 +351,8 @@ smb_mode() {
   url="smb2://u:p@127.0.0.1:$port/SHARE/long.wav"
   case "$mode" in
     open) url="smb2://127.0.0.1:$port/SHARE/a@b.wav" ;;
+    missing) url="smb2://u:p@127.0.0.1:$port/SHARE/missing.wav" ;;
+    refused) url="smb2://u:p@127.0.0.1:$(free_port)/SHARE/long.wav" ;;
     dir) url="smb2://u:p@127.0.0.1:$port/SHARE/" ;;
     sum) file="$SHARE/long.wav" ;;
     slow-open)
@@ -316,6 +364,9 @@ smb_mode() {
   SMB_SERVER_PID="$srv" timeout 120 "$BIN/smb_client_test" "$mode" "$url" "$tmo" ${file:+"$file"} > "$log" 2>&1
   r=$?
   kill -CONT "$srv" 2> /dev/null; kill "$srv" ${proxy:-} 2> /dev/null; wait "$srv" ${proxy:-} 2> /dev/null
+  if [[ -n "$lie" ]] && ! grep -q '^lied' "$log.server"; then
+    echo "RESULT FAIL: smb_server.py told no lie" > "$log"; r=1
+  fi
   echo "$r" > "$log.rc"
 }
 
@@ -352,9 +403,19 @@ read_errors_mode() {
   local m="$1" log="$RUNS/read_errors_test-$1.log" port srv r opts=()
   case "$m" in
     http-refused) opts=(233287) ;;
+    http-gone) opts=(233287 refuse=404) ;;
+    http-retryafter) opts=(233287 refuse=503 retryafter=9) ;;
+    http-retryafter-huge) opts=(233287 refuse=503 retryafter=4294967295) ;;
+    http-openrefused) opts=(s503=data.bin retryafter=9) ;;
     http-resume) opts=(233287 resume) ;;
     http-nolength) opts=(nolength) ;;
     http-nolength-norange) opts=(nolength norange) ;;
+    http-nolength-cut) opts=(233287 nolength resume) ;;
+    http-nolength-norange-cut) opts=(233287 nolength norange) ;;
+    http-nolength-fakerange) opts=(nolength fakerange) ;;
+    http-nolength-fakerange-reset) opts=(233287 nolength fakerange reset) ;;
+    http-nolength-503body) opts=(233287 nolength resume refuseonce=19) ;;
+    http-nolength-outage) opts=(233287 nolength outage) ;;
     chunked-ok) opts=(chunked) ;;
     chunked-between) opts=(233287 chunked between) ;;
     chunked-mid) opts=(233287 chunked close) ;;
@@ -363,9 +424,18 @@ read_errors_mode() {
     ranged-resume) opts=(233287 chunked ranges resume) ;;
     ranged-ok|ranged-seek) opts=(chunked ranges) ;;
     hls-404) opts=(missing=seg2.ts) ;;
-    hls-cut) opts=(cutfile=seg2.ts) ;;
+    hls-badchunk) opts=(badchunk=seg2.ts) ;;
+    hls-cut|hls-skip) opts=(cutfile=seg2.ts) ;;
+    hls-outage) opts=(outagefrom=seg2.ts) ;;
+    hls-fmp4-outage) opts=(outagefrom=f2.m4s) ;;
+    hls-aac-outage) opts=(outagefrom=a2.aac) ;;
+    hls-live) opts=(live=live.m3u8 outageat=4 outagefor=3) ;;
+    hls-live-fmp4) opts=(live=livef.m3u8 outageat=4 outagefor=3) ;;
+    hls-live-503) opts=(live=live.m3u8 outageat=4 outagefor=2 outagecode=503 outageonly=.ts) ;;
+    hls-live-403) opts=(live=live.m3u8 outageat=4 outagefor=2 outagecode=403 outageonly=.m3u8) ;;
     dash-404) opts=(missing=chunk3.m4s) ;;
-    dash-cut) opts=(cutfile=chunk3.m4s) ;;
+    dash-cut|dash-hold) opts=(cutfile=chunk3.m4s) ;;
+    dash-outage) opts=(outagefrom=chunk3.m4s) ;;
   esac
   port="$(free_port)"
   python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" "$port" 10000000 "${opts[@]}" \
@@ -379,13 +449,13 @@ read_errors_mode() {
   if [[ "$m" == chunked-* ]] && (( $(grep -c '^GET' "$log.http") != 1 )); then
     echo "FAIL one request to the live stream ($(grep -c '^GET' "$log.http"))" >> "$log"; r=1
   fi
-  report "read_errors_test $m" "$r" "$log"
+  echo "$r" > "$log.rc"
 }
 
 run_read_errors() {
-  local d="$WORK/errors" m
+  local d="$WORK/errors" m bg=()
   compile read_errors_test || return
-  if [[ ! -f "$d/d.mpd" ]]; then
+  if [[ ! -f "$d/livef.m3u8" ]]; then
     rm -rf "$d"; mkdir -p "$d"
     {
       python3 -c 'import random, sys; open(sys.argv[1], "wb").write(random.Random(1).randbytes(466574))' \
@@ -395,12 +465,38 @@ run_read_errors() {
         -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8" &&
       ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=4" \
         -ac 2 -c:a aac -b:a 128k -f dash -seg_duration 1 -use_template 1 -use_timeline 0 \
-        -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' "$d/d.mpd"
+        -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' "$d/d.mpd" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=4" \
+        -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod -hls_segment_type fmp4 \
+        -hls_fmp4_init_filename finit.mp4 -hls_segment_filename "$d/f%d.m4s" "$d/f.m3u8" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=4" \
+        -ac 2 -c:a aac -b:a 128k -f segment -segment_time 1 -segment_format adts \
+        -segment_list "$d/a.m3u8" -segment_list_type m3u8 "$d/a%d.aac" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=40" \
+        -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
+        -hls_segment_filename "$d/l%d.ts" "$d/live.m3u8" &&
+      ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=40" \
+        -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod -hls_segment_type fmp4 \
+        -hls_fmp4_init_filename linit.mp4 -hls_segment_filename "$d/lf%d.m4s" "$d/livef.m3u8"
     } > "$WORK/logs/errors_fixtures.log" 2>&1 || {
       tail -5 "$WORK/logs/errors_fixtures.log"; echo "FAIL read_errors_test: no fixtures"
       FAILED+=("read_errors_test (fixtures)"); return; }
   fi
-  for m in "$@"; do read_errors_mode "$m"; done
+  # The live modes play for 12 s each and mostly wait: all at once. The
+  # others two at a time, so those that measure a time are not delayed.
+  local live=() n=0
+  for m in "$@"; do [[ "$m" == hls-live* ]] && { read_errors_mode "$m" & live+=("$!"); }; done
+  for m in "$@"; do
+    [[ "$m" == hls-live* ]] && continue
+    read_errors_mode "$m" & bg+=("$!")
+    n=$((n + 1))
+    if (( n % 2 == 0 )); then wait "${bg[@]}"; bg=(); fi
+  done
+  (( ${#bg[@]} + ${#live[@]} )) && wait "${bg[@]}" "${live[@]}"
+  for m in "$@"; do
+    report "read_errors_test $m" "$(cat "$RUNS/read_errors_test-$m.log.rc" 2> /dev/null || echo 1)" \
+      "$RUNS/read_errors_test-$m.log"
+  done
 }
 
 run_editlist() {
@@ -481,6 +577,7 @@ for c in "${CASES[@]}"; do
   case "$t" in
     smb_url_test) run_url "${modes[@]}" ;;
     tls_roots_test) run_tls ;;
+    open_errors_test) run_open_errors "${modes[@]}" ;;
     smb_client_test) run_smb "${modes[@]}" ;;
     read_errors_test) run_read_errors "${modes[@]}" ;;
     editlist_test) run_editlist "${modes[@]}" ;;

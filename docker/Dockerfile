@@ -46,7 +46,7 @@
 # The tag names the release, the digest (of the multi-arch index) is what is
 # pulled: a rebuilt ubuntu:24.04 enters with a commit that changes it. The
 # apt packages below are still the archive's current ones.
-FROM ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5 AS base
+FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 AS base
 
 ENV DEBIAN_FRONTEND=noninteractive
 

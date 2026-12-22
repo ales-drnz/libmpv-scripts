@@ -82,14 +82,6 @@ static void libsmb2_cb(struct smb2_context *smb2, int status,
     ctx->data   = command_data;
 }
 
-/* smb2_opendir_async gives its cb_data to the smb2dir, which free()s it,
- * so opendir gets a malloc'ed pointer to the context. */
-static void libsmb2_opendir_cb(struct smb2_context *smb2, int status,
-                               void *command_data, void *private_data)
-{
-    libsmb2_cb(smb2, status, command_data, *(LIBSMB2Context **)private_data);
-}
-
 /**
  * Run libsmb2's event loop until the call in flight completes, as its sync
  * calls do, but in waits of at most LIBSMB2_SLICE_MS with the interrupt
@@ -138,6 +130,27 @@ static int libsmb2_wait(URLContext *h, int64_t deadline)
         }
     }
     return 0;
+}
+
+/* The AVERROR of a failed connect or open, from status, what the call or
+ * the wait returned: the errno libsmb2 maps the NT status to, so that a
+ * client tells a missing file (ENOENT) or a share that refuses the user
+ * (EACCES) from the network (ECONNREFUSED, ETIMEDOUT, EIO of a dropped
+ * connection). A login refused is EACCES: libsmb2 maps it to ECONNREFUSED,
+ * the code of a host nothing answers on. Every status of libsmb2 is a
+ * negative errno, as AVERROR() makes one. */
+static int libsmb2_averror(LIBSMB2Context *ctx, int status)
+{
+    switch ((uint32_t)smb2_get_nterror(ctx->smb2)) {
+    case SMB2_STATUS_LOGON_FAILURE:
+    case SMB2_STATUS_WRONG_PASSWORD:
+    case SMB2_STATUS_ACCOUNT_RESTRICTION:
+    case SMB2_STATUS_PASSWORD_EXPIRED:
+    case SMB2_STATUS_ACCOUNT_DISABLED:
+    case SMB2_STATUS_ACCOUNT_LOCKED_OUT:
+        return AVERROR(EACCES);
+    }
+    return status < 0 ? status : AVERROR(EIO);
 }
 
 /* Starts a call with libsmb2_cb as its callback (ret is what the _async
@@ -376,7 +389,7 @@ static av_cold int libsmb2_connect(URLContext *h, struct smb2_url **out_url)
         if (ret != AVERROR_EXIT && ret != AVERROR(ETIMEDOUT)) {
             av_log(h, AV_LOG_ERROR, "Failed to connect to SMB2 share: %s\n",
                    smb2_get_error(ctx->smb2));
-            ret = AVERROR(EIO);
+            ret = libsmb2_averror(ctx, ret);
         }
         goto fail;
     }
@@ -427,8 +440,9 @@ static av_cold int libsmb2_open(URLContext *h, const char *url, int flags)
         if (ret != AVERROR_EXIT)
             av_log(h, AV_LOG_ERROR, "SMB2 file open failed: %s\n",
                    smb2_get_error(ctx->smb2));
+        ret = ret == AVERROR_EXIT ? ret : libsmb2_averror(ctx, ret);
         libsmb2_close(h);
-        return ret == AVERROR_EXIT ? ret : AVERROR(EIO);
+        return ret;
     }
     ctx->fh = ctx->data;
 
@@ -517,24 +531,14 @@ static int libsmb2_open_dir(URLContext *h)
 {
     LIBSMB2Context *ctx = h->priv_data;
     struct smb2_url *parsed_url = NULL;
-    LIBSMB2Context **token;
     int ret;
 
     if ((ret = libsmb2_connect(h, &parsed_url)) < 0)
         return ret;
 
-    /* calloc, not av_malloc: libsmb2 frees it, and on an early failure it
-     * may already have (a leak only if its own calloc failed). */
-    token = calloc(1, sizeof(*token));
-    if (!token) {
-        smb2_destroy_url(parsed_url);
-        libsmb2_close(h);
-        return AVERROR(ENOMEM);
-    }
-    *token = ctx;
     ctx->done = 0;
     ctx->data = NULL;
-    ret = smb2_opendir_async(ctx->smb2, parsed_url->path, libsmb2_opendir_cb, token);
+    ret = smb2_opendir_async(ctx->smb2, parsed_url->path, libsmb2_cb, ctx);
     ret = libsmb2_finish(h, ret, 0);
     smb2_destroy_url(parsed_url);
     ctx->dir = ret < 0 ? NULL : ctx->data;

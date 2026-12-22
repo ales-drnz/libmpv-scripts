@@ -10,6 +10,10 @@
 # on our machines only: neither the installer nor the sysroot is published.
 # Sourced; do not run directly.
 
+# Held at 11.2.0 (16-12-2026): 12.1.0 is a major release (11.4.0, 12.0.0
+# and 12.1.0 carry the same date on the releases page), and the Dockerfile
+# installs the same version and checksum. A move needs its own Build and a
+# run on the webOS emulator.
 WEBOS_NDK_VERSION="11.2.0"
 WEBOS_NDK_SHA256="3c93af87505a8771d5662cc4a15b596d46791e3c7d8a0cb9113fa8e846e15a42"
 WEBOS_NDK_TARGET="ca9v1-webosmllib32-linux-gnueabi"

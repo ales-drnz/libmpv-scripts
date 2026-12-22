@@ -117,6 +117,8 @@ struct mak_end_file {
     int64_t mak_skipped_segments;
     double mak_duration;
     double mak_position;
+    int mak_open_cause;
+    int mak_open_error;
 };
 
 // The skipped_segments of an HLS demuxer, when its FFmpeg has none (hls
@@ -426,7 +428,7 @@ int main(int argc, char **argv)
              "demuxer-read-error unavailable without a file (%s)", mpv_error_string(r));
     int64_t fields = 0;
     r = mpv_get_property(h, "mak-end-file-fields", MPV_FORMAT_INT64, &fields);
-    mt_check(r >= 0 && fields == 4, "mak-end-file-fields 4 without a file (%s, %lld)",
+    mt_check(r >= 0 && fields == 7, "mak-end-file-fields 7 without a file (%s, %lld)",
              mpv_error_string(r), (long long)fields);
     mpv_observe_property(h, 1, "demuxer-read-error", MPV_FORMAT_FLAG);
     mpv_observe_property(h, 2, "demuxer-skipped-segments", MPV_FORMAT_INT64);

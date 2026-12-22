@@ -30,7 +30,7 @@
  * removed or changed, the layout table below, the wakeup bridge, the API of
  * Module.makWebAudio or the makblob:// scheme. build_libmpv_web.sh writes
  * it into build_web.json, and the manifest lists it. */
-#define MAK_WEB_ABI 2
+#define MAK_WEB_ABI 3
 
 __attribute__((constructor)) static void mak_web_one_cpu(void)
 {
@@ -102,7 +102,8 @@ EMSCRIPTEN_KEEPALIVE int mak_web_abi_version(void)
     return MAK_WEB_ABI;
 }
 
-/* The four fields patch_read_error.py adds at the end of mpv_event_end_file.
+/* The seven fields patch_read_error.py adds at the end of mpv_event_end_file
+ * (four up to ABI 2).
  * build_libmpv_web.sh defines MAK_WEB_READ_ERROR when the archive has the
  * patch; without it the table gives 0 for each, where no field can sit. */
 #ifdef MAK_WEB_READ_ERROR
@@ -110,11 +111,17 @@ EMSCRIPTEN_KEEPALIVE int mak_web_abi_version(void)
 #define MAK_WEB_END_FILE_SKIPPED offsetof(mpv_event_end_file, mak_skipped_segments)
 #define MAK_WEB_END_FILE_DURATION offsetof(mpv_event_end_file, mak_duration)
 #define MAK_WEB_END_FILE_POSITION offsetof(mpv_event_end_file, mak_position)
+#define MAK_WEB_END_FILE_OPEN_CAUSE offsetof(mpv_event_end_file, mak_open_cause)
+#define MAK_WEB_END_FILE_OPEN_ERROR offsetof(mpv_event_end_file, mak_open_error)
+#define MAK_WEB_END_FILE_OPEN_RETRY offsetof(mpv_event_end_file, mak_open_retry_after)
 #else
 #define MAK_WEB_END_FILE_READ_ERROR 0
 #define MAK_WEB_END_FILE_SKIPPED 0
 #define MAK_WEB_END_FILE_DURATION 0
 #define MAK_WEB_END_FILE_POSITION 0
+#define MAK_WEB_END_FILE_OPEN_CAUSE 0
+#define MAK_WEB_END_FILE_OPEN_ERROR 0
+#define MAK_WEB_END_FILE_OPEN_RETRY 0
 #endif
 
 /* sizeof and offsetof of the structs the JS side reads, in this order. The
@@ -138,6 +145,8 @@ EMSCRIPTEN_KEEPALIVE const int *mak_web_layout(void)
         offsetof(mpv_event_end_file, playlist_insert_num_entries),
         MAK_WEB_END_FILE_READ_ERROR, MAK_WEB_END_FILE_SKIPPED,
         MAK_WEB_END_FILE_DURATION, MAK_WEB_END_FILE_POSITION,
+        MAK_WEB_END_FILE_OPEN_CAUSE, MAK_WEB_END_FILE_OPEN_ERROR,
+        MAK_WEB_END_FILE_OPEN_RETRY,
         sizeof(mpv_event_hook), offsetof(mpv_event_hook, id),
         -1,
     };

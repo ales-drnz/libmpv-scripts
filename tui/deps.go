@@ -193,7 +193,7 @@ func dependencyCatalog() []Dep {
 		{
 			Name:     "libsmb2",
 			EnvVar:   "LIBSMB2_VERSION",
-			Version:  "6.0.0",
+			Version:  "6.3.2",
 			License:  "LGPL-2.1+",
 			Category: "Network / TLS",
 			Purpose:  "SMB2/3 client for NAS playback",

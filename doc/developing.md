@@ -38,6 +38,52 @@ Each script states its problem and its fix in its docstring; a new one does
 the same. Every script takes `--check` (all the checks, nothing written) and
 `--list-anchors`.
 
+### The network patches
+
+Seven patches tell a client what happened to a file on the network, and
+the player of mpv_audio_kit builds its recovery on them:
+
+- `patch_read_error.py`: the reading stopped on an error
+  (`demuxer-read-error`, `mak_read_error` of END_FILE), also a seek of
+  the demuxer that failed on the network;
+- `patch_open_error.py`: why a file failed to open, in `mak_open_cause`
+  and `mak_open_error` of END_FILE (network, content, blocked, server), and
+  the Retry-After of the refusal in `mak_open_retry_after`;
+- `patch_network_hold.py`: with `network-hold`, a read error is no end of
+  the file: the reading waits where it stopped, the decoder keeps its
+  state, and the player waits for the cache once it played out
+  (`network-held`). `demuxer-read-retry` reads on from the end of the
+  cache with no seek, so the playback goes on sample for sample. Only the
+  network, a block (401, 403) and the server (5xx) are held: a 404 or data
+  the demuxer cannot parse ends the file, and so does any error of a demuxer
+  whose stream read well. One retry runs at a time: `demuxer-read-retry`
+  reads yes and refuses another until it ends. `demuxer-read-cause` and
+  `demuxer-retry-after` tell the client why it waits and how long the
+  server asked it to. A failed open leaves the core idle on the playlist
+  instead of moving on. A client that gives the URL of a file in its
+  `on_load` hook sets `network-unresolved` there when it could not learn
+  it: the failed open then counts as the network. Each file starts
+  with it off.
+  It is a property, set after the core is initialized: as an option before
+  that, it is refused with no message;
+- `patch_ffmpeg_http_read_errors.py`: a body cut short ends with the HTTP
+  error of its last resume, and `mak_retry_after` tells its Retry-After;
+- `patch_ffmpeg_segment_skips.py`: an HLS or DASH segment lost to the
+  network ends the reading with the error instead of being skipped, when
+  the option `mak_network_hold` of the demuxer is on: `network-hold` sets
+  it. Off, the segment is skipped and counted, as upstream skips it;
+- `patch_ffmpeg_open_errors.py`: a refused certificate, a name that does
+  not resolve and a connection the system does not allow get codes of their
+  own, which `mak_open_cause` reads;
+- `patch_seek_while_loading.py`: a seek sent while a file opens is made as
+  its playback starts, which the kit uses to go on from a point.
+
+`network_hold_test`, `open_error_test` and `read_error_test` cover them,
+against a local server that cuts, refuses or goes down. A change to what
+one of them reports changes what the kit reads: raise the marker. A new
+field of END_FILE changes its layout, which `verify/struct_layout.py`
+measures for the release and the kit checks its FFI structs against.
+
 ## Testing a patch
 
 A fix starts with a test that fails without it.
@@ -54,7 +100,9 @@ MEMCHECK=1 bash verify/tests/native/run.sh <memcheck work dir>    # under valgri
 ```
 
 The first run downloads mpv and FFmpeg and builds libmpv, a few minutes;
-`--reuse` keeps them. `DISABLED_PATCHES` builds without a patch, to see
+`--reuse` keeps them. It keeps the patched libmpv too: after an edit to a
+patch script, delete `<work dir>/build/libmpv.so` so the run patches and
+builds again, or the tests run the old library. `DISABLED_PATCHES` builds without a patch, to see
 its test fail. `UBSAN=1` also builds libmpv and the tests with two checks of
 UndefinedBehaviorSanitizer, a signed integer overflow and a float out of
 the range of the integer it is cast to: either stops the test. A work dir

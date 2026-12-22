@@ -1,4 +1,4 @@
-/* MAK_READ_ERROR_PATCH_V3 ─── read-only flag: the reading of the current
+/* MAK_READ_ERROR_PATCH_V6 ─── read-only flag: the reading of the current
  * file stopped on a read error (a connection that dropped, a server that
  * closed before the length it announced) and not at the file's real end.
  * It turns yes when the demuxer stops reading, ahead of eof-reached. A
@@ -18,7 +18,7 @@ static int mp_property_demuxer_read_error(void *ctx, struct m_property *prop,
     return m_property_bool_ro(action, arg, s.mak_read_error);
 }
 
-/* MAK_READ_ERROR_PATCH_V3 ─── read-only int64: the segments of an HLS or
+/* MAK_READ_ERROR_PATCH_V6 ─── read-only int64: the segments of an HLS or
  * DASH stream that were lost to an error since the file was opened, in
  * whole (the segment did not open and was skipped) or in part (its reading
  * ended on a read error). 0 for every other format, and always 0 with an
@@ -39,14 +39,15 @@ static int mp_property_demuxer_skipped_segments(void *ctx,
 }
 
 
-/* MAK_READ_ERROR_PATCH_V3 ─── read-only int64: how many mak_ fields
- * MPV_EVENT_END_FILE carries, 4 (mak_read_error, mak_skipped_segments,
- * mak_duration, mak_position). A client reads a field only when its
+/* MAK_READ_ERROR_PATCH_V6 ─── read-only int64: how many mak_ fields
+ * MPV_EVENT_END_FILE carries, 7 (mak_read_error, mak_skipped_segments,
+ * mak_duration, mak_position, mak_open_cause, mak_open_error,
+ * mak_open_retry_after; 4 up to libmpv-r29). A client reads a field only when its
  * number is within this one; a libmpv without the property has 2 (r20:
  * the first two, with demuxer-read-error) or none. Available without a
  * file. */
 static int mp_property_mak_end_file_fields(void *ctx, struct m_property *prop,
                                            int action, void *arg)
 {
-    return m_property_int64_ro(action, arg, 4);
+    return m_property_int64_ro(action, arg, 7);
 }

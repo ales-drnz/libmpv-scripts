@@ -59,7 +59,6 @@ esac
 
 # ── Windows-only dependency versions (centralised ones live in _versions.sh) ──
 EXPAT_VERSION="${EXPAT_VERSION:-${LIBEXPAT_VERSION}}"
-LIBSMB2_TAG="${LIBSMB2_TAG:-v${LIBSMB2_VERSION}}"
 
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 

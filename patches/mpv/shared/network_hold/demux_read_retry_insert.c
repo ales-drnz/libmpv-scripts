@@ -1,0 +1,59 @@
+
+/* MAK_NETWORK_HOLD_PATCH_V3 ─── tries the read again after a read error,
+ * from the end of the cache, while the playback goes on from the cache or
+ * waits for it: the low level demuxer seeks to the end of the cached
+ * range, as a seek of the reader into that range does (execute_cache_seek),
+ * and execute_seek arms the stream to open the protocol again
+ * (patch_read_error.py) and ends the wait (mak_stalled). The reader does
+ * not move: no seek of the player, no gap, the decoder untouched. The
+ * packets read again up to the last one the reader has are skipped
+ * (refreshing). Returns false, and does nothing, when the reading did not
+ * stop on a read error, a seek is already queued, an attempt before it has
+ * not given a packet or failed yet (mak_retrying), or the cached range has
+ * no known end (nothing read yet, or no seekable cache): the client seeks
+ * the player instead. */
+bool mak_demux_read_retry(struct demuxer *demuxer)
+{
+    struct demux_internal *in = demuxer->in;
+    mp_assert(demuxer == in->d_user);
+
+    mp_mutex_lock(&in->lock);
+    struct demux_cached_range *range = in->current_range;
+    bool ok = in->mak_read_error && !in->seeking && !in->mak_retrying && range &&
+              range->mak_read_error && range->seek_end != MP_NOPTS_VALUE;
+    if (ok) {
+        in->seeking = true;
+        in->mak_retrying = in->mak_resume = true;
+        in->seek_flags = SEEK_HR;
+        in->seek_pts = range->seek_end - 1.0;
+        for (int n = 0; n < in->num_streams; n++) {
+            struct demux_stream *ds = in->streams[n]->ds;
+            ds->refreshing = ds->selected;
+        }
+        in->reading = true;
+        MP_VERBOSE(in, "trying the read again from the end of the cache\n");
+        mp_cond_signal(&in->wakeup);
+    }
+    mp_mutex_unlock(&in->lock);
+    return ok;
+}
+
+/* MAK_NETWORK_HOLD_PATCH_V3 ─── network-hold for this demuxer: a read error
+ * short of the end waits (read_packet) instead of ending the file. Turned
+ * off while it waits, the next read fails with the error at once (the
+ * stream fails every read until a seek) and ends the file as without. */
+void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold)
+{
+    struct demux_internal *in = demuxer->in;
+
+    mp_mutex_lock(&in->lock);
+    in->mak_hold = hold;
+    if (!hold)
+        in->mak_feed_whole = false;
+    if (!hold && in->mak_stalled) {
+        in->mak_stalled = false;
+        in->reading = true;
+        mp_cond_signal(&in->wakeup);
+    }
+    mp_mutex_unlock(&in->lock);
+}
