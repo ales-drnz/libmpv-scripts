@@ -174,7 +174,7 @@ CASES=(
   "lib pcm_tap_test playback - ch up rate idle"
   "lib gapless_tail_test playback - park gyes last idle nogapless realtime pull"
   "lib gapless_chain_test playback - none lowpass equalizer alimiter afir two fail prefetch dynaudnorm last rate stop timepos"
-  "lib keep_open_park_test playback - pause park nopause stop unload afterend seekend"
+  "lib keep_open_park_test playback - pause park nopause stop unload afterend seekend position"
   "unit pcm_tap_idle_test - - idle slow pause quiet busy alloc nan"
   "unit tap_ring_test - - grow free flip rearm race nan stale"
   "tsan tap_tsan_test - - rearm race"
