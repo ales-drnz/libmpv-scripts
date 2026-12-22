@@ -67,6 +67,14 @@
 //             at its start (network-held yes, no END_FILE, time-pos never
 //             past 0.5 s); after /up a seek to 0 plays it from its start to
 //             its end (eof, no read error, past 5.5 s).
+//   seekmp4   na.m4a from the same server at 250 KB/s, sought to 5 s, far
+//             past what was read, while the first response goes on: the MP4
+//             demuxer seeks inside its read, and answers a seek that failed
+//             as broken data (mov.c, "partial file"), which V5 of read_error
+//             took for the content: END_FILE, and short.flac loaded. Held
+//             (demuxer-read-cause network), and held again after another seek
+//             with the server still away; after /up a seek plays it to its
+//             end (eof, no read error, past 5.5 s).
 //   live      n.aac, ADTS from a server that never tells the size
 //             (nolength of slow_http.py): mpv knows no duration, and the
 //             one it raises with each packet read must not make the cut
@@ -393,7 +401,7 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  "seekfail", "live", "adopt", "gapless", "gone", "blocked",
+                                  "seekfail", "seekmp4", "live", "adopt", "gapless", "gone", "blocked",
                                   "busy", "unhold", "prevblocked", "prevserver",
                                   "joined", "slowretry", "analysis", "demuxerr",
                                   "demuxerrhttp", "segments", "unresolved", NULL};
@@ -402,7 +410,7 @@ int main(int argc, char **argv)
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
-        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
+        fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|seekmp4|live|adopt|"
                 "gapless|gone|blocked|busy|unhold|prevblocked|prevserver|joined|"
                 "slowretry|analysis|demuxerr|demuxerrhttp|segments|unresolved "
                 "<fixtures> <tmpdir>\n",
@@ -419,7 +427,7 @@ int main(int argc, char **argv)
         m_unhold = !strcmp(mode, "unhold"), m_joined = !strcmp(mode, "joined"),
         m_slow = !strcmp(mode, "slowretry"), m_analysis = !strcmp(mode, "analysis"),
         m_demuxerr = !strncmp(mode, "demuxerr", 8), m_segments = !strcmp(mode, "segments"),
-        m_unresolved = !strcmp(mode, "unresolved");
+        m_unresolved = !strcmp(mode, "unresolved"), m_seekmp4 = !strcmp(mode, "seekmp4");
     // The cause of the file that prev holds, and what the server answers it.
     int prev_cause = !strcmp(mode, "prevblocked") ? 3 : !strcmp(mode, "prevserver") ? 4 : 1;
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
@@ -436,7 +444,7 @@ int main(int argc, char **argv)
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
                  m_content ? "s404.flac" : m_seekfail || m_joined ? "n.wav" : m_live ? "n.aac"
-                 : m_gapless ? "n.m4a" : "n.flac");
+                 : m_gapless ? "n.m4a" : m_seekmp4 ? "na.m4a" : "n.flac");
     snprintf(local, sizeof local, "%s/short.flac", argv[2]);
 
     char clean[1100], cut[1100];
@@ -831,6 +839,31 @@ int main(int argc, char **argv)
                  s.end[0].mak_read_error == 0 && s.end[0].mak_position > 5.5,
                  "n.wav to its end: eof, no read error, past 5.5 s (%.3f)",
                  s.ends ? s.end[0].mak_position : -1);
+    }
+
+    if (m_seekmp4) {
+        mt_wait_until(10, s.restarts >= 1, pump(h, 20, &s));
+        pump(h, 200, &s);
+        mt_cmd(h, "seek", "5", "absolute", NULL);
+        mt_wait_until(10, s.held == 1 || s.ends, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "held at the seek (held %d, %d END_FILE)",
+                 s.held, s.ends);
+        char *cause = mpv_get_property_string(h, "demuxer-read-cause");
+        mt_check(cause && !strcmp(cause, "network"), "the cause is the network (%s)",
+                 cause ? cause : "-");
+        mpv_free(cause);
+        mt_cmd(h, "seek", "4.5", "absolute", NULL);
+        pump(h, 1500, &s);
+        mt_check(flag_now(h, "network-held") == 1 && s.ends == 0,
+                 "held again after another seek (%d END_FILE)", s.ends);
+        mt_check(http_get(port, "/up"), "the server is back");
+        mt_cmd(h, "seek", "5", "absolute", NULL);
+        mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 5.5,
+                 "na.m4a to its end: eof, no read error, past 5.5 s (%.3f)",
+                 s.ends ? s.end[0].mak_position : -1);
+        mt_check(s.decode_errors == 0, "no decoder error (%d)", s.decode_errors);
     }
 
     if (m_open) {

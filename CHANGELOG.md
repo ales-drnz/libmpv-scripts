@@ -14,6 +14,7 @@
 **Fixed**
 - The read again after a read error holds back only the last packet, so the decoder gets no frame cut short. Patch `read_error`.
 - A seek of the demuxer that failed on the network is a read error. A WAV whose first seek failed played from the wrong byte and ended there. Patch `read_error`.
+- A seek in an MP4 past what was read, with the network away, waits instead of ending the file as broken. Patch `read_error`.
 - A live stream cut by the network is held, not ended. Patch `network_hold`.
 - A file prefetched before `network-hold` changed takes the new value. Patch `network_hold`.
 - The packet held back at a read error is not lost when the read goes on, which cost an M4A one frame. Patch `read_error`.

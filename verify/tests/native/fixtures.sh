@@ -89,6 +89,7 @@
 #   n.wav       6 s pink noise, 16 bit PCM in WAV (1058478 bytes), the
 #               start of its data past the stream's buffer once probed
 #   n.m4a       n.flac as AAC at 128 kb/s in MP4, moov first (65763 bytes)
+#   na.m4a      n.wav as ALAC in MP4, moov first (about 0.8 MB)
 #   n.aac       n.flac as ADTS AAC at 128 kb/s: read with no size, mpv
 #               knows no duration for it
 #   vbr.mp3     VBR MP3 without Xing header, 1.5 s of silence then 2.5 s of
@@ -248,6 +249,7 @@ d="$D/readerror"; mkdir -p "$d"
 [[ -f "$d/n.wav" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=6:seed=1" \
   -ac 2 -c:a pcm_s16le "$d/n.wav"
 [[ -f "$d/n.m4a" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -movflags +faststart "$d/n.m4a"
+[[ -f "$d/na.m4a" ]] || ff -i "$d/n.wav" -c:a alac -movflags +faststart "$d/na.m4a"
 [[ -f "$d/n.aac" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f adts "$d/n.aac"
 [[ -f "$d/vbr.mp3" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=4:seed=1" \
   -af "volume=enable='lt(t,1.5)':volume=0" -ac 2 -c:a libmp3lame -q:a 6 -write_xing 0 "$d/vbr.mp3"

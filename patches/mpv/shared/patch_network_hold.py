@@ -403,7 +403,7 @@ SEEK_CLEAR_NEW = SEEK_CLEAR + (
     '    in->mak_stalled = false; // ' + MARKER + ': the seek reads again\n'
 )
 
-READER_STATE = '        .mak_read_error = in->mak_read_error, // MAK_READ_ERROR_PATCH_V5\n'
+READER_STATE = '        .mak_read_error = in->mak_read_error, // MAK_READ_ERROR_PATCH_V6\n'
 
 READER_STATE_NEW = READER_STATE + (
     '        // ' + MARKER + ': not while a seek that reads again is queued.\n'
@@ -491,7 +491,7 @@ LAVF_OPTS_NEW = (
 LAVF_READ = (
     '    AVPacket *pkt = av_packet_alloc();\n'
     '    MP_HANDLE_OOM(pkt);\n'
-    '    // MAK_READ_ERROR_PATCH_V5: a packet held back'
+    '    // MAK_READ_ERROR_PATCH_V6: a packet held back'
 )
 
 LAVF_READ_NEW = '    mak_apply_hold(demux); // ' + MARKER + '\n' + LAVF_READ
@@ -503,6 +503,10 @@ LAVF_TRIES_NEW = (
     '        // whole network-timeout: the client says when to try again.\n'
     '        if (priv->mak_skips && priv->mak_hold_set &&\n'
     '            r != AVERROR_INVALIDDATA && r != AVERROR(EAGAIN))\n'
+    '            return false;\n'
+    '        // Nor a seek of the demuxer inside its read (MP4): each try would be\n'
+    '        // a new request.\n'
+    '        if (demux->mak_hold && priv->stream && priv->stream->mak_seek_failed)\n'
     '            return false;\n'
     + LAVF_TRIES
 )
@@ -684,17 +688,17 @@ COMMAND_TABLE = (
 # The cause and the Retry-After change with demuxer-read-error, which the
 # cache update notifies (patch_read_error.py).
 COMMAND_NOTIFY = (
-    '      /* MAK_READ_ERROR_PATCH_V5 */ "demuxer-read-error", "demuxer-skipped-segments"),\n'
+    '      /* MAK_READ_ERROR_PATCH_V6 */ "demuxer-read-error", "demuxer-skipped-segments"),\n'
 )
 
 COMMAND_NOTIFY_NEW = (
-    '      /* MAK_READ_ERROR_PATCH_V5 */ "demuxer-read-error", "demuxer-skipped-segments",\n'
+    '      /* MAK_READ_ERROR_PATCH_V6 */ "demuxer-read-error", "demuxer-skipped-segments",\n'
     '      /* ' + MARKER + ' */ "demuxer-read-cause", "demuxer-retry-after"),\n'
 )
 
 
 def apply(p):
-    for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V5'),
+    for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V6'),
                         ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V4')):
         if not p.marked(rel, marker):
             p.fail(f'{rel} has no {marker}: read_error and open_error run first')
