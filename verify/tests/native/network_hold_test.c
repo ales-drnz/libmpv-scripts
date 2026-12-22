@@ -67,14 +67,14 @@
 //             at its start (network-held yes, no END_FILE, time-pos never
 //             past 0.5 s); after /up a seek to 0 plays it from its start to
 //             its end (eof, no read error, past 5.5 s).
-//   seekmp4   na.m4a from the same server at 250 KB/s, sought to 5 s, far
+//   seekmp4   na.m4a from the same server at 100 KB/s, sought to 57 s, far
 //             past what was read, while the first response goes on: the MP4
 //             demuxer seeks inside its read, and answers a seek that failed
 //             as broken data (mov.c, "partial file"), which V5 of read_error
 //             took for the content: END_FILE, and short.flac loaded. Held
 //             (demuxer-read-cause network), and held again after another seek
 //             with the server still away; after /up a seek plays it to its
-//             end (eof, no read error, past 5.5 s).
+//             end (eof, no read error, past 59 s).
 //   live      n.aac, ADTS from a server that never tells the size
 //             (nolength of slow_http.py): mpv knows no duration, and the
 //             one it raises with each packet read must not make the cut
@@ -844,7 +844,10 @@ int main(int argc, char **argv)
     if (m_seekmp4) {
         mt_wait_until(10, s.restarts >= 1, pump(h, 20, &s));
         pump(h, 200, &s);
-        mt_cmd(h, "seek", "5", "absolute", NULL);
+        double cached = 0;
+        mpv_get_property(h, "demuxer-cache-time", MPV_FORMAT_DOUBLE, &cached);
+        mt_check(cached < 30, "57 s is far from what was read (%.3f)", cached);
+        mt_cmd(h, "seek", "57", "absolute", NULL);
         mt_wait_until(10, s.held == 1 || s.ends, pump(h, 20, &s));
         mt_check(s.held == 1 && s.ends == 0, "held at the seek (held %d, %d END_FILE)",
                  s.held, s.ends);
@@ -852,16 +855,16 @@ int main(int argc, char **argv)
         mt_check(cause && !strcmp(cause, "network"), "the cause is the network (%s)",
                  cause ? cause : "-");
         mpv_free(cause);
-        mt_cmd(h, "seek", "4.5", "absolute", NULL);
+        mt_cmd(h, "seek", "55", "absolute", NULL);
         pump(h, 1500, &s);
         mt_check(flag_now(h, "network-held") == 1 && s.ends == 0,
                  "held again after another seek (%d END_FILE)", s.ends);
         mt_check(http_get(port, "/up"), "the server is back");
-        mt_cmd(h, "seek", "5", "absolute", NULL);
+        mt_cmd(h, "seek", "57", "absolute", NULL);
         mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
         mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
-                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 5.5,
-                 "na.m4a to its end: eof, no read error, past 5.5 s (%.3f)",
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 59,
+                 "na.m4a to its end: eof, no read error, past 59 s (%.3f)",
                  s.ends ? s.end[0].mak_position : -1);
         mt_check(s.decode_errors == 0, "no decoder error (%d)", s.decode_errors);
     }

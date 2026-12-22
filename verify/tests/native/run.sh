@@ -207,7 +207,7 @@ CASES=(
   "lib network_hold_test readerror 2000000::s403=s403.flac,s500=s500.flac prevblocked prevserver"
   "lib network_hold_test readerror 400000:800001:cutfrom=300000,drop joined"
   "lib network_hold_test readerror 2000000::seekfail seekfail"
-  "lib network_hold_test readerror 250000::seekfail seekmp4"
+  "lib network_hold_test readerror 100000::seekfail seekmp4"
   "lib network_hold_test readerror 2000000:40000:outage,nolength live"
   "lib network_hold_test readerror 2000000:40000:outage gapless"
   "lib network_hold_test readerror 2000000:311000:refuse=404 gone"
