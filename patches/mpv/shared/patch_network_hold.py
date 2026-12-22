@@ -94,6 +94,12 @@ V2:
     gets are in sequence. It took each attempt for a seek, opened the file
     on its own and failed with the server away.
 
+V3: network-unresolved, for a client that gives the URL of a file in its
+on_load hook (a source resolver): set there when it could not learn it (its
+server does not answer), an open that fails for the content counts as the
+network, so the entry is held. The name the client put in the playlist
+(resolve://1) is no URL, and every entry of the playlist failed at once.
+
 Needs read_error and open_error, which run before it.
 
 Files patched
@@ -101,12 +107,13 @@ Files patched
 
     player/core.h                 the flags, mak_network_held_set()
     player/command.c (seam)       network-hold, network-held,
+                                  network-unresolved,
                                   demuxer-read-retry, demuxer-read-cause,
                                   demuxer-retry-after (notified with the
                                   cache)
     player/playloop.c             network-held from the reader state
     player/loadfile.c             the flag at the open, the hold at the
-                                  open, playlist-prev
+                                  open, network-unresolved, playlist-prev
     demux/demux.h, demux.c        the wait on a read error and its
                                   cause, mak_demux_read_retry(),
                                   mak_demux_set_network_hold()
@@ -124,7 +131,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_NETWORK_HOLD_PATCH_V2'
+MARKER = 'MAK_NETWORK_HOLD_PATCH_V3'
 
 
 # ─── core.h ────────────────────────────────────────────────────────────
@@ -135,6 +142,8 @@ CORE_FIELD_NEW = (
     '    // ' + MARKER + ': network-hold, the client\'s choice; network-held,\n'
     '    // the current file waits at the end of what it read. Core thread.\n'
     '    bool mak_network_hold, mak_network_held;\n'
+    '    // network-unresolved, for the open of the current file.\n'
+    '    bool mak_unresolved;\n'
     + CORE_FIELD
 )
 
@@ -592,6 +601,22 @@ ADOPT_NEW = ADOPT + (
     '        mak_demux_set_network_hold(mpctx->demuxer, mpctx->mak_network_hold);\n'
 )
 
+OPEN_CAUSE = (
+    '        mpctx->mak_open_cause = mpctx->open_res_mak_cause; // MAK_OPEN_ERROR_PATCH_V4\n'
+)
+
+OPEN_CAUSE_NEW = OPEN_CAUSE + (
+    '        if (mpctx->mak_unresolved && mpctx->mak_open_cause == 2) // ' + MARKER + '\n'
+    '            mpctx->mak_open_cause = 1;\n'
+)
+
+FILE_START = (
+    '    mpctx->mak_open_retry_after = 0;\n'
+    '    mpctx->shown_aframes = 0;\n'
+)
+
+FILE_START_NEW = '    mpctx->mak_unresolved = false; // ' + MARKER + '\n' + FILE_START
+
 NEXT_ENTRY = (
     '        struct playlist_entry *new_entry = NULL;\n'
     '        if (mpctx->stop_play == PT_NEXT_ENTRY || mpctx->stop_play == PT_ERROR ||\n'
@@ -649,6 +674,7 @@ COMMAND_TABLE = (
     '    /* ' + MARKER + ' */\n'
     '    {"network-hold", mp_property_network_hold},\n'
     '    {"network-held", mp_property_network_held},\n'
+    '    {"network-unresolved", mp_property_network_unresolved},\n'
     '    {"demuxer-read-retry", mp_property_demuxer_read_retry},\n'
     '    {"demuxer-read-cause", mp_property_demuxer_read_cause},\n'
     '    {"demuxer-retry-after", mp_property_demuxer_retry_after},\n'
@@ -720,6 +746,8 @@ def apply(p):
         ('open_demux_thread params', OPEN_PARAMS, OPEN_PARAMS_NEW),
         ('open_demux_thread', OPEN_DONE, OPEN_DONE_NEW),
         ('open_demux_reentrant adopt', ADOPT, ADOPT_NEW),
+        ('open_demux_reentrant cause', OPEN_CAUSE, OPEN_CAUSE_NEW),
+        ('play_current_file start', FILE_START, FILE_START_NEW),
         ('play_current_file playlist-prev', PREV_CONTINUE, PREV_CONTINUE_NEW),
         ('mp_play_files next entry', NEXT_ENTRY, NEXT_ENTRY_NEW),
         ('mp_play_files completed', COMPLETED, COMPLETED_NEW),

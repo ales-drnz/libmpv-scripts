@@ -203,7 +203,7 @@ CASES=(
   "lib network_hold_test readerror 2000000:311000:outage,hang slowretry"
   "lib network_hold_test readerror - demuxerr segments"
   "lib network_hold_test readerror 2000000 demuxerrhttp"
-  "lib network_hold_test readerror - open prev"
+  "lib network_hold_test readerror - open prev unresolved"
   "lib network_hold_test readerror 2000000::s403=s403.flac,s500=s500.flac prevblocked prevserver"
   "lib network_hold_test readerror 400000:800001:cutfrom=300000,drop joined"
   "lib network_hold_test readerror 2000000::seekfail seekfail"

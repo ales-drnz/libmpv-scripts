@@ -51,6 +51,12 @@
 //             far enough for a request of its own (http.c reads on to a near
 //             one), and the cut over a second from the end, where a read
 //             error is an end.
+//   unresolved  resolve://1, whose on_load hook sets network-unresolved (a
+//             source resolver whose server does not answer), then short.flac:
+//             held as open does, with mak_open_cause 1, not the content that a
+//             URL with no protocol is. The entry played again with a hook that
+//             sets nothing is the content again: END_FILE with mak_open_cause
+//             2, and short.flac loads.
 //   content   a 404 (s404 of slow_http.py), then short.flac: the content
 //             moves on, short.flac loads.
 //   seekfail  n.wav from a server that drops every request past its start
@@ -225,6 +231,8 @@ struct st {
     char cause_at_held[16]; // the one notified before the last held yes
 };
 
+static int unresolved; // the on_load hook sets network-unresolved
+
 static void pump(mpv_handle *h, int ms, struct st *s)
 {
     double until = mt_now() + ms / 1000.0;
@@ -260,6 +268,13 @@ static void pump(mpv_handle *h, int ms, struct st *s)
                    "mak_position %.3f\n", s->ends, ef->reason, ef->error, ef->mak_read_error,
                    ef->mak_open_cause, ef->mak_position);
             s->ends++;
+        }
+        if (e->event_id == MPV_EVENT_HOOK) {
+            if (unresolved) {
+                int r = mpv_set_property_string(h, "network-unresolved", "yes");
+                mt_check(r >= 0, "network-unresolved can be set (%s)", mpv_error_string(r));
+            }
+            mpv_hook_continue(h, ((mpv_event_hook *)e->data)->id);
         }
         if (e->event_id == MPV_EVENT_LOG_MESSAGE) {
             mpv_event_log_message *m = e->data;
@@ -381,7 +396,7 @@ int main(int argc, char **argv)
                                   "seekfail", "live", "adopt", "gapless", "gone", "blocked",
                                   "busy", "unhold", "prevblocked", "prevserver",
                                   "joined", "slowretry", "analysis", "demuxerr",
-                                  "demuxerrhttp", "segments", NULL};
+                                  "demuxerrhttp", "segments", "unresolved", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
@@ -389,7 +404,7 @@ int main(int argc, char **argv)
     if (argc < 4 || !known) {
         fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
                 "gapless|gone|blocked|busy|unhold|prevblocked|prevserver|joined|"
-                "slowretry|analysis|demuxerr|demuxerrhttp|segments "
+                "slowretry|analysis|demuxerr|demuxerrhttp|segments|unresolved "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -403,7 +418,8 @@ int main(int argc, char **argv)
         m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy"),
         m_unhold = !strcmp(mode, "unhold"), m_joined = !strcmp(mode, "joined"),
         m_slow = !strcmp(mode, "slowretry"), m_analysis = !strcmp(mode, "analysis"),
-        m_demuxerr = !strncmp(mode, "demuxerr", 8), m_segments = !strcmp(mode, "segments");
+        m_demuxerr = !strncmp(mode, "demuxerr", 8), m_segments = !strcmp(mode, "segments"),
+        m_unresolved = !strcmp(mode, "unresolved");
     // The cause of the file that prev holds, and what the server answers it.
     int prev_cause = !strcmp(mode, "prevblocked") ? 3 : !strcmp(mode, "prevserver") ? 4 : 1;
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
@@ -411,6 +427,8 @@ int main(int argc, char **argv)
     if (m_prev && prev_cause != 1)
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
                  prev_cause == 3 ? "s403.flac" : "s500.flac");
+    else if (m_unresolved)
+        snprintf(url, sizeof url, "resolve://1");
     else if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
     else if (!strcmp(mode, "demuxerr") || m_segments)
@@ -470,6 +488,30 @@ int main(int argc, char **argv)
     }
 
     struct st s = {.held = -1};
+    if (m_unresolved) {
+        mpv_hook_add(h, 0, "on_load", 0);
+        unresolved = 1;
+        mt_cmd(h, "loadfile", url, NULL, NULL);
+        mt_cmd(h, "loadfile", local, "append", NULL);
+        mt_wait_until(5, s.ends >= 1, pump(h, 20, &s));
+        pump(h, 500, &s);
+        mt_check(s.ends == 1 && s.end[0].reason == MPV_END_FILE_REASON_ERROR &&
+                 s.end[0].mak_open_cause == 1, "END_FILE error with mak_open_cause 1 (%d)",
+                 s.end[0].mak_open_cause);
+        mt_check(s.loaded == 0, "short.flac not loaded (%d)", s.loaded);
+        mt_check(flag_now(h, "idle-active") == 1, "idle");
+        mt_check(int_now(h, "playlist-count") == 2, "the playlist kept (%lld)",
+                 (long long)int_now(h, "playlist-count"));
+        unresolved = 0;
+        s = (struct st){.held = -1};
+        mt_cmd(h, "playlist-play-index", "0", NULL, NULL);
+        mt_wait_until(5, s.loaded >= 1, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].mak_open_cause == 2,
+                 "the next load has the flag off: mak_open_cause 2 (%d)", s.end[0].mak_open_cause);
+        mt_check(s.loaded == 1, "short.flac loads (%d)", s.loaded);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
     if (m_demuxerr) {
         for (int n = 0; n < 2; n++) {
             s = (struct st){.held = -1};

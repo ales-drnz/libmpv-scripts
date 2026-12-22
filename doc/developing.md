@@ -60,7 +60,10 @@ the player of mpv_audio_kit builds its recovery on them:
   reads yes and refuses another until it ends. `demuxer-read-cause` and
   `demuxer-retry-after` tell the client why it waits and how long the
   server asked it to. A failed open leaves the core idle on the playlist
-  instead of moving on.
+  instead of moving on. A client that gives the URL of a file in its
+  `on_load` hook sets `network-unresolved` there when it could not learn
+  it: the failed open then counts as the network. Each file starts
+  with it off.
   It is a property, set after the core is initialized: as an option before
   that, it is refused with no message;
 - `patch_ffmpeg_http_read_errors.py`: a body cut short ends with the HTTP

@@ -1,5 +1,5 @@
 
-/* MAK_NETWORK_HOLD_PATCH_V2 ─── tries the read again after a read error,
+/* MAK_NETWORK_HOLD_PATCH_V3 ─── tries the read again after a read error,
  * from the end of the cache, while the playback goes on from the cache or
  * waits for it: the low level demuxer seeks to the end of the cached
  * range, as a seek of the reader into that range does (execute_cache_seek),
@@ -38,7 +38,7 @@ bool mak_demux_read_retry(struct demuxer *demuxer)
     return ok;
 }
 
-/* MAK_NETWORK_HOLD_PATCH_V2 ─── network-hold for this demuxer: a read error
+/* MAK_NETWORK_HOLD_PATCH_V3 ─── network-hold for this demuxer: a read error
  * short of the end waits (read_packet) instead of ending the file. Turned
  * off while it waits, the next read fails with the error at once (the
  * stream fails every read until a seek) and ends the file as without. */

@@ -5,6 +5,7 @@
 - `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open, and `mak_open_retry_after` the wait the server asked for. Patch `open_error`, V4.
 - With `network-hold` on, HLS and DASH keep a segment, an init section or a live playlist lost to the network instead of skipping it, and read it again. Patch `segment_skips`, V3.
 - `demuxer-read-cause` says why a read stopped, and `demuxer-retry-after` the wait the server asked for. Patch `network_hold`.
+- `network-unresolved`, set in the `on_load` hook by a client that could not learn the URL to open, makes the failed open count as the network. Patch `network_hold`.
 - A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V8.
 - The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V8.
 - A body whose size the server hides goes on after a cut, where it ended, and a 416 at its end is the end. Patch `http_read_errors`, V8.
