@@ -1,4 +1,4 @@
-## [0.5.0] - 20-12-2026
+## [0.5.0] - 22-12-2026
 ### All platforms
 **Added**
 - `network-hold` keeps the entry on a network error with its decoder, `network-held` says it waits, and `demuxer-read-retry` reads on from the end of the cache, sample for sample. Patch `network_hold`.
