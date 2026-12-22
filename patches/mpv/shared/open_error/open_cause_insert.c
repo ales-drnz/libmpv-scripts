@@ -1,4 +1,4 @@
-/* MAK_OPEN_ERROR_PATCH_V3 ─── why a file failed to open, for
+/* MAK_OPEN_ERROR_PATCH_V4 ─── why a file failed to open, for
  * mak_open_cause of MPV_EVENT_END_FILE. A client decides on it whether to
  * wait for the network, move to the next entry, or stop and tell the
  * user, so the platform's errno values stay here: AVERROR(ECONNREFUSED)
@@ -56,6 +56,11 @@ static int mak_open_cause(int err, bool net, bool page)
     case AVERROR_HTTP_OTHER_4XX:
     case AVERROR_PROTOCOL_NOT_FOUND:
     case AVERROR_DEMUXER_NOT_FOUND:
+    /* A format or a codec FFmpeg does not have, or a file it fails on. */
+    case AVERROR_PATCHWELCOME:
+    case AVERROR_BUG:
+    case AVERROR_DECODER_NOT_FOUND:
+    case AVERROR_STREAM_NOT_FOUND:
     case AVERROR(ENOENT):
     case AVERROR(ENOTDIR):
     case AVERROR(EISDIR):
@@ -88,7 +93,12 @@ static int mak_open_cause(int err, bool net, bool page)
  * that a proxy, a server or the network closed). A read of the stream that
  * failed while the demuxers probed it (stream->mak_read_err of
  * patch_read_error.py, kept past the seeks of the probe): they saw a file
- * cut short and failed on that. */
+ * cut short and failed on that.
+ *
+ * V4: any other error of a demuxer on an open stream is the content, whatever
+ * its code (EPERM, EIO ...): the protocol did not fail. Not for a demuxer
+ * that opens its files by itself (HLS, DASH, RTSP), whose error may be the
+ * one of a protocol. */
 static void mak_open_failed(struct demuxer_params *params, struct stream *s,
                             int err, bool net, struct mp_cancel *cancel)
 {
@@ -106,6 +116,11 @@ static void mak_open_failed(struct demuxer_params *params, struct stream *s,
         if (net && s->mak_read_err) {
             err = s->mak_read_err;
             params->mak_open_retry_after = s->mak_retry_after;
+        } else if (!params->mak_open_nested) {
+            params->mak_open_error = err;
+            params->mak_open_cause = page ? MAK_OPEN_CAUSE_BLOCKED
+                                          : MAK_OPEN_CAUSE_CONTENT;
+            return;
         }
     } else if (net && err == AVERROR_EOF) {
         err = AVERROR(EIO);

@@ -199,7 +199,10 @@ CASES=(
   "lib open_error_test readerror - refused dns missing notaudio corrupt denied"
   "lib open_error_test readerror 2000000::outagefrom=closed.flac closed"
   "lib open_error_test readerror 2000000:3000:outage probecut"
-  "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off adopt unhold"
+  "lib network_hold_test readerror 2000000:311000:outage,s404=s404.flac hold retry loop content off adopt unhold analysis"
+  "lib network_hold_test readerror 2000000:311000:outage,hang slowretry"
+  "lib network_hold_test readerror - demuxerr segments"
+  "lib network_hold_test readerror 2000000 demuxerrhttp"
   "lib network_hold_test readerror - open prev"
   "lib network_hold_test readerror 2000000::s403=s403.flac,s500=s500.flac prevblocked prevserver"
   "lib network_hold_test readerror 400000:800001:cutfrom=300000,drop joined"
@@ -209,7 +212,7 @@ CASES=(
   "lib network_hold_test readerror 2000000:311000:refuse=404 gone"
   "lib network_hold_test readerror 2000000:311000:refuse=403 blocked"
   "lib network_hold_test readerror 2000000:311000:refuse=503,retryafter=9 busy"
-  "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,s503=s503.flac,page=page.flac s429 s404 s401 s403 page s500 s503 corrupthttp nostreams"
+  "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,s503=s503.flac,page=page.flac s429 s404 s401 s403 page s500 s503 corrupthttp nostreams unsupported"
 )
 # <test> <mode> <reason>: modes that fail on a defect of the patches still
 # open. They are left out, as skipped with the reason, unless the mode is

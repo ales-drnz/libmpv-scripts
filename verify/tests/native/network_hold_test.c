@@ -98,6 +98,31 @@
 //             wait): the wait ends at once as without the hold, END_FILE
 //             eof with mak_read_error 1 before the cut, network-held no,
 //             and short.flac loads.
+//   slowretry the server accepts the requests after the cut and does not
+//             answer (hang of slow_http.py): demuxer-read-retry is taken
+//             once and reads yes while the attempt waits its 5 s
+//             (network-timeout); another one is refused meanwhile (V1 took
+//             it, and each queued one more wait of 5 s after the last, so
+//             the file was never held again). Then held again, reads no;
+//             after /up a retry plays it to its end.
+//   analysis  hold with waveform and loudness on: two retries and a
+//             seek back in the cache with the server away leave both unfinished, not failed (V1 told the
+//             analysis of a seek, and it opened the file on its own and
+//             failed with the server away); after /up the retry finishes
+//             the file, and both are ready.
+//   demuxerr, demuxerrhttp  n.flac, local and from a server with nothing
+//             wrong, whose demuxer fails with EPERM and EIO from the 20th
+//             packet on (av_read_frame below): the content, whatever the
+//             code, so the file ends with mak_read_error 1 and short.flac
+//             follows, never held (V1 took it for the network, or for a
+//             login refused, and held a damaged local file for good).
+//   segments  hls.m3u8, whose demuxer reads its segments by itself: with
+//             network-hold it opens with the option mak_network_hold on
+//             (patch_ffmpeg_segment_skips.py V3), network-hold no turns it
+//             off at the next read, a seek included, and yes on again. An error
+//             of its reads is held at the first one. The
+//             FFmpeg of the host has no such option: the calls below stand
+//             in for it.
 // Upstream (DISABLED_PATCHES=network_hold) has no network-hold property:
 // every mode fails on it.
 #define _GNU_SOURCE
@@ -105,7 +130,70 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <dlfcn.h>
+#include <libavformat/avformat.h>
+#include <libavutil/dict.h>
+#include <libavutil/opt.h>
 #include "playback_test.h"
+
+// These stand before the ones of FFmpeg for libmpv too.
+static int read_fail;     // the code av_read_frame() fails with, 0 none
+static int reads, fail_after = 20, fails; // after so many reads; the failed ones
+static int have_hold;     // the demuxer has skipped_segments, mak_network_hold
+static int open_hold = -1; // mak_network_hold of the options of an open, -1 none
+static int set_hold = -1; // the last mak_network_hold set after it, -1 none
+
+int av_read_frame(AVFormatContext *s, AVPacket *pkt)
+{
+    static int (*next)(AVFormatContext *, AVPacket *);
+    if (!next)
+        next = (void *)dlsym(RTLD_NEXT, "av_read_frame");
+    if (read_fail && ++reads > fail_after) {
+        fails++;
+        return read_fail;
+    }
+    return next(s, pkt);
+}
+
+int avformat_open_input(AVFormatContext **s, const char *url, const AVInputFormat *fmt,
+                        AVDictionary **options)
+{
+    static int (*next)(AVFormatContext **, const char *, const AVInputFormat *, AVDictionary **);
+    static AVDictionaryEntry *(*get)(const AVDictionary *, const char *,
+                                     const AVDictionaryEntry *, int);
+    if (!next) {
+        next = (void *)dlsym(RTLD_NEXT, "avformat_open_input");
+        get = (void *)dlsym(RTLD_NEXT, "av_dict_get");
+    }
+    AVDictionaryEntry *e = options ? get(*options, "mak_network_hold", NULL, 0) : NULL;
+    if (e)
+        open_hold = atoi(e->value);
+    return next(s, url, fmt, options);
+}
+
+int av_opt_get_int(void *obj, const char *name, int flags, int64_t *out)
+{
+    static int (*next)(void *, const char *, int, int64_t *);
+    if (!next)
+        next = (void *)dlsym(RTLD_NEXT, "av_opt_get_int");
+    if (have_hold && !strcmp(name, "skipped_segments")) {
+        *out = 0;
+        return 0;
+    }
+    return next(obj, name, flags, out);
+}
+
+int av_opt_set_int(void *obj, const char *name, int64_t val, int flags)
+{
+    static int (*next)(void *, const char *, int64_t, int);
+    if (!next)
+        next = (void *)dlsym(RTLD_NEXT, "av_opt_set_int");
+    if (have_hold && !strcmp(name, "mak_network_hold")) {
+        set_hold = val;
+        return 0;
+    }
+    return next(obj, name, val, flags);
+}
 
 // mpv_event_end_file with the fields of patch_read_error.py V4.
 struct mak_end_file {
@@ -208,6 +296,18 @@ static int64_t int_now(mpv_handle *h, const char *name)
     return v;
 }
 
+// Whether the state of prop (waveform-data, loudness-scan-data) is want.
+static int state_is(mpv_handle *h, const char *prop, const char *want)
+{
+    mpv_node n;
+    if (mpv_get_property(h, prop, MPV_FORMAT_NODE, &n) < 0)
+        return 0;
+    mpv_node *f = pb_field(&n, "state");
+    int is = f && f->format == MPV_FORMAT_STRING && !strcmp(f->u.string, want);
+    mpv_free_node_contents(&n);
+    return is;
+}
+
 // GET path from the server on port; returns whether it answered.
 static int http_get(const char *port, const char *path)
 {
@@ -280,14 +380,16 @@ int main(int argc, char **argv)
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
                                   "seekfail", "live", "adopt", "gapless", "gone", "blocked",
                                   "busy", "unhold", "prevblocked", "prevserver",
-                                  "joined", NULL};
+                                  "joined", "slowretry", "analysis", "demuxerr",
+                                  "demuxerrhttp", "segments", NULL};
     const char *mode = argc > 1 ? argv[1] : "";
     int known = 0;
     for (int n = 0; modes[n]; n++)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
         fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|live|adopt|"
-                "gapless|gone|blocked|busy|unhold|prevblocked|prevserver|joined "
+                "gapless|gone|blocked|busy|unhold|prevblocked|prevserver|joined|"
+                "slowretry|analysis|demuxerr|demuxerrhttp|segments "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
         return 2;
@@ -299,7 +401,9 @@ int main(int argc, char **argv)
         m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt"),
         m_gapless = !strcmp(mode, "gapless"), m_gone = !strcmp(mode, "gone"),
         m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy"),
-        m_unhold = !strcmp(mode, "unhold"), m_joined = !strcmp(mode, "joined");
+        m_unhold = !strcmp(mode, "unhold"), m_joined = !strcmp(mode, "joined"),
+        m_slow = !strcmp(mode, "slowretry"), m_analysis = !strcmp(mode, "analysis"),
+        m_demuxerr = !strncmp(mode, "demuxerr", 8), m_segments = !strcmp(mode, "segments");
     // The cause of the file that prev holds, and what the server answers it.
     int prev_cause = !strcmp(mode, "prevblocked") ? 3 : !strcmp(mode, "prevserver") ? 4 : 1;
     const char *port = getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0";
@@ -309,6 +413,8 @@ int main(int argc, char **argv)
                  prev_cause == 3 ? "s403.flac" : "s500.flac");
     else if (m_open || m_prev)
         snprintf(url, sizeof url, "http://127.0.0.1:%d/n.flac", closed_port());
+    else if (!strcmp(mode, "demuxerr") || m_segments)
+        snprintf(url, sizeof url, "%s/%s", argv[2], m_segments ? "hls.m3u8" : "n.flac");
     else
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
                  m_content ? "s404.flac" : m_seekfail || m_joined ? "n.wav" : m_live ? "n.aac"
@@ -354,7 +460,59 @@ int main(int argc, char **argv)
     mpv_observe_property(h, 1, "network-held", MPV_FORMAT_FLAG);
     mpv_request_log_messages(h, m_joined ? "v" : "error");
 
+    if (m_analysis) {
+        mpv_set_property_string(h, "waveform-enabled", "yes");
+        mpv_set_property_string(h, "loudness-scan-enabled", "yes");
+    }
+    if (m_segments) {
+        have_hold = 1;
+        mpv_set_property_string(h, "cache-secs", "1");
+    }
+
     struct st s = {.held = -1};
+    if (m_demuxerr) {
+        for (int n = 0; n < 2; n++) {
+            s = (struct st){.held = -1};
+            reads = 0;
+            read_fail = n ? AVERROR(EIO) : AVERROR(EPERM);
+            mt_cmd(h, "loadfile", url, NULL, NULL);
+            mt_wait_until(5, s.held_seen || s.ends >= 1, pump(h, 20, &s));
+            read_fail = 0;
+            mt_check(!s.held_seen, "never held (%s)", n ? "EIO" : "EPERM");
+            mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                     s.end[0].mak_read_error == 1, "it ends: eof, mak_read_error 1");
+            if (s.held_seen)
+                mt_cmd(h, "stop", NULL, NULL, NULL);
+            pump(h, 300, &s);
+        }
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
+    if (m_segments) {
+        mt_cmd(h, "loadfile", url, NULL, NULL);
+        mt_wait_until(10, s.restarts >= 1, pump(h, 20, &s));
+        mt_check(open_hold == 1, "opened with mak_network_hold 1 (%d)", open_hold);
+        mpv_set_property_string(h, "network-hold", "no");
+        mt_wait_until(5, set_hold == 0, pump(h, 20, &s));
+        mt_check(set_hold == 0, "network-hold no: set to 0 at the next read (%d)", set_hold);
+        mpv_set_property_string(h, "network-hold", "yes");
+        mt_cmd(h, "seek", "0", "absolute", NULL);
+        mt_wait_until(5, set_hold == 1, pump(h, 20, &s));
+        mt_check(set_hold == 1, "network-hold yes: set to 1 again (%d)", set_hold);
+        fail_after = 0;
+        read_fail = AVERROR(ETIMEDOUT);
+        mt_wait_until(10, s.held == 1 || s.ends, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "a segment that does not come: held");
+        mt_check(fails == 1, "at its first error, not the eleventh (%d)", fails);
+        read_fail = 0;
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "demuxer-read-retry accepted (%s)", mpv_error_string(r));
+        mt_wait_until(10, s.ends, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.4,
+                 "hls.m3u8 to its end (%.3f)", s.ends ? s.end[0].mak_position : -1);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
     if (m_prev) {
         mt_cmd(h, "loadfile", local, NULL, NULL);
         mt_cmd(h, "loadfile", url, "append", NULL);
@@ -489,6 +647,59 @@ int main(int argc, char **argv)
                      s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
                      "n.flac to its end: eof, no read error, past 3.5 s");
         }
+    }
+
+    if (m_slow) {
+        mt_wait_until(20, s.held == 1, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "n.flac held at the cut");
+        mt_check(flag_now(h, "demuxer-read-retry") == 0, "demuxer-read-retry reads no");
+        double t0 = mt_now();
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "demuxer-read-retry accepted (%s)", mpv_error_string(r));
+        for (int n = 0; n < 3; n++) {
+            pump(h, 700, &s);
+            mt_check(flag_now(h, "demuxer-read-retry") == 1, "reads yes while it waits (%d)",
+                     flag_now(h, "demuxer-read-retry"));
+            r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+            mt_check(r < 0, "another one refused meanwhile (%s)", mpv_error_string(r));
+        }
+        mt_wait_until(25, flag_now(h, "network-held") == 1, pump(h, 20, &s));
+        double took = mt_now() - t0;
+        mt_check(flag_now(h, "network-held") == 1, "held again");
+        mt_check(took > 4 && took < 13, "after the one attempt (%.1f s)", took);
+        mt_check(flag_now(h, "demuxer-read-retry") == 0, "reads no again");
+        mt_check(http_get(port, "/up"), "the server is back");
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "the last retry accepted (%s)", mpv_error_string(r));
+        mt_wait_until(20, s.ends >= 1, pump(h, 20, &s));
+        mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
+                 s.end[0].mak_read_error == 0 && s.end[0].mak_position > 3.5,
+                 "n.flac to its end: eof, no read error, past 3.5 s");
+    }
+
+    if (m_analysis) {
+        mt_wait_until(20, s.held == 1, pump(h, 20, &s));
+        mt_check(s.held == 1 && s.ends == 0, "n.flac held at the cut");
+        for (int n = 0; n < 3; n++) {
+            // The last attempt is the one of a seek back in the cache.
+            if (n == 2)
+                mt_cmd(h, "seek", "1", "absolute", NULL);
+            else
+                mpv_set_property_string(h, "demuxer-read-retry", "yes");
+            pump(h, 700, &s);
+            mt_wait_until(5, flag_now(h, "network-held") == 1, pump(h, 20, &s));
+            mt_check(!state_is(h, "waveform-data", "failed"), "retry %d: the waveform not failed",
+                     n + 1);
+            mt_check(!state_is(h, "loudness-scan-data", "failed"),
+                     "retry %d: the loudness not failed", n + 1);
+        }
+        mt_check(http_get(port, "/up"), "the server is back");
+        r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
+        mt_check(r >= 0, "the last retry accepted (%s)", mpv_error_string(r));
+        mt_wait_until(5, s.ends || (state_is(h, "waveform-data", "ready") &&
+                                    state_is(h, "loudness-scan-data", "ready")), pump(h, 20, &s));
+        mt_check(state_is(h, "waveform-data", "ready"), "the waveform ready");
+        mt_check(state_is(h, "loudness-scan-data", "ready"), "the loudness ready");
     }
 
     if (m_retry) {

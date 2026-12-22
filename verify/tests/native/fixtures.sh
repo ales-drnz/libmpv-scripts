@@ -264,3 +264,7 @@ open(sys.argv[1], "wb").write(out)' "$d/corrupt.flac"
 # 400 null packets of MPEG-TS: the format, and no stream (nostreams).
 [[ -f "$d/nostreams.ts" ]] || python3 -I -c 'import sys
 open(sys.argv[1], "wb").write((bytes([0x47, 0x1f, 0xff, 0x10]) + b"\xff" * 184) * 400)' "$d/nostreams.ts"
+# A Sun audio header of an encoding that does not exist, then silence
+# (open_error_test unsupported).
+[[ -f "$d/unsupported.au" ]] || python3 -I -c 'import struct, sys
+open(sys.argv[1], "wb").write(b".snd" + struct.pack(">5I", 24, 200000, 99, 44100, 2) + bytes(200000))' "$d/unsupported.au"

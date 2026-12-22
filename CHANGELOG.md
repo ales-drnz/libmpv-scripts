@@ -2,12 +2,12 @@
 ### All platforms
 **Added**
 - `network-hold` keeps the entry on a network error with its decoder, `network-held` says it waits, and `demuxer-read-retry` reads on from the end of the cache, sample for sample. Patch `network_hold`.
-- `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open, and `mak_open_retry_after` the wait the server asked for. Patch `open_error`, V3.
-- HLS keeps a segment lost to the network instead of skipping it, and a seek reads it again. Patch `segment_skips`, V2.
+- `mak_open_cause` and `mak_open_error` of END_FILE say why a file failed to open, and `mak_open_retry_after` the wait the server asked for. Patch `open_error`, V4.
+- With `network-hold` on, HLS and DASH keep a segment, an init section or a live playlist lost to the network instead of skipping it, and read it again. Patch `segment_skips`, V3.
 - `demuxer-read-cause` says why a read stopped, and `demuxer-retry-after` the wait the server asked for. Patch `network_hold`.
-- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V7.
-- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V7.
-- A body whose size the server hides goes on after a cut, as in FFmpeg 9.1, and a 416 at its end is the end. It ended at the cut. Patch `http_read_errors`, V7.
+- A body cut short ends with the HTTP error of its last resume, and `mak_retry_after` tells its Retry-After. Patch `http_read_errors`, V8.
+- The resume of a read waits the Retry-After of the server, as the open does. Patch `http_read_errors`, V8.
+- A body whose size the server hides goes on after a cut, where it ended, and a 416 at its end is the end. Patch `http_read_errors`, V8.
 
 **Fixed**
 - The read again after a read error holds back only the last packet, so the decoder gets no frame cut short. Patch `read_error`.
@@ -16,9 +16,13 @@
 - A file prefetched before `network-hold` changed takes the new value. Patch `network_hold`.
 - The packet held back at a read error is not lost when the read goes on, which cost an M4A one frame. Patch `read_error`.
 - A 404 or data the demuxer cannot parse in the middle of a file ends it instead of holding it. Patch `network_hold`.
+- A `demuxer-read-retry` sent while one is under way is refused, and the property reads yes until that one ends. Patch `network_hold`.
+- The waveform and the loudness scan of a file go on through a network wait. Patch `network_hold`.
+- A connection the system does not allow is the network, not the content. Patch `open_error`.
+- A hostile SMB server can no longer crash the app when a file opens.
 
 **Changed**
-- OpenSSL 4.1.1, HarfBuzz 15.2.0, fontconfig 2.18.4, xz 5.8.5 and expat 2.11.0, and libunibreak 8.0.1 on Linux.
+- libsmb2 6.3.2, OpenSSL 4.1.1, HarfBuzz 15.2.0, fontconfig 2.18.4, xz 5.8.5 and expat 2.11.0, and libunibreak 8.0.1 on Linux.
 - The libraries say `mpv v0.42.0+r30`.
 
 ### Tizen

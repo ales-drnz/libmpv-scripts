@@ -87,7 +87,8 @@ apply_ffmpeg_patches() {
   # gets an error reply (a chunked body without its last chunk is EIO
   # upstream from FFmpeg 9.0.3), and the
   # HLS and DASH demuxers count the segments they lose in the read-only
-  # skipped_segments option mpv reads. After dash_keepalive, whose anchors
+  # skipped_segments option mpv reads, or with mak_network_hold (set by
+  # network_hold) return their error and read them again. After dash_keepalive, whose anchors
   # in dashdec.c it leaves alone.
   if patch_on read_error; then
     log "Patching FFmpeg http, HLS and DASH to report read errors..."

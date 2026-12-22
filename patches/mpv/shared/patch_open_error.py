@@ -49,9 +49,17 @@ Fix
 
   - V3: the Retry-After of the reply that refused the open goes the same
     way, to mak_open_retry_after. http.c leaves it in the options of
-    avio_open2() (patch_ffmpeg_http_read_errors.py V7; another FFmpeg
+    avio_open2() (patch_ffmpeg_http_read_errors.py V8; another FFmpeg
     leaves none), and a read that failed while the demuxers probed has it
     in the stream (patch_read_error.py).
+
+  - V4: an error of the demuxer on a stream that read well is the content,
+    whatever its code: a demuxer gives EPERM or EIO for a file it cannot
+    parse, and the table took those for a login refused or the network.
+    The demuxers that read from the network by themselves (HLS, DASH, RTSP:
+    params->mak_open_nested) keep the table, where a format or a codec
+    FFmpeg does not have (AVERROR_PATCHWELCOME, AVERROR_BUG,
+    AVERROR_DECODER_NOT_FOUND, AVERROR_STREAM_NOT_FOUND) is the content too.
 
 What does not change: the error and reason of END_FILE, the playlist
 advance (patch_network_hold.py holds it on a cause of the network when a
@@ -89,7 +97,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERROR_PATCH_V3'
+MARKER = 'MAK_OPEN_ERROR_PATCH_V4'
 
 
 # ─── stream ────────────────────────────────────────────────────────────
@@ -175,6 +183,8 @@ PARAMS_RESULT_NEW = PARAMS_RESULT + (
     '    int mak_open_cause;\n'
     '    // The seconds the server asked to wait (Retry-After), 0 for none.\n'
     '    unsigned mak_open_retry_after;\n'
+    '    // The error is of a demuxer that reads from the network by itself.\n'
+    '    bool mak_open_nested;\n'
 )
 
 OPEN_URL_DOC = (
@@ -195,6 +205,7 @@ OPEN_URL_CREATE_NEW = (
     '    params->mak_open_error = 0;\n'
     '    params->mak_open_cause = 0;\n'
     '    params->mak_open_retry_after = 0;\n'
+    '    params->mak_open_nested = false;\n'
     '    struct stream_open_args mak_args = {\n'
     '        .global = global,\n'
     '        .cancel = priv_cancel,\n'
@@ -248,7 +259,11 @@ LAVF_INPUT_NEW = (
     '    if (mak_r < 0) {\n'
     '        if (demuxer->params && !demuxer->params->mak_open_error &&\n'
     '            mak_r != AVERROR_EXIT)\n'
+    '        {\n'
     '            demuxer->params->mak_open_error = mak_r;\n'
+    '            demuxer->params->mak_open_nested =\n'
+    '                (priv->avif_flags & AVFMT_NOFILE) || priv->format_hack.nested_network;\n'
+    '        }\n'
     '        MP_ERR(demuxer, "avformat_open_input() failed\\n");\n'
 )
 
@@ -262,7 +277,11 @@ LAVF_INFO_NEW = (
     '            // ' + MARKER + '\n'
     '            if (demuxer->params && !demuxer->params->mak_open_error &&\n'
     '                r != AVERROR_EXIT)\n'
+    '            {\n'
     '                demuxer->params->mak_open_error = r;\n'
+    '                demuxer->params->mak_open_nested =\n'
+    '                    (priv->avif_flags & AVFMT_NOFILE) || priv->format_hack.nested_network;\n'
+    '            }\n'
     '            MP_ERR(demuxer, "av_find_stream_info() failed\\n");\n'
 )
 

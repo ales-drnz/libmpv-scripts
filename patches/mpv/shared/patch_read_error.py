@@ -12,9 +12,9 @@ demuxer sees a plain EOF. A read error of FFmpeg's own demuxers (HLS and
 DASH open their URLs themselves) ends as EOF too, after ten tries
 (demux_lavf.c). And the HLS and DASH demuxers skip a segment that does not
 open, or whose reading fails, with a warning at most: the stream plays on
-with a hole and ends as a normal EOF. (From r30 hls.c ends the reading
-with the error of a segment lost to the network instead,
-patch_ffmpeg_segment_skips.py V2; one lost to its content is still
+with a hole and ends as a normal EOF. (With network-hold they end the
+reading with the error of a segment lost to the network instead,
+patch_ffmpeg_segment_skips.py V3; one lost to its content is still
 skipped.)
 
 This patch carries both to the client, without changing the playback: the
