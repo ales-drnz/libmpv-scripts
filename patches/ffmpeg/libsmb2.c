@@ -82,14 +82,6 @@ static void libsmb2_cb(struct smb2_context *smb2, int status,
     ctx->data   = command_data;
 }
 
-/* smb2_opendir_async gives its cb_data to the smb2dir, which free()s it,
- * so opendir gets a malloc'ed pointer to the context. */
-static void libsmb2_opendir_cb(struct smb2_context *smb2, int status,
-                               void *command_data, void *private_data)
-{
-    libsmb2_cb(smb2, status, command_data, *(LIBSMB2Context **)private_data);
-}
-
 /**
  * Run libsmb2's event loop until the call in flight completes, as its sync
  * calls do, but in waits of at most LIBSMB2_SLICE_MS with the interrupt
@@ -539,24 +531,14 @@ static int libsmb2_open_dir(URLContext *h)
 {
     LIBSMB2Context *ctx = h->priv_data;
     struct smb2_url *parsed_url = NULL;
-    LIBSMB2Context **token;
     int ret;
 
     if ((ret = libsmb2_connect(h, &parsed_url)) < 0)
         return ret;
 
-    /* calloc, not av_malloc: libsmb2 frees it, and on an early failure it
-     * may already have (a leak only if its own calloc failed). */
-    token = calloc(1, sizeof(*token));
-    if (!token) {
-        smb2_destroy_url(parsed_url);
-        libsmb2_close(h);
-        return AVERROR(ENOMEM);
-    }
-    *token = ctx;
     ctx->done = 0;
     ctx->data = NULL;
-    ret = smb2_opendir_async(ctx->smb2, parsed_url->path, libsmb2_opendir_cb, token);
+    ret = smb2_opendir_async(ctx->smb2, parsed_url->path, libsmb2_cb, ctx);
     ret = libsmb2_finish(h, ret, 0);
     smb2_destroy_url(parsed_url);
     ctx->dir = ret < 0 ? NULL : ctx->data;

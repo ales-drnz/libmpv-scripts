@@ -30,7 +30,7 @@ ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269  https://source
 95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3  https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz
 49f1c2038fb7b5249affa56709b117a2a8603b52  https://gitlab.freedesktop.org/pipewire/pipewire.git#0.3.57
 275f7dea27924cdd34ab2e6c20e448b6bc4fab65  https://code.videolan.org/videolan/libplacebo.git#v7.387.0
-b9444620ba7f26ed216a663bf2282a9427e36c36  https://github.com/sahlberg/libsmb2.git#v6.0.0
+40a99d7c83c9cc0e85d94eb42fa462041abf1d0f  https://github.com/sahlberg/libsmb2.git#libsmb2-6.3.2
 febfad2a5ecdb9bb862e103bf4138c3ef7cbaac8f378834b8ed4775687b6d6c1  emsdk:7.0.0/linux-x86_64/upstream/bin/clang
 9f897e368b50a6ab685a746414aef43938530882a5533a9f57fedf56a4c07116  emsdk:7.0.0/linux-x86_64/upstream/bin/llvm-ar
 aaf75fd8beea6ff1e14326e3499d31b1c09cb5924eb8aacd71b695136df54731  emsdk:7.0.0/linux-x86_64/upstream/bin/wasm-emscripten-finalize

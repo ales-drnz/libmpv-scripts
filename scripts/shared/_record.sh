@@ -283,7 +283,7 @@ def table(name):
     if name == "libplacebo":
         return ("libplacebo-git", rf"/libplacebo\.git#v{re.escape(v('LIBPLACEBO_VERSION'))}$", None)
     if name == "libsmb2":
-        return ("libsmb2", rf"/libsmb2\.git#v{re.escape(v('LIBSMB2_VERSION'))}$", None)
+        return ("libsmb2", rf"/libsmb2\.git#{re.escape(v('LIBSMB2_TAG'))}$", None)
     if name == "pipewire":
         return (f"pipewire-{v('PIPEWIRE_VERSION')}", rf"/pipewire\.git#{re.escape(v('PIPEWIRE_VERSION'))}$", None)
     if name == "speexdsp":

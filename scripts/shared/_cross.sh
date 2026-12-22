@@ -520,9 +520,9 @@ cross_build_libplacebo() {
 # libsmb2 with the cmake toolchain file and its ELF post-install fixes.
 cross_build_libsmb2() {
   [[ -f "$CROSS_PREFIX_DIR/lib/libsmb2.a" ]] && return
-  log "Building libsmb2 v$LIBSMB2_VERSION${CROSS_LABEL:+ ($CROSS_LABEL)}..."
+  log "Building libsmb2 $LIBSMB2_VERSION${CROSS_LABEL:+ ($CROSS_LABEL)}..."
   local dir="$CROSS_BUILD_DIR/src/libsmb2"
-  download_git "https://github.com/sahlberg/libsmb2.git" "$dir" "v$LIBSMB2_VERSION"
+  download_git "https://github.com/sahlberg/libsmb2.git" "$dir" "$LIBSMB2_TAG"
 
   local bdir; bdir="$(cross_bdir libsmb2)"
   rm -rf "$bdir"

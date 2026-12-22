@@ -81,7 +81,6 @@ esac
 
 # iOS-only dependency versions (centralised ones live in _versions.sh)
 # shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-LIBSMB2_TAG="v${LIBSMB2_VERSION}"
 
 # LTO defaults to enabled on iOS (same as every other platform). The historic
 # `ENABLE_LTO_DEPS=0` reason — bitcode-only .o files rejected by

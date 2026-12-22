@@ -52,11 +52,12 @@ export LIBICONV_VERSION="${LIBICONV_VERSION:-1.19.1}"
 # reject under -std=c++20 — see patches/rubberband/patch_rubberband_size_t.py.
 export RUBBERBAND_VERSION="${RUBBERBAND_VERSION:-4.0.0}"
 export SPEEXDSP_VERSION="${SPEEXDSP_VERSION:-1.2.1}"
-# Held at 6.0.0 (16-12-2026): 7.0.0 (19-11-2026) is a major release, after
-# 6.3, and patch_ffmpeg_libsmb2.py, patches/ffmpeg/libsmb2.c and the
-# smb_client_test of network_test.sh were written against 6.0. A move needs
-# its own review of the API and the build.
-export LIBSMB2_VERSION="${LIBSMB2_VERSION:-6.0.0}"
+# Held at 6.3.2 (22-12-2026), the last 6: 6.3 and 6.3.2 bound the lengths a
+# server sends, which 6.0.0 read past the reply (smb_client_test badname and
+# nodata). 7.0.0 (19-11-2026) is a major release: a move needs its own review
+# of the API and the build. The tags have a prefix since 6.0.
+export LIBSMB2_VERSION="${LIBSMB2_VERSION:-6.3.2}"
+export LIBSMB2_TAG="${LIBSMB2_TAG:-libsmb2-$LIBSMB2_VERSION}"
 
 # ── PipeWire (Linux, headers and stub source only) ───────────────────────────
 # libmpv does not link PipeWire: its AO goes through a lazily loaded stub (see

@@ -44,6 +44,11 @@
 //               covered: impacket closes the connection after
 //               STATUS_LOGON_FAILURE, and libsmb2 waits for the reply until
 //               the connect deadline.
+//   badname, nodata  the server lies in its reply to the FileAllInformation
+//               of the open: a file name of 2 GB in 100 bytes, or no data
+//               at all (smb_server.py). The process goes on, whatever the
+//               open returns: the size is optional (libsmb2 6.0.0 read past
+//               the reply, and through a null pointer, and crashed).
 //   stress      30 opens with the server running, each read cut by the
 //               interrupt at a random point: AddressSanitizer finds nothing.
 // A blocked call fails the mode once its limit is past.
@@ -228,6 +233,8 @@ static int mode_open(int slow)
     return result(msg);
 }
 
+// want: the code of the failure, or 0 for any outcome (what counts is that the
+// process goes on).
 static int mode_open_fails(int want)
 {
     AVFormatContext *fc = NULL;
@@ -238,8 +245,9 @@ static int mode_open_fails(int want)
     if (r >= 0)
         avformat_close_input(&fc);
     av_strerror(r, err, sizeof err);
-    snprintf(msg, sizeof msg, "the open returns %d (%s), wants %d", r, err, want);
-    check(r == want, msg);
+    snprintf(msg, sizeof msg, want ? "the open returns %d (%s), wants %d" :
+             "the open returns %d (%s), any will do", r, err, want);
+    check(!want || r == want, msg);
     return result(msg);
 }
 
@@ -511,6 +519,8 @@ int main(int argc, char **argv)
         return mode_open_fails(AVERROR(ENOENT));
     if (!strcmp(mode, "refused"))
         return mode_open_fails(AVERROR(ECONNREFUSED));
+    if (!strcmp(mode, "badname") || !strcmp(mode, "nodata"))
+        return mode_open_fails(0);
     // The modes below stop or kill the server.
     if (server <= 0) {
         fprintf(stderr, "%s needs SMB_SERVER_PID\n", mode);

@@ -99,7 +99,7 @@ DISABLED_PATCHES="$WANT_DISABLED"
 CASES=(
   "smb_url_test strip decode parse"
   "tls_roots_test verify"
-  "smb_client_test open missing refused dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
+  "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns refused"
@@ -140,7 +140,7 @@ COVER=()
 TARBALL="$WORK/src/ffmpeg-$FFMPEG_VERSION.tar.gz"
 [[ -s "$TARBALL" || -z "${FFMPEG_TARBALL:-}" ]] || cp "$FFMPEG_TARBALL" "$TARBALL"
 download "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "$TARBALL" || exit 1
-download_git "https://github.com/sahlberg/libsmb2.git" "$WORK/src/libsmb2" "v$LIBSMB2_VERSION" || exit 1
+download_git "https://github.com/sahlberg/libsmb2.git" "$WORK/src/libsmb2" "$LIBSMB2_TAG" || exit 1
 
 echo "FFmpeg $FFMPEG_VERSION, libsmb2 $LIBSMB2_VERSION, $("$CC" --version | head -1)," \
   "$(openssl version 2>/dev/null || echo 'no openssl command')"
@@ -333,9 +333,13 @@ run_open_errors() {
 # smb_mode <mode>[@<timeout in s>]: one mode against its own server; the
 # exit code goes to <log>.rc.
 smb_mode() {
-  local mode="${1%@*}" tmo="-" log="$RUNS/smb_client_test-$1.log" port srv proxy url file="" r
+  local mode="${1%@*}" tmo="-" log="$RUNS/smb_client_test-$1.log" port srv proxy url file="" lie="" r
   [[ "$1" == *@* ]] && tmo="${1#*@}000000"
-  "$SMB_PYTHON" -I "$HERE/smb_server.py" "$SHARE" > "$log.server" 2>&1 &
+  case "$mode" in
+    badname) lie=0x7fffffff ;;
+    nodata) lie=nodata ;;
+  esac
+  "$SMB_PYTHON" -I "$HERE/smb_server.py" "$SHARE" ${lie:+"$lie"} > "$log.server" 2>&1 &
   srv=$!; echo "$srv" >> "$PIDS"
   if ! wait_line "$log.server" '^ready'; then
     echo "RESULT FAIL: smb_server.py did not start" > "$log"; echo 1 > "$log.rc"; return
@@ -357,6 +361,9 @@ smb_mode() {
   SMB_SERVER_PID="$srv" timeout 120 "$BIN/smb_client_test" "$mode" "$url" "$tmo" ${file:+"$file"} > "$log" 2>&1
   r=$?
   kill -CONT "$srv" 2> /dev/null; kill "$srv" ${proxy:-} 2> /dev/null; wait "$srv" ${proxy:-} 2> /dev/null
+  if [[ -n "$lie" ]] && ! grep -q '^lied' "$log.server"; then
+    echo "RESULT FAIL: smb_server.py told no lie" > "$log"; r=1
+  fi
   echo "$r" > "$log.rc"
 }
 

@@ -75,7 +75,6 @@ fi
 
 # Android-only dependency versions (centralised ones live in _versions.sh)
 # shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-LIBSMB2_TAG="v${LIBSMB2_VERSION}"
 
 NDK_VERSION="r30"
 # Maps letter-format → semantic-version. Android Studio installs the NDK as
