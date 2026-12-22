@@ -100,9 +100,8 @@ same end, the same playlist advance, the same keep-open park.
 
 Limits. A response with neither Content-Length nor chunked encoding ends
 where its connection closes, and no cut can be told from that end: from a
-server without Range support http.c reads it as premature (EIO), so such a
-file ends with demuxer-read-error yes even when whole, as an internet radio
-that stops should. A local file (stream_file.c) and the files of a
+server without Range support it ends with demuxer-read-error no, cut or
+whole. A connection reset is a read error. A local file (stream_file.c) and the files of a
 timeline (EDL, CUE with files of their own) report no read error.
 
 The C of the properties is in read_error/read_error_command_insert.c, the

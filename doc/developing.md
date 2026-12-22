@@ -40,7 +40,7 @@ the same. Every script takes `--check` (all the checks, nothing written) and
 
 ### The network patches
 
-Four patches tell a client what happened to a file on the network, and
+Seven patches tell a client what happened to a file on the network, and
 the player of mpv_audio_kit builds its recovery on them:
 
 - `patch_read_error.py`: the reading stopped on an error
@@ -71,7 +71,12 @@ the player of mpv_audio_kit builds its recovery on them:
 - `patch_ffmpeg_segment_skips.py`: an HLS or DASH segment lost to the
   network ends the reading with the error instead of being skipped, when
   the option `mak_network_hold` of the demuxer is on: `network-hold` sets
-  it. Off, the segment is skipped and counted, as upstream skips it.
+  it. Off, the segment is skipped and counted, as upstream skips it;
+- `patch_ffmpeg_open_errors.py`: a refused certificate, a name that does
+  not resolve and a connection the system does not allow get codes of their
+  own, which `mak_open_cause` reads;
+- `patch_seek_while_loading.py`: a seek sent while a file opens is made as
+  its playback starts, which the kit uses to go on from a point.
 
 `network_hold_test`, `open_error_test` and `read_error_test` cover them,
 against a local server that cuts, refuses or goes down. A change to what
