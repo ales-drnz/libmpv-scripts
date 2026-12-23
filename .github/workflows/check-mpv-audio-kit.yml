@@ -11,7 +11,7 @@ name: Check mpv_audio_kit
 #
 # Started by hand with the run, the kit's branch and the tags, or by a push
 # to a ci/ branch that names the tags in its commit message. With no tag it
-# runs the tests on macOS, the Windows run (each file on its own, then the
+# runs the tests on macOS, the Windows runs (each file on its own, and the
 # whole suite), the app builds and the iOS simulator; '[full check]' adds
 # the Android emulators, and '[android emu]', '[native]', '[cpu diag]',
 # '[underrun diag]', '[ios only]' and '[macos test only]' run just their
@@ -158,7 +158,7 @@ jobs:
       fail-fast: false
       matrix:
         # '[macos test only]' in the commit message runs just this job.
-        # Windows runs the whole suite in windows-per-file.
+        # Windows runs the whole suite in windows-whole.
         os: [macos-26]
     defaults:
       run:
@@ -219,11 +219,18 @@ jobs:
   windows-per-file:
     needs: plan
     if: needs.plan.outputs.apps == 'true'
-    name: Windows per file
+    name: Windows per file ${{ matrix.part }}/3
     runs-on: windows-2025
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
+    # Three parts at once: one after the other the files took 30 minutes,
+    # and the whole suite 17 more after them. Part N takes every third file
+    # from the N-th of the sorted list, so each file is in one part.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     defaults:
       run:
         shell: bash
@@ -261,7 +268,7 @@ jobs:
           set +e
           flutter pub get > /dev/null
           mkdir -p ../logs
-          for f in $(find test -name '*_test.dart' | sort); do
+          for f in $(find test -name '*_test.dart' | LC_ALL=C sort | awk 'NR % 3 == ${{ matrix.part }} % 3'); do
             log="../logs/$(echo "$f" | tr '/' '_').log"
             flutter test -r expanded "$f" > "$log" 2>&1
             rc=$?
@@ -270,34 +277,81 @@ jobs:
             echo "rc=$rc assert=$assert $f $last" | tee -a ../summary.txt
           done
           true
-      # The only whole run on Windows: it finds what one file leaves to
-      # the next. Its result counts in the summary.
-      - name: The whole suite in one run
-        working-directory: kit
-        run: |
-          set +e
-          flutter test -j 1 -r expanded 2>&1 | tee ../whole.log | tail -3
-          echo "rc=${PIPESTATUS[0]}" > ../whole-rc.txt
-          true
       - name: Summary
         if: always()
         run: |
-          tail -1 whole.log
-          grep -E '\[E\]$' whole.log | sort -u > failures-whole.txt || true
-          echo "Failing tests of the whole run:"; cat failures-whole.txt
+          echo "Files: $(wc -l < summary.txt)"
           echo "Files with an assertion:"; grep -v 'assert=0' summary.txt || true
           # 79 is "No tests ran": a file whose @TestOn excludes Windows.
           echo "Files that did not pass:"; grep -vE 'rc=(0|79) ' summary.txt || true
-          ! grep -qvE 'rc=(0|79) ' summary.txt && grep -qx 'rc=0' whole-rc.txt
+          [ -s summary.txt ] && ! grep -qvE 'rc=(0|79) ' summary.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: windows-per-file
+          name: windows-per-file-${{ matrix.part }}
           path: |
             summary.txt
+            logs/
+
+  # The only whole run on Windows: it finds what one file leaves to the next.
+  windows-whole:
+    needs: plan
+    if: needs.plan.outputs.apps == 'true'
+    name: Windows whole suite
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.KIT_REPO }}
+          ref: ${{ env.KIT_REF }}
+          path: kit
+      - name: Fetch the libraries and point the build hook at them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+          echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json | tr -d '\r')" >> "$GITHUB_ENV"
+          # The check of the Test job on Windows, which this job replaced.
+          python - bin <<'EOF'
+          import hashlib, json, os, sys
+          d = sys.argv[1]
+          assets = json.load(open(os.path.join(d, 'manifest.json')))['assets']
+          for name, sha in sorted(assets.items()):
+              got = hashlib.sha256(open(os.path.join(d, name), 'rb').read()).hexdigest()
+              print(name, 'OK' if got == sha else 'MISMATCH')
+              assert got == sha, name
+          EOF
+          printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: ../bin\n' >> kit/pubspec.yaml
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: The whole suite in one run
+        working-directory: kit
+        run: |
+          flutter pub get > /dev/null
+          flutter test -j 1 -r expanded 2>&1 | tee ../whole.log | tail -3
+      - name: Summary
+        if: always()
+        run: |
+          [ -f whole.log ] || exit 0
+          tail -1 whole.log
+          grep -E '\[E\]$' whole.log | sort -u > failures-whole.txt || true
+          echo "Failing tests of the whole run:"; cat failures-whole.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-whole
+          path: |
             whole.log
             failures-whole.txt
-            logs/
 
   build:
     needs: plan
@@ -444,72 +498,12 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl list devices booted
-      # Each file gets 10 minutes and its full verbose output in logs/. The
-      # simulator sometimes launches the app and flutter test never attaches
-      # (seen with several libmpv builds and an unchanged app): a timeout
-      # before any test started is retried, twice at most. A test that
-      # fails, or a timeout once tests are running, fails the job. A file
-      # that never started in three tries is infrastructure, not a result:
-      # a warning and a line of the summary, and a release needs it run
-      # again.
+      # The tries, the second pass and what counts as a failure are in the
+      # script of the kit, which its devices.yml runs too.
       - name: flutter test integration_test, one file at a time
         working-directory: freshapp
         timeout-minutes: 130
-        run: |
-          mkdir -p ../logs
-          failed=()
-          infra=()
-          for f in $(ls integration_test/*_test.dart | sort); do
-            name=$(basename "$f" .dart)
-            result=fail
-            for attempt in 1 2 3; do
-              log="../logs/$name.$attempt.log"
-              echo "=== $f attempt $attempt $(date -u +%T)"
-              set +e
-              perl -e 'alarm shift; exec @ARGV' 600 flutter test "$f" -d "$UDID" -r expanded -v \
-                --dart-define=MAK_CI=true --dart-define=MAK_LIBMPV_RELEASE="$MAK_LIBMPV_RELEASE" > "$log" 2>&1
-              rc=$?
-              set -e
-              grep -E '[0-9]+:[0-9]+ \+|All tests passed|Some tests failed|No tests ran' "$log" | tail -40 || true
-              if [ $rc -eq 0 ]; then result=pass; break; fi
-              # 79 is flutter's "no tests found": a file whose tests all
-              # return early off Android, like android_audiotrack_test.
-              if [ $rc -eq 79 ] && grep -q 'No tests ran' "$log"; then
-                echo "::notice::$f has no tests on iOS"; result=skip; break
-              fi
-              xcrun simctl terminate "$UDID" com.example.freshapp >/dev/null 2>&1 || true
-              xcrun simctl uninstall "$UDID" com.example.freshapp >/dev/null 2>&1 || true
-              if [ $rc -eq 142 ]; then
-                xcrun simctl spawn "$UDID" log show --last 12m --style compact --predicate 'process == "Runner"' > "../logs/$name.$attempt.sim.log" 2>&1 || true
-                # Tests running: a progress line past the loading of the file.
-                if grep -E '[0-9]+:[0-9]+ \+[0-9]+[^:]*: ' "$log" | grep -qv ': loading '; then
-                  echo "::error::$f timed out with tests running"; result=fail; break
-                fi
-                echo "::warning::$f timed out before any test started (attempt $attempt)"
-                result=launch-timeout
-                continue
-              fi
-              echo "::error::$f failed (exit $rc)"; tail -60 "$log"; result=fail; break
-            done
-            echo "--- $f: $result" | tee -a ../logs/summary.txt
-            case $result in
-              pass | skip) ;;
-              launch-timeout)
-                infra+=("$f")
-                echo "::warning::$f never started on the simulator: infrastructure, not a test result. Run it again before a release."
-                ;;
-              *) failed+=("$f") ;;
-            esac
-          done
-          {
-            echo "### iOS simulator"
-            echo
-            echo "| file | outcome |"
-            echo "|---|---|"
-            sed -n 's/^--- \(.*\): \(.*\)$/| \1 | \2 |/p' ../logs/summary.txt
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ ${#infra[@]} -gt 0 ]; then printf 'NEVER STARTED: %s\n' "${infra[@]}"; fi
-          if [ ${#failed[@]} -gt 0 ]; then printf 'FAILED: %s\n' "${failed[@]}"; exit 1; fi
+        run: bash ../kit/scripts/ci/ios_simulator.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -855,7 +849,7 @@ jobs:
   # and .github/ci/release_gate.sh reads it from the artifact.
   summary:
     name: Summary
-    needs: [plan, test, windows-per-file, build, ios-integration, android-emu, native-check, underrun-diag, cpu-diag]
+    needs: [plan, test, windows-per-file, windows-whole, build, ios-integration, android-emu, native-check, underrun-diag, cpu-diag]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -884,7 +878,8 @@ jobs:
           # when no tag asked for it, whether a release needs it
           jobs = [
               ('test', 'Kit tests on macOS', 'tests', plan.get('why_tests'), True),
-              ('windows-per-file', 'Kit tests on Windows, per file and whole', 'apps', plan.get('why_apps'), True),
+              ('windows-per-file', 'Kit tests on Windows, each file on its own', 'apps', plan.get('why_apps'), True),
+              ('windows-whole', 'Kit tests on Windows, the whole suite in one run', 'apps', plan.get('why_apps'), True),
               ('build', 'App builds for Windows, macOS and iOS', 'apps', plan.get('why_apps'), True),
               ('ios-integration', 'iOS simulator integration tests', 'ios', plan.get('why_ios'), True),
               ('android-emu', 'Android emulators', 'android', 'needs [full check] or [android emu]', True),
