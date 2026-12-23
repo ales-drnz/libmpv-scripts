@@ -7,7 +7,7 @@ lists each check with its requirements.
 ## The patches
 
 `patches/` holds one Python script per patch, by project (`mpv/`,
-`ffmpeg/`, `rubberband/`) and for mpv by platform (`shared/`, `android/`,
+`ffmpeg/`, `openssl/`, `rubberband/`) and for mpv by platform (`shared/`, `android/`,
 `apple/`, `ios/`, `linux/`, `tizen/`, `web/`, `windows/`). The build scripts run
 them on the pristine sources: `apply_mpv_patches_common` in
 `scripts/shared/_patches.sh` for the patches of every platform, then each

@@ -50,7 +50,7 @@ build_openssl() {
     local prefix="$1" b="$2" openssl_target="${3:-}" extra_config="${4:-}"
     # The key names what the cached build was configured with: a build
     # kept from before a Configure change (no-atexit) is rebuilt, not reused.
-    local key="$OPENSSL_VERSION $openssl_target ${extra_config} no-atexit aes-const-time"
+    local key="$OPENSSL_VERSION $openssl_target ${extra_config} no-atexit aes-const-time tls-only-v1"
     if [[ -f "$prefix/lib/libssl.a" &&
           "$(cat "$prefix/lib/.openssl-key" 2>/dev/null)" == "$key" ]]; then
         ok "openssl already built"; return
@@ -69,6 +69,8 @@ build_openssl() {
     # in-place. Safe because we extract into a per-version directory.
     pushd "$dir" >/dev/null
     make clean 2>/dev/null || true
+    # What a TLS client or server cannot reach leaves the tables of libcrypto.
+    python3 "$SCRIPT_DIR/../patches/openssl/patch_openssl_tls_only.py" .
 
     # Static-only + minimal: no shared libs, no docs, no apps, no tests,
     # no engines (gone in 4.0, no-engine is kept for older trees), no deprecated APIs we do not use.
@@ -94,6 +96,12 @@ build_openssl() {
     # no-atexit: OpenSSL would register atexit(OPENSSL_cleanup) at first TLS
     # use, after mpv's analysis drain (mak_scan.c) registered its own, so it
     # would run first and free TLS state under a scan still running.
+    #
+    # no-ui-console: a client key with a password fails at once, where OpenSSL
+    # asked for it on the terminal of the app and waited.
+    # no-autoload-config: openssl.cnf and OPENSSL_CONF are not read, so the
+    # system of the user does not change the TLS of the library.
+    # SLH-DSA stays: the ClientHello offers it.
     ./Configure "$openssl_target" \
         --prefix="$prefix" \
         --openssldir="$prefix/ssl" \
@@ -121,9 +129,15 @@ build_openssl() {
         no-async no-http no-nextprotoneg no-ocb no-ssl-trace \
         no-thread-pool no-uplink no-filenames no-cmac no-siv \
         no-atexit \
+        no-lms no-krb5kdf no-ikev2kdf no-snmpkdf no-srtpkdf no-sshkdf \
+        no-sskdf no-x942kdf no-x963kdf no-kbkdf no-pvkkdf no-hmac-drbg-kdf \
+        no-des no-ech no-multiblock no-ui-console no-autoload-config \
         threads \
         -Os -DOPENSSL_SMALL_FOOTPRINT -DOPENSSL_AES_CONST_TIME \
         ${extra_config}
+    # The table of the object names is generated: trimmed before the build.
+    make crypto/objects/obj_dat.h crypto/objects/obj_xref.h
+    python3 "$SCRIPT_DIR/../patches/openssl/trim_openssl_objects.py" .
     make -j"${JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || nproc)}"
     make install_sw       # install_sw = libs + headers, skip docs/man
     printf '%s\n' "$key" > "$prefix/lib/.openssl-key"
