@@ -269,6 +269,7 @@ PATCH_TESTS=(
   "advanced_editlist_patch_test {ffmpeg}"
   "dash_keepalive_patch_test {ffmpeg}"
   "webio_patch_test {ffmpeg}"
+  "ffmpeg_size_patch_test {ffmpeg}"
   "read_error_patch_test {ffmpeg}"
   "anchor_corrupt_test {mpv} {ffmpeg}"
 )

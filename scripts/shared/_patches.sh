@@ -6,9 +6,9 @@
 # each one behind its toggle (patch_on), and the libsmb2 fixes. Sourced by
 # _audio_only.sh, part of it.
 
-# ── ffmpeg patch application (12 scripts, identical on every platform) ──────
-# Five are always applied and six are toggles, of which read_error runs
-# two scripts. The web build runs a twelfth after them, patch_ffmpeg_webio.py
+# ── ffmpeg patch application (14 scripts, identical on every platform) ──────
+# Six are always applied and seven are toggles, of which read_error runs
+# two scripts. The web build runs one more after them, patch_ffmpeg_webio.py
 # (build_libmpv_web.sh).
 # Usage: apply_ffmpeg_patches <ffmpeg_source_dir>
 # Requires SCRIPT_DIR to be set to the directory containing this file.
@@ -132,6 +132,11 @@ apply_ffmpeg_patches() {
   else
     warn "Skipping disabled patch: tls_extra_ca"
   fi
+
+  # Code no audio-only build reaches, and tables built at first use. Last:
+  # it reads the sources the others leave. Always applied.
+  log "Patching FFmpeg to leave out what an audio build does not reach..."
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_size.py" "$ffmpeg_dir"
 }
 
 # ── mpv patch application (the shared mpv patch set, every platform) ────────
