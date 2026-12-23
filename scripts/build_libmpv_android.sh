@@ -299,8 +299,8 @@ strip = '$strip'
 pkg-config = 'pkg-config'
 
 [built-in options]
-c_args = ['-I${prefix}/include'${lto_arg}${vis_arg}${sec_arg}]
-cpp_args = ['-I${prefix}/include'${lto_arg}${vis_arg}${sec_arg}]
+c_args = ['-I${prefix}/include', '-fno-asynchronous-unwind-tables'${lto_arg}${vis_arg}${sec_arg}]
+cpp_args = ['-I${prefix}/include', '-fno-asynchronous-unwind-tables'${lto_arg}${vis_arg}${sec_arg}]
 # -static-libstdc++ tells the NDK clang driver to link libc++_static.a +
 # libc++abi.a + libunwind.a AT THE END of the link line (correct order for
 # static-archive symbol resolution) AND to skip the legacy -lstdc++
@@ -375,9 +375,10 @@ build_abi() {
   log "═══ ABI: $abi ═══"
 
   android_zlib       "$abi" "$prefix"
-  # The size pass of the compression deps is -Oz here.
-  CFLAGS="-Oz -fPIC -D_FILE_OFFSET_BITS=64" cross_build_bzip2
-  CFLAGS="-Oz -fPIC" cross_build_xz
+  # The size pass of the compression deps is -Oz here, after the LTO,
+  # visibility and section flags of the other deps.
+  CFLAGS="$CFLAGS -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
+  CFLAGS="$CFLAGS -Oz" cross_build_xz
   # Font chain — built ONLY when libass is kept (strip_libass disabled in
   # Settings ▸ Patches). By default patch_strip_libass.py drops mpv's libass
   # dependency, so the expat/libpng/freetype/fribidi/harfbuzz/freetype-r2/
@@ -428,7 +429,7 @@ build_abi() {
       "-D__ANDROID_API__=${ANDROID_API}"
   )
   android_libsmb2    "$abi" "$prefix"
-  CFLAGS="-Oz -fPIC" cross_build_libxml2
+  CFLAGS="$CFLAGS -Oz" cross_build_libxml2
   android_ffmpeg     "$abi" "$prefix"
   cross_build_libplacebo
   android_mpv        "$abi" "$prefix"
@@ -470,7 +471,7 @@ android_zlib() {
   pushd "$dir" >/dev/null
   make clean 2>/dev/null || true
   CC="$(ndk_cc "$abi")" \
-  CFLAGS="-Oz -fPIC" \
+  CFLAGS="$CFLAGS -Oz" \
   ./configure --prefix="$prefix" --static
   make -j"$JOBS" AR="$(ndk_ar)" ARFLAGS="rc" RANLIB="$(ndk_ranlib)"; make install
   popd >/dev/null
@@ -668,6 +669,8 @@ android_libsmb2() {
 ' "$compat" && rm -f "$compat.bak"
   fi
 
+  # Out of the LTO: inlined into FFmpeg, which has no stack canary on Android,
+  # its functions would lose theirs.
   local bdir="$BUILD_DIR/build/libsmb2-android-$abi"
   rm -rf "$bdir"
   mkdir -p "$bdir"
@@ -676,7 +679,8 @@ android_libsmb2() {
     $(cmake_android_flags "$abi") \
     -DCMAKE_INSTALL_PREFIX="$prefix" \
     -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_INSTALL_LIBDIR=lib
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_C_FLAGS="$CFLAGS -fno-lto -fno-unwind-tables"
   make -j"$JOBS"
   make install
   apply_libsmb2_post_install_fixes "$prefix" "linux"
