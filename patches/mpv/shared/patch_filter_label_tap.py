@@ -95,7 +95,7 @@ import property_seam as seam  # noqa: E402
 # V4 keys the taps on chain labels (V3 keyed them on filter names). A tree
 # patched by an older version fails in check_stale_marker instead of being
 # skipped as already patched.
-MARKER = 'MAK_TAP_PATCH_V5'
+MARKER = 'MAK_TAP_PATCH_V6'
 MARKER_RE = re.compile(r'MAK_TAP_PATCH_V\d+')
 
 # Wire-protocol limits. Keep in sync with the Dart parser.
@@ -241,7 +241,10 @@ COMMAND_GETTER = (
     ' * that the AO is playing right now — even though the filter\n'
     ' * chain processes ahead of the AO and writes in bursts, the\n'
     ' * window the wrapper sees evolves at the steady AO consumption\n'
-    ' * rate. NaN target means "give me the latest available". */\n'
+    ' * rate. With gapless audio the status is EOF as soon as the last\n'
+    ' * track is decoded, while the AO still plays up to 0.4 s of it: the\n'
+    ' * position counts until the AO stops. NaN target means "give me\n'
+    ' * the latest available". */\n'
     'static int mp_property_audio_tap_frames(void *ctx, struct m_property *prop,\n'
     '                                        int action, void *arg)\n'
     '{\n'
@@ -255,7 +258,8 @@ COMMAND_GETTER = (
     '            double target = NAN;\n'
     '            if (mpctx->playback_initialized &&\n'
     '                mpctx->audio_status >= STATUS_PLAYING &&\n'
-    '                mpctx->audio_status < STATUS_EOF)\n'
+    '                (mpctx->audio_status < STATUS_EOF ||\n'
+    '                 (mpctx->ao && ao_is_playing(mpctx->ao))))\n'
     '            {\n'
     '                double pts = playing_audio_pts(mpctx);\n'
     '                if (pts != MP_NOPTS_VALUE) target = pts;\n'

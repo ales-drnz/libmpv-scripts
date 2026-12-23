@@ -24,6 +24,9 @@
 //              while the device still holds about two periods: keep-open
 //              parked then, with time-pos 0.17 s short of the end, and the
 //              pause flushed that tail (red on r21)
+//   tap        audio-tap-frames in the tail, in real time: each slice ends
+//              where the output plays, not at the end of the track (red on
+//              r31, where a spectrum of a stage jumped 0.4 s ahead)
 #include <stdlib.h>
 
 #include "playback_test.h"
@@ -51,6 +54,57 @@ static int wait_end(mpv_handle *h, struct pb_ev *ev)
     return 0;
 }
 
+// The end of the slice of audio-tap-frames, before the stage t, in seconds;
+// -1 without one.
+static double tap_end(mpv_handle *h)
+{
+    mpv_node root;
+    double end = -1;
+    if (mpv_get_property(h, "audio-tap-frames", MPV_FORMAT_NODE, &root) < 0)
+        return end;
+    mpv_node *n = &root;
+    const char *path[] = {"t", "pre", "pts_ns"};
+    for (int i = 0; i < 3 && n; i++) {
+        mpv_node *next = NULL;
+        for (int k = 0; n->format == MPV_FORMAT_NODE_MAP && k < n->u.list->num; k++) {
+            if (!strcmp(n->u.list->keys[k], path[i]))
+                next = &n->u.list->values[k];
+        }
+        n = next;
+    }
+    if (n && n->format == MPV_FORMAT_INT64)
+        end = n->u.int64 / 1e9;
+    mpv_free_node_contents(&root);
+    return end;
+}
+
+// Reads the tap from the EOF of the decoder to the park: the slices walk to
+// the end with the output, about 0.3 s, and do not start there. No property
+// says where the output is by then: audio-pts is unavailable after the EOF,
+// and time-pos is the one of the last pass of the playloop.
+static void check_tap(mpv_handle *h, struct pb_ev *ev, double end)
+{
+    mt_wait_until(10, mt_str_is(h, "eof-reached", "yes"), pb_pump(h, 5, ev));
+    double first = -1, last = -1, t0 = mt_now();
+    int steps = 0, back = 0;
+    while (mt_str_is(h, "pause", "no") && mt_now() - t0 < mt_ceil(5)) {
+        double slice = tap_end(h);
+        if (first < 0)
+            first = slice;
+        steps += slice > last && last >= 0;
+        back += slice < last;
+        last = slice;
+        pb_pump(h, 10, ev);
+    }
+    mt_check(!back, "no slice goes back (%d)", back);
+    if (mt_real_time("the slices of the tail")) {
+        mt_check(first > 0 && first < end - 0.1,
+                 "the first slice of the tail ends at %.3f, before %.0f", first, end);
+        mt_check(steps >= 5, "the slices walk to the end (%d steps, to %.3f)",
+                 steps, last);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -59,8 +113,8 @@ int main(int argc, char **argv)
     int m_park = !strcmp(mode, "park"), m_gyes = !strcmp(mode, "gyes"),
         m_last = !strcmp(mode, "last"), m_idle = !strcmp(mode, "idle"),
         m_nogap = !strcmp(mode, "nogapless"), m_rt = !strcmp(mode, "realtime"),
-        m_pull = !strcmp(mode, "pull");
-    if (!(m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
+        m_pull = !strcmp(mode, "pull"), m_tap = !strcmp(mode, "tap");
+    if (!(m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
         printf("unknown mode %s\n", mode);
         return 2;
     }
@@ -74,13 +128,17 @@ int main(int argc, char **argv)
         mpv_set_option_string(h, "ao", "sdl");
     mpv_set_option_string(h, "keep-open", m_idle ? "no" : "yes");
     mpv_set_option_string(h, "idle", "yes");
-    mpv_set_option_string(h, "ao-null-speed", m_rt || m_pull ? "1" : "5");
+    mpv_set_option_string(h, "ao-null-speed", m_rt || m_pull || m_tap ? "1" : "5");
     if (m_gyes)
         mpv_set_option_string(h, "gapless-audio", "yes");
     if (m_nogap)
         mpv_set_option_string(h, "gapless-audio", "no");
+    if (m_tap)
+        mpv_set_option_string(h, "af", "@t:lavfi=[volume=1]");
     if (mpv_initialize(h) < 0)
         return 2;
+    if (m_tap)
+        mpv_set_property_string(h, "analyzer-taps", "t");
     mpv_request_log_messages(h, "v");
     struct pb_ev ev = {.end_reason = -1,
                        .needle = {"draining left over audio", NULL}};
@@ -97,6 +155,8 @@ int main(int argc, char **argv)
         mpv_command(h, a);
     }
 
+    if (m_tap)
+        check_tap(h, &ev, end);
     int got = wait_end(h, &ev);
     if (m_pull) {
         char *ao = mt_str(h, "current-ao");
