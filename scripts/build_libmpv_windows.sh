@@ -613,7 +613,10 @@ pushd "$SRC/mpv-$MPV_VERSION"
   # rejects it. `--exclude-all-symbols` plus the DEF file is sufficient on
   # both linkers — the DEF entry list is what gets exported, period.
   EXTRA_EXCLUDE_LIBS=""
-  [[ "$CROSS_TOOLCHAIN_KIND" == "gnu" ]] && EXTRA_EXCLUDE_LIBS="-Wl,--exclude-libs=ALL"
+  [[ "$CROSS_TOOLCHAIN_KIND" == "gnu" ]] && EXTRA_EXCLUDE_LIBS="-Wl,--exclude-libs=ALL,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
+  # The version script changes no export (the DEF decides): it is how ld tells
+  # GCC's LTO which symbols stay inside the DLL. PE has no hidden visibility,
+  # so without it LTO keeps every global function of the archives.
   EXPORT_HYGIENE_LDFLAGS="-Wl,--exclude-all-symbols $EXTRA_EXCLUDE_LIBS -Wl,--gc-sections ${SCRIPT_DIR}/shared/mpv.def"
   [[ "$CROSS_TOOLCHAIN_KIND" == "llvm" ]] && \
     EXPORT_HYGIENE_LDFLAGS="-Wl,--gc-sections$(mpv_lld_size_ldflags) $EXPORT_HYGIENE_LDFLAGS"
