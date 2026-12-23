@@ -50,7 +50,9 @@ lto_deps_cflags() {
     # macos-arm64: −420 KiB, but the produced libmpv HANGS at runtime
     # (event loop never delivers; every Player bring-up times out).
     # Do not retry without a runtime suite pass.
-    echo "-flto=thin"
+    # Android ran full LTO on x86_64 with 6 players for 10 minutes without a
+    # hang, and asks for it with CLANG_LTO=full.
+    echo "-flto=${CLANG_LTO:-thin}"
   else
     echo "-flto -ffat-lto-objects"
   fi

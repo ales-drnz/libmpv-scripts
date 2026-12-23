@@ -285,7 +285,7 @@ write_android_cross() {
   local ar; ar="$(ndk_ar)"
   local strip; strip="$(ndk_strip)"
   local lto_arg=""
-  [[ "${ENABLE_LTO_DEPS:-1}" != "0" ]] && lto_arg=", '-flto=thin'"
+  [[ "${ENABLE_LTO_DEPS:-1}" != "0" ]] && lto_arg=", '-flto=full'"
   local vis_arg=""
   [[ "${VIS_HIDDEN:-1}" != "0" ]] && vis_arg=", '-fvisibility=hidden', '-fvisibility-inlines-hidden'"
   local sec_arg=""
@@ -350,6 +350,9 @@ build_abi() {
   export AR="$(ndk_ar)"
   export RANLIB="$(ndk_ranlib)"
   export STRIP="$(ndk_strip)"
+  # Full LTO here only: the hang that keeps the others on ThinLTO was on
+  # macOS (lto_deps_cflags). The Meson file above says it for mpv.
+  export CLANG_LTO=full
   local lto_extra vis_extra sec_extra unwind_extra
   lto_extra="$(lto_deps_cflags)"
   vis_extra="$(vis_deps_cflags)"

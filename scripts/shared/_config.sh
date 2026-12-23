@@ -60,7 +60,7 @@ ffmpeg_common_args() {
   local _ffmpeg_lto_flag="--enable-lto"
   local _cc="${CC:-cc}"; _cc="${_cc##* }"
   if "$_cc" --version 2>/dev/null | grep -qiE 'clang|llvm'; then
-    _ffmpeg_lto_flag="--enable-lto=thin"
+    _ffmpeg_lto_flag="--enable-lto=${CLANG_LTO:-thin}"
   fi
   # libsmb2 is gated by its (toggleable) ffmpeg patch. When the user disables
   # it in Settings ▸ Patches, drop the protocol token and omit --enable-libsmb2
