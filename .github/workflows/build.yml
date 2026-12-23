@@ -435,8 +435,7 @@ jobs:
       # fixtures of the checks, brotli measures the module.
       - name: Install meson, ninja, ffmpeg and brotli
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg brotli
+          bash .github/ci/apt_install.sh --no-install-recommends ffmpeg brotli
           python3 -m venv builds/venv
           builds/venv/bin/pip install --quiet meson==1.12.1 ninja==1.13.2
           echo "$PWD/builds/venv/bin" >> "$GITHUB_PATH"
@@ -530,8 +529,7 @@ jobs:
           path: builds/web-spike
       - name: Install ffmpeg and PulseAudio
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          bash .github/ci/apt_install.sh --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
       - name: Check out the fixtures of mpv_audio_kit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -590,8 +588,7 @@ jobs:
           restore-keys: em-cache-asan-7.0.0-
       - name: Install meson, ninja and ffmpeg
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          bash .github/ci/apt_install.sh --no-install-recommends ffmpeg
           python3 -m venv builds/venv
           builds/venv/bin/pip install --quiet meson==1.12.1 ninja==1.13.2
           echo "$PWD/builds/venv/bin" >> "$GITHUB_PATH"

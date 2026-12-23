@@ -117,6 +117,8 @@ jobs:
         run: bash verify/tests/release_branch_test.sh
       - name: Release gate and the kit commit of a check
         run: bash verify/tests/release_gate_test.sh
+      - name: apt-get with a bound, in every workflow
+        run: bash verify/tests/apt_install_test.sh
       - name: Struct layout
         run: bash verify/tests/struct_layout_test.sh
       - name: Anchor engine of the patches
@@ -149,8 +151,7 @@ jobs:
       # run.sh builds the pinned tag from source, as the release builds do.
       - name: Install meson, ninja, cmake, FFmpeg and OpenSSL
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config ffmpeg \
+          bash .github/ci/apt_install.sh --no-install-recommends meson ninja-build cmake pkg-config ffmpeg \
             libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswresample-dev \
             libswscale-dev libsdl2-dev zlib1g-dev libssl-dev libxml2-dev openssl python3-venv g++ git
       # The ASan runtime of gcc 13 can crash at start with the 32 bits of
@@ -234,9 +235,8 @@ jobs:
         env:
           EXTRA: ${{ matrix.extra }}
         run: |
-          sudo apt-get update
           # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config ffmpeg \
+          bash .github/ci/apt_install.sh --no-install-recommends meson ninja-build cmake pkg-config ffmpeg \
             libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswresample-dev \
             libswscale-dev libsdl2-dev zlib1g-dev libssl-dev libxml2-dev openssl g++ git $EXTRA
       - name: Fewer mmap random bits for ASan

@@ -208,6 +208,9 @@ in the TUI job of `checks.yml`.
   lint as warnings, `go vet` and `go test` of the TUI with the tests of
   `verify/tests`, and the native tests with AddressSanitizer. It needs no
   secret, so a pull request from a fork runs it too.
+- Every workflow installs Ubuntu packages with `.github/ci/apt_install.sh`,
+  which gives up on a slow mirror and tries again. `apt_install_test.sh`
+  fails on a direct `apt-get`.
 - `build.yml` builds everything on a push to `release/rN`, or by hand
   (`gh workflow run build.yml --ref <branch>`): thirteen libraries and the
   web module. It calls the jobs of `checks.yml` instead of copying them,

@@ -139,9 +139,8 @@ jobs:
           ls -la /dev/kvm
       - name: QEMU and the emulator
         run: |
-          sudo apt-get update
           # ipxe-qemu: the virtio NIC's option ROM; libatomic1: hdc's.
-          sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} ipxe-qemu libatomic1
+          bash .github/ci/apt_install.sh --no-install-recommends ${{ matrix.qemu }} ipxe-qemu libatomic1
           # hdc enumerates USB through libusb: one fake node lets its server
           # start on a runner without a USB bus.
           if [ ! -d /dev/bus/usb ]; then

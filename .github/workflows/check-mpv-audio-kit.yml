@@ -557,9 +557,8 @@ jobs:
           path: scripts
       - name: Packages
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libgtk-3-dev xvfb pulseaudio pulseaudio-utils
-          sudo apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" || echo "perf not available"
+          bash scripts/.github/ci/apt_install.sh ninja-build libgtk-3-dev xvfb pulseaudio pulseaudio-utils
+          bash scripts/.github/ci/apt_install.sh linux-tools-common "linux-tools-$(uname -r)" || echo "perf not available"
           sudo sysctl -w kernel.perf_event_paranoid=-1 || true
           nproc; lscpu | grep 'Model name' || true
       - name: Null audio sink
