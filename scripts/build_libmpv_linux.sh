@@ -408,7 +408,8 @@ build_mpv() {
     # See the note in build_libmpv_android.sh: `local x="$(cmd)"` would mask a
     # failure inside the command substitution from set -e.
     local ld_args
-    ld_args="$hard_ld -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined$(mpv_elf_size_ldflags none)$(mpv_soname_ldflags)"
+    # One LTRANS unit: the whole library is optimised together.
+    ld_args="$hard_ld -flto-partition=one -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined$(mpv_elf_size_ldflags none)$(mpv_soname_ldflags)"
     [[ "${VIS_HIDDEN:-1}" != "0" ]] && \
       ld_args="$ld_args,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
     local extra_libs="-lssl -lcrypto -lxml2 -lbz2 -llzma"
@@ -465,6 +466,8 @@ finalize() {
 
   log "Stripping symbols..."
   "$STRIP" --strip-unneeded "$out"
+  # The same size, but a smaller download.
+  python3 -I "$SCRIPT_DIR/shared/compact_relocs.py" "$out"
   assert_soname "$out"
   assert_no_relr "$out"
   assert_hardening "$out"
