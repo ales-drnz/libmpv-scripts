@@ -443,12 +443,18 @@ jobs:
           want=$(python -c "import json;print(json.load(open('../bin/manifest.json'))['assets']['libmpv_windows-x86_64.dll'])")
           echo "$got / $want"; test "$got" = "$want"
 
+  # Two parts: in one, its twelve builds of the app took 28 minutes, the
+  # longest job of the check, and a single launch tried again passed 30.
   ios-integration:
-    name: iOS simulator integration tests
+    name: iOS simulator integration tests ${{ matrix.part }}/2
     needs: plan
     if: needs.plan.outputs.ios == 'true'
     runs-on: macos-26
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
       LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
     steps:
@@ -503,11 +509,13 @@ jobs:
       - name: flutter test integration_test, one file at a time
         working-directory: freshapp
         timeout-minutes: 130
+        env:
+          MAK_PART: ${{ matrix.part }}/2
         run: bash ../kit/scripts/ci/ios_simulator.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-integration-${{ env.LIBS_RUN }}
+          name: ios-integration-${{ matrix.part }}-${{ env.LIBS_RUN }}
           path: logs
 
   # '[underrun diag]' runs only this job: the null
