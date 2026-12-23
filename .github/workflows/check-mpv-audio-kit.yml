@@ -25,7 +25,8 @@ name: Check mpv_audio_kit
 # at this commit, and fails when there is none: no run id is written here
 # as a default (.github/ci/resolve_build_run.sh).
 #
-# The runners and Flutter are named by version, so a new macos-latest,
+# The runners are named by version and Flutter is the one the kit pins at
+# the commit under test (.github/flutter-version), so a new macos-latest,
 # windows-latest or Flutter stable cannot change what a check means between
 # two runs: the flutter input tries another one without a commit.
 #
@@ -49,7 +50,7 @@ on:
         description: Tags as in a commit message, e.g. [full check]
         default: ''
       flutter:
-        description: Flutter version (empty for the one pinned in the workflow)
+        description: Flutter version (empty for the one the kit pins)
         default: ''
 
 permissions:
@@ -59,10 +60,6 @@ permissions:
 env:
   KIT_REPO: ales-drnz/mpv_audio_kit
   KIT_REF: ${{ inputs.kit_ref || 'main' }}
-  # The Flutter of every job. 3.50.0 refuses the Android Gradle Plugin 9.1.0
-  # of the kit's test_app (it asks for 9.1.1): the Android emulator jobs
-  # failed at their build while this followed the stable channel.
-  FLUTTER_VERSION: ${{ inputs.flutter || '3.47.5' }}
   # A missing libmpv or fixture fails the suite instead of skipping it.
   CI: 'true'
 
@@ -91,6 +88,7 @@ jobs:
       libs_sha: ${{ steps.build.outputs.sha }}
       release_build: ${{ steps.build.outputs.release_build }}
       kit_sha: ${{ steps.kit.outputs.kit_sha }}
+      flutter: ${{ steps.kit.outputs.flutter }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,7 +151,8 @@ jobs:
         name: Kit commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/ci/resolve_kit.sh "$KIT_REF" >> "$GITHUB_OUTPUT"
+          FLUTTER: ${{ inputs.flutter }}
+        run: bash .github/ci/resolve_kit.sh "$KIT_REF" "$FLUTTER" >> "$GITHUB_OUTPUT"
 
   test:
     needs: plan
@@ -202,7 +201,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       - name: flutter test
         working-directory: kit
@@ -270,7 +269,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       - name: The whole suite in one run
         working-directory: kit
@@ -366,7 +365,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       - name: Disable Swift Package Manager
         if: matrix.swiftpm == 'off'
@@ -433,7 +432,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       - name: Disable Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
@@ -514,7 +513,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       - name: Diagnostic
         working-directory: kit
@@ -570,7 +569,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       - name: Diagnostic
         working-directory: kit/test_app
@@ -702,7 +701,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ needs.plan.outputs.flutter }}
           cache: true
       # A download that fails (the plugin portal or a Maven mirror) is tried
       # again, three times at most, a minute apart, as in the kit's
@@ -902,7 +901,7 @@ jobs:
                          'needs a run with [full check] and no tag that runs only its part.')
           tags = ' '.join(re.findall(r'\[[^\]\n]+\]', os.environ.get('TAGS', '')))
           out.write(f"### {verdict}\n\n")
-          out.write(f"Kit: `{os.environ['KIT_REF']}` at `{plan.get('kit_sha')}`. Flutter {os.environ['FLUTTER_VERSION']}. Tags: {tags or 'none'}.\n\n")
+          out.write(f"Kit: `{os.environ['KIT_REF']}` at `{plan.get('kit_sha')}`. Flutter {plan.get('flutter')}. Tags: {tags or 'none'}.\n\n")
           out.write('| job | a release needs it | result | why it did not run |\n|---|---|---|---|\n')
           out.write('\n'.join(rows) + '\n\n')
           if never:
@@ -918,7 +917,7 @@ jobs:
               'build_run': plan['libs_run'], 'build_branch': plan.get('libs_branch'),
               'build_sha': plan.get('libs_sha'), 'release_build': release_build,
               'kit_ref': os.environ['KIT_REF'], 'kit_sha': plan.get('kit_sha'),
-              'flutter': os.environ['FLUTTER_VERSION'],
+              'flutter': plan.get('flutter'),
               'tags': tags, 'complete': complete, 'green': complete and green,
               'counts_for_release': complete and green and release_build, 'jobs': results,
               'never_started': never,

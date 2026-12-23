@@ -34,6 +34,7 @@ case "$path" in
 esac
 jq -r "$4" <<<"$body"
 GH
+sed -i 's#^  \*/commits/\*)#  */contents/.github/flutter-version) [[ "$query" == "ref=$(printf "a%.0s" {1..40})" ]] || exit 99; cat "$FAKE/flutter" || exit 1; exit ;;\n&#' "$TMP/bin/gh"
 cat > "$TMP/bin/unzip" <<'UNZIP'
 #!/usr/bin/env bash
 cat "$2"
@@ -105,8 +106,16 @@ gate "a green CI after a red one" 0 "actions/runs/12"
 got=0; bash "$ROOT/.github/ci/release_gate.sh" 77 > /dev/null 2>&1 || got=$?
 [[ $got -eq 2 ]] || { echo "FAIL: no kit commit given: want exit 2, got $got"; failures=$((failures + 1)); }
 
+new
+echo 3.50.3 > "$FAKE/flutter"
 out="$(bash "$ROOT/.github/ci/resolve_kit.sh" wip/x 2>&1)"
-[[ "$out" == "kit_sha=$A" ]] || { echo "FAIL: wip/x resolves to: $out"; failures=$((failures + 1)); }
+[[ "$out" == "kit_sha=$A"$'\n'"flutter=3.50.3" ]] || { echo "FAIL: wip/x resolves to: $out"; failures=$((failures + 1)); }
+out="$(bash "$ROOT/.github/ci/resolve_kit.sh" wip/x 3.51.0 2>&1)"
+[[ "$out" == "kit_sha=$A"$'\n'"flutter=3.51.0" ]] || { echo "FAIL: with a Flutter asked for: $out"; failures=$((failures + 1)); }
+rm "$FAKE/flutter"
+if bash "$ROOT/.github/ci/resolve_kit.sh" wip/x > "$TMP/out" 2>&1; then
+  echo "FAIL: a kit without its Flutter version is no error:"; cat "$TMP/out"; failures=$((failures + 1))
+fi
 if bash "$ROOT/.github/ci/resolve_kit.sh" wip/none > "$TMP/out" 2>&1 || grep -q kit_sha= "$TMP/out"; then
   echo "FAIL: a branch that is not there is no error:"; cat "$TMP/out"; failures=$((failures + 1))
 fi
@@ -121,8 +130,12 @@ bad = [i + 1 for i in at
 if not at or bad:
     print('FAIL: checkouts of the kit that do not take the commit of Plan, at lines', bad or 'none found')
     sys.exit(1)
-if not re.search(r'run: bash \.github/ci/resolve_kit\.sh "\$KIT_REF" >> "\$GITHUB_OUTPUT"$', '\n'.join(lines), re.M):
+if not re.search(r'run: bash \.github/ci/resolve_kit\.sh "\$KIT_REF" "\$FLUTTER" >> "\$GITHUB_OUTPUT"$', '\n'.join(lines), re.M):
     print('FAIL: the Plan job does not resolve the commit of the kit, or a pipe hides its failure')
+    sys.exit(1)
+flutters = [line.strip() for line in lines if 'flutter-version:' in line]
+if not flutters or set(flutters) != {'flutter-version: ${{ needs.plan.outputs.flutter }}'}:
+    print('FAIL: a job that does not take the Flutter of the kit from Plan:', set(flutters))
     sys.exit(1)
 if "'kit_sha': plan" not in '\n'.join(lines):
     print('FAIL: the check result does not say the commit of the kit')
