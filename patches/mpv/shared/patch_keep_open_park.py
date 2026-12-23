@@ -29,7 +29,10 @@ Fix
     current file: at its end with the output played out.
   - player/playloop.c handle_keep_open(): sets it right before the pause
     of the park, so the notification of pause finds it. A client that
-    paused in the tail gets it once a resume let the output play out.
+    paused in the tail gets it once a resume let the output play out. The
+    position is read again first: run_playloop() reads it earlier in the
+    pass, and an output that takes the last samples in between parked the
+    core with the position before them until the next pass.
   - player/playloop.c set_pause_state(): an unpause clears it, and only
     the pause of the park, or one after the file ended, drains the output
     at EOF; any other pause at EOF pauses at once, the tail kept for the
@@ -44,7 +47,9 @@ Fix
 
 Without keep-open-pause no park comes and the flag stays no.
 
-MARKER-guarded: MAK_KEEP_OPEN_PARK_PATCH_V1 in every inserted hunk.
+V2 (libmpv-r31) reads the position again at the park.
+
+MARKER-guarded: MAK_KEEP_OPEN_PARK_PATCH_V2 in every inserted hunk.
 
 Usage: patch_keep_open_park.py <mpv source dir>
 """
@@ -58,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_KEEP_OPEN_PARK_PATCH_V1'
+MARKER = 'MAK_KEEP_OPEN_PARK_PATCH_V2'
 
 CORE_H = [(
     '    bool playback_initialized; // playloop can be run/is running\n',
@@ -71,6 +76,8 @@ CORE_H = [(
 PLAYLOOP_C = [
     ('playloop.c includes', '#include "video/out/vo.h"\n',
      '#include "video/out/vo.h"\n'
+     '\n'
+     'static void handle_playback_time(struct MPContext *mpctx);\n'
      '\n'
      f'// {MARKER}: sets keep-open-parked and notifies a change. Core\n'
      '// thread.\n'
@@ -113,7 +120,10 @@ PLAYLOOP_C = [
      '\n'
      'static void handle_chapter_change',
      f'            // {MARKER}: the park, set before the pause so that its\n'
-     '            // notification finds it.\n'
+     '            // notification finds it. The output can take its last\n'
+     '            // samples after this pass read the position: read it again,\n'
+     '            // so that the park is at the end.\n'
+     '            handle_playback_time(mpctx);\n'
      '            mak_set_keep_open_parked(mpctx, true);\n'
      '            set_pause_state(mpctx, true);\n'
      '        }\n'

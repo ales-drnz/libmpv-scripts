@@ -25,6 +25,10 @@
 //            nothing to play, keep-open-parked is yes again (r22 before:
 //            a seek in pause never parked again), also after a pause in the
 //            middle, whose device delay the seek dropped
+//   position the park is at the end from its first moment: the untimed
+//            output takes the last samples while the core is between its
+//            position and the park, and the park read the position before
+//            them until the next pass of the core (r30: some of 2000)
 #include "playback_test.h"
 
 // Pumps until [name] reads [want], for up to [secs] (a ceiling, mt_ceil).
@@ -81,6 +85,41 @@ static void ended_pause(mpv_handle *h, const char *hook, double end)
              took, tail);
 }
 
+// Plays the file of the command [a] to its park again and again for [secs], and reads
+// time-pos as soon as the core is parked. Returns how many parks were short
+// of [end], out of [*parks].
+static int short_parks(mpv_handle *h, const char **a, double end, double secs,
+                       int *parks)
+{
+    int wrong = 0;
+    double t0 = mt_now();
+    mpv_observe_property(h, 1, "keep-open-parked", MPV_FORMAT_FLAG);
+    while (mt_now() - t0 < secs) {
+        // Out of the park first: an unpause there parks again, and its pause
+        // would hold the next file.
+        mt_cmd(h, "stop", NULL, NULL, NULL);
+        mpv_set_property_string(h, "pause", "no");
+        mpv_command(h, a);
+        int loaded = 0;
+        for (double t1 = mt_now(); mt_now() - t1 < mt_ceil(5);) {
+            mpv_event *e = mpv_wait_event(h, 0.1);
+            if (e->event_id == MPV_EVENT_START_FILE)
+                loaded = 1;
+            int parked = 0;
+            mpv_get_property(h, "keep-open-parked", MPV_FORMAT_FLAG, &parked);
+            if (!loaded || !parked)
+                continue;
+            double pos = -1;
+            mt_double(h, "time-pos", &pos);
+            ++*parks;
+            if (pos < end - 0.005 && ++wrong <= 3)
+                printf("parked at %.6f of %.0f\n", pos, end);
+            break;
+        }
+    }
+    return wrong;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -89,9 +128,10 @@ int main(int argc, char **argv)
     int m_pause = !strcmp(mode, "pause"), m_park = !strcmp(mode, "park"),
         m_nopause = !strcmp(mode, "nopause"), m_stop = !strcmp(mode, "stop"),
         m_unload = !strcmp(mode, "unload"), m_afterend = !strcmp(mode, "afterend"),
-        m_seekend = !strcmp(mode, "seekend");
+        m_seekend = !strcmp(mode, "seekend"),
+        m_position = !strcmp(mode, "position");
     if (!(m_pause || m_park || m_nopause || m_stop || m_unload || m_afterend ||
-          m_seekend)) {
+          m_seekend || m_position)) {
         printf("unknown mode %s\n", mode);
         return 2;
     }
@@ -103,14 +143,26 @@ int main(int argc, char **argv)
     mpv_set_option_string(h, "idle", "yes");
     if (m_nopause)
         mpv_set_option_string(h, "keep-open-pause", "no");
+    if (m_position)
+        mpv_set_option_string(h, "ao-null-untimed", "yes");
     if (mpv_initialize(h) < 0)
         return 2;
     struct pb_ev ev = {.end_reason = -1};
     mt_check(mt_str_is(h, "keep-open-parked", "no"),
              "keep-open-parked is a property, no before a file");
     const char *a[] = {"loadfile", path, "replace", "-1", "start=1,end=2", NULL};
-    mpv_command(h, a);
     const double end = 2;
+    if (m_position) {
+        // Whole: the frames of a start and end cut differ.
+        snprintf(path, sizeof path, "%s/sine1.flac", fx);
+        a[4] = NULL;
+        int parks = 0, wrong = short_parks(h, a, 1, 20, &parks);
+        mt_check(parks > 100 && !wrong, "every park is at the end "
+                 "(%d of %d short of it)", wrong, parks);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
+    mpv_command(h, a);
 
     if (m_unload || m_afterend) {
         ended_pause(h, m_unload ? "on_unload" : "on_after_end_file", end);
