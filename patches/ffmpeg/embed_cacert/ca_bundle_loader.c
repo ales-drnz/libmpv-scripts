@@ -5,14 +5,15 @@
 
 #include "ca_bundle.h"
 
-#include <openssl/bio.h>
+#include <string.h>
+
 #include <openssl/err.h>
-#include <openssl/pem.h>
 #include <openssl/x509.h>
 
 int ff_load_embedded_ca(SSL_CTX *ctx)
 {
-    BIO *mem;
+    const unsigned char *p = ff_ca_bundle_der;
+    const unsigned char *end = p + ff_ca_bundle_der_len;
     X509_STORE *store;
     X509 *x;
     int n = 0;
@@ -20,22 +21,22 @@ int ff_load_embedded_ca(SSL_CTX *ctx)
     if (!ctx)
         return -1;
     store = SSL_CTX_get_cert_store(ctx);
-    mem   = BIO_new_mem_buf(ff_ca_bundle_pem, (int)ff_ca_bundle_pem_len);
-    if (!store || !mem) {
-        if (mem)
-            BIO_free(mem);
+    if (!store)
         return -1;
-    }
 
-    /* PEM_read_bio_X509 advances the BIO across the concatenated roots. */
-    while ((x = PEM_read_bio_X509(mem, NULL, NULL, NULL))) {
+    /* The first line is Mozilla's date, as text. */
+    p = memchr(p, '\n', end - p);
+    if (!p)
+        return -1;
+    p++;
+
+    /* d2i_X509 advances p across the concatenated roots. */
+    while (p < end && (x = d2i_X509(NULL, &p, end - p))) {
         /* A duplicate add fails harmlessly — the root is already trusted. */
         if (X509_STORE_add_cert(store, x) == 1)
             n++;
         X509_free(x); /* the store holds its own reference */
     }
-    /* The terminating read leaves a benign PEM_R_NO_START_LINE on the queue. */
     ERR_clear_error();
-    BIO_free(mem);
     return n > 0 ? 0 : -1;
 }

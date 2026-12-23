@@ -4,9 +4,9 @@
 
 // The embedded CA bundle of patch_ffmpeg_embed_cacert.py loads only when
 // TLS verification is on (F90). network_test.sh links this against its
-// static FFmpeg with --wrap=PEM_read_bio_X509 and
-// --wrap=SSL_CTX_set_default_verify_paths, so it counts the PEM roots
-// FFmpeg parses and the system stores it loads, and runs it against an
+// static FFmpeg with --wrap=PEM_read_bio_X509, --wrap=d2i_X509 and
+// --wrap=SSL_CTX_set_default_verify_paths, so it counts the roots, PEM or
+// DER, FFmpeg parses and the system stores it loads, and runs it against an
 // openssl s_server with a self signed certificate.
 //   verify=0: no root parsed and no system store (r17: 121 roots and one
 //             store on every handshake).
@@ -18,22 +18,31 @@
 //             top of a ca_file too; a missing file leaves the refusal; with
 //             verify=0 nothing is read.
 //
-// Usage: tls_roots_test <port> <server certificate> <other certificate>
+// Usage: tls_roots_test <port> <server certificate> <other certificate> <cacert.pem>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
 #include <libavutil/dict.h>
 
-static long pem_reads, default_paths;
+static long root_reads, default_paths;
 X509 *__real_PEM_read_bio_X509(BIO *bp, X509 **x, pem_password_cb *cb, void *u);
 X509 *__wrap_PEM_read_bio_X509(BIO *bp, X509 **x, pem_password_cb *cb, void *u)
 {
     X509 *r = __real_PEM_read_bio_X509(bp, x, cb, u);
     if (r)
-        pem_reads++;
+        root_reads++;
+    return r;
+}
+X509 *__real_d2i_X509(X509 **x, const unsigned char **in, long len);
+X509 *__wrap_d2i_X509(X509 **x, const unsigned char **in, long len)
+{
+    X509 *r = __real_d2i_X509(x, in, len);
+    if (r)
+        root_reads++;
     return r;
 }
 int __real_SSL_CTX_set_default_verify_paths(SSL_CTX *ctx);
@@ -74,10 +83,23 @@ static void check(int ok, const char *what)
     fails += !ok;
 }
 
+/* The certificates of the bundle the patch compiled in. */
+static long bundle_roots(const char *path)
+{
+    char line[512];
+    long n = 0;
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f))
+        n += !strncmp(line, "-----BEGIN CERTIFICATE-----", 27);
+    if (f)
+        fclose(f);
+    return n ? n : -1;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc < 4) {
-        fprintf(stderr, "usage: %s <port> <server certificate> <other certificate>\n",
+    if (argc < 5) {
+        fprintf(stderr, "usage: %s <port> <server certificate> <other certificate> <cacert.pem>\n",
                 argv[0]);
         return 2;
     }
@@ -85,36 +107,37 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     avformat_network_init();
 
-    long p0 = pem_reads, d0 = default_paths;
+    long p0 = root_reads, d0 = default_paths;
     int r = open_once(port, 0, NULL);
     printf("verify=0: open %d, %ld roots parsed, %ld system stores\n",
-           r, pem_reads - p0, default_paths - d0);
+           r, root_reads - p0, default_paths - d0);
     check(r >= 0, "verify=0 opens the self signed server");
-    check(pem_reads == p0, "verify=0 parses no embedded root");
+    check(root_reads == p0, "verify=0 parses no embedded root");
     check(default_paths == d0, "verify=0 loads no system store");
 
-    p0 = pem_reads, d0 = default_paths;
+    p0 = root_reads, d0 = default_paths;
     r = open_once(port, 1, NULL);
     printf("verify=1: open %d, %ld roots parsed, %ld system stores\n",
-           r, pem_reads - p0, default_paths - d0);
+           r, root_reads - p0, default_paths - d0);
     check(r < 0, "verify=1 refuses the self signed server");
-    check(pem_reads - p0 > 100, "verify=1 parses the embedded roots");
+    check(root_reads - p0 == bundle_roots(argv[4]),
+          "verify=1 parses every root of cacert.pem");
     check(default_paths - d0 == 1, "verify=1 loads the system store");
 
     r = open_once(port, 1, argv[2]);
     check(r >= 0, "verify=1 with ca_file of the server opens");
-    p0 = pem_reads;
+    p0 = root_reads;
     r = open_once(port, 1, "");
-    printf("verify=1, ca_file \"\": open %d, %ld roots parsed\n", r, pem_reads - p0);
-    check(r < 0 && pem_reads - p0 > 100,
+    printf("verify=1, ca_file \"\": open %d, %ld roots parsed\n", r, root_reads - p0);
+    check(r < 0 && root_reads - p0 > 100,
           "verify=1 with an empty ca_file uses the bundle and refuses");
 
-    p0 = pem_reads, d0 = default_paths;
+    p0 = root_reads, d0 = default_paths;
     r = open_with(port, 1, NULL, argv[2]);
     printf("verify=1, ca_extra_file: open %d, %ld roots parsed, %ld system stores\n",
-           r, pem_reads - p0, default_paths - d0);
+           r, root_reads - p0, default_paths - d0);
     check(r >= 0, "verify=1 with ca_extra_file of the server opens");
-    check(pem_reads - p0 > 100 && default_paths - d0 == 1,
+    check(root_reads - p0 > 100 && default_paths - d0 == 1,
           "ca_extra_file keeps the embedded roots and the system store");
 
     r = open_with(port, 1, argv[3], NULL);
@@ -125,9 +148,9 @@ int main(int argc, char **argv)
     r = open_with(port, 1, NULL, "/nonexistent/extra.pem");
     check(r < 0, "a ca_extra_file that cannot be read leaves the refusal");
 
-    p0 = pem_reads, d0 = default_paths;
+    p0 = root_reads, d0 = default_paths;
     r = open_with(port, 0, NULL, argv[2]);
-    check(r >= 0 && pem_reads == p0 && default_paths == d0,
+    check(r >= 0 && root_reads == p0 && default_paths == d0,
           "verify=0 with ca_extra_file reads nothing");
 
     avformat_network_deinit();

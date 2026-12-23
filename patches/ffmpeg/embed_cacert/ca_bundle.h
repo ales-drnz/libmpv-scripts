@@ -8,10 +8,11 @@
 
 #include <openssl/ssl.h>
 
-/* The CA root bundle (Mozilla set, PEM bytes) compiled into the binary.
+/* The CA root bundle compiled into the binary: a line of text with the date of
+ * the Mozilla set, then the certificates in DER, one after the other.
  * Defined in ca_bundle_data.c, which the build generates from cacert.pem. */
-extern const unsigned char ff_ca_bundle_pem[];
-extern const unsigned int  ff_ca_bundle_pem_len;
+extern const unsigned char ff_ca_bundle_der[];
+extern const unsigned int  ff_ca_bundle_der_len;
 
 /* Load the compiled-in CA roots into ctx's verification store. Returns 0 if
  * at least one certificate was added, a negative value otherwise. Roots

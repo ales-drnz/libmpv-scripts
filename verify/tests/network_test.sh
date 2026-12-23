@@ -286,7 +286,7 @@ run_url() {
 
 run_tls() {
   local t="$RUNS/tls" port srv r
-  compile tls_roots_test -Wl,--wrap=PEM_read_bio_X509 -Wl,--wrap=SSL_CTX_set_default_verify_paths || return
+  compile tls_roots_test -Wl,--wrap=PEM_read_bio_X509 -Wl,--wrap=d2i_X509 -Wl,--wrap=SSL_CTX_set_default_verify_paths || return
   mkdir -p "$t"
   # The test connects to 127.0.0.1: from FFmpeg 8.1.3 tls_openssl.c checks a
   # numeric host against the iPAddress names of the certificate (before, it
@@ -305,7 +305,8 @@ run_tls() {
     > "$t/server.log" 2>&1 &
   srv=$!; echo "$srv" >> "$PIDS"
   wait_port "$port" || echo "openssl s_server did not start on port $port" >> "$t/server.log"
-  timeout 120 "$BIN/tls_roots_test" "$port" "$t/cert.pem" "$t/other.pem" > "$RUNS/tls_roots_test-verify.log" 2>&1; r=$?
+  timeout 120 "$BIN/tls_roots_test" "$port" "$t/cert.pem" "$t/other.pem" \
+    "$ROOT/patches/ffmpeg/embed_cacert/cacert.pem" > "$RUNS/tls_roots_test-verify.log" 2>&1; r=$?
   kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
   report "tls_roots_test verify" "$r" "$RUNS/tls_roots_test-verify.log"
 }
