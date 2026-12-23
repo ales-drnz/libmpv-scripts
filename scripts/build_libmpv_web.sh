@@ -246,11 +246,7 @@ build_libxml2() {
   # The same feature cut as Linux: the DASH demuxer only parses manifests.
   emconfigure "$dir/configure" --host=wasm32-unknown-emscripten \
     --prefix="$PREFIX" --enable-static --disable-shared \
-    --without-python --without-readline --without-history \
-    --without-http --without-ftp --without-html \
-    --without-legacy --without-docbook --without-catalog \
-    --without-schematron --without-modules --without-debug \
-    --without-iconv --without-lzma --without-zlib
+    --with-minimum --with-threads --with-iso8859x
   emmake make -j"$JOBS"
   emmake make install
   popd >/dev/null

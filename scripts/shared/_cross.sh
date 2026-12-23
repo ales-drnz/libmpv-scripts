@@ -450,11 +450,7 @@ cross_build_libxml2() {
   pushd "$dir" >/dev/null
   make distclean 2>/dev/null || make clean 2>/dev/null || true
   ./configure $CROSS_AUTOTOOLS_HOST --prefix="$CROSS_PREFIX_DIR" --enable-static --disable-shared \
-    --without-python --without-readline --without-history \
-    --without-http --without-ftp --without-html \
-    --without-legacy --without-docbook --without-catalog \
-    --without-schematron --without-modules --without-debug \
-    --without-iconv --without-lzma --without-zlib
+    --with-minimum --with-threads --with-iso8859x
   make -j"$JOBS"; make install
   popd >/dev/null
   cross_ok libxml2
