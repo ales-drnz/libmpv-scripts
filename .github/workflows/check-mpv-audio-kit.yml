@@ -200,7 +200,12 @@ jobs:
         run: |
           flutter --version
           flutter pub get
-          flutter test -j 1 -r expanded 2>&1 | tee ../test.log
+          # The files whose result can depend on the host: the rest is Dart
+          # alone, and windows-whole runs every file.
+          files=$(bash scripts/ci/platform_tests.sh)
+          [ -n "$files" ] || { echo "::error::platform_tests.sh named no file"; exit 1; }
+          echo "$(echo "$files" | wc -l) files"
+          echo "$files" | xargs flutter test -j 1 -r expanded 2>&1 | tee ../test.log
       - name: Summary
         if: always()
         run: |
@@ -216,84 +221,9 @@ jobs:
             test*.log
             failures-*.txt
 
-  windows-per-file:
-    needs: plan
-    if: needs.plan.outputs.apps == 'true'
-    name: Windows per file ${{ matrix.part }}/3
-    runs-on: windows-2025
-    timeout-minutes: 45
-    env:
-      LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
-    # Three parts at once: one after the other the files took 30 minutes,
-    # and the whole suite 17 more after them. Part N takes every third file
-    # from the N-th of the sorted list, so each file is in one part.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
-          path: kit
-      - name: Fetch the libraries and point the build hook at them
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
-          echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json | tr -d '\r')" >> "$GITHUB_ENV"
-          # The check of the Test job on Windows, which this job replaced.
-          python - bin <<'EOF'
-          import hashlib, json, os, sys
-          d = sys.argv[1]
-          assets = json.load(open(os.path.join(d, 'manifest.json')))['assets']
-          for name, sha in sorted(assets.items()):
-              got = hashlib.sha256(open(os.path.join(d, name), 'rb').read()).hexdigest()
-              print(name, 'OK' if got == sha else 'MISMATCH')
-              assert got == sha, name
-          EOF
-          printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: ../bin\n' >> kit/pubspec.yaml
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - name: Every test file on its own
-        working-directory: kit
-        run: |
-          set +e
-          flutter pub get > /dev/null
-          mkdir -p ../logs
-          for f in $(find test -name '*_test.dart' | LC_ALL=C sort | awk 'NR % 3 == ${{ matrix.part }} % 3'); do
-            log="../logs/$(echo "$f" | tr '/' '_').log"
-            flutter test -r expanded "$f" > "$log" 2>&1
-            rc=$?
-            assert=$(grep -c 'Assertion failed' "$log")
-            last=$(grep -oE '\+[0-9]+( ~[0-9]+)?( -[0-9]+)?: (All tests passed|Some tests failed)' "$log" | tail -1)
-            echo "rc=$rc assert=$assert $f $last" | tee -a ../summary.txt
-          done
-          true
-      - name: Summary
-        if: always()
-        run: |
-          echo "Files: $(wc -l < summary.txt)"
-          echo "Files with an assertion:"; grep -v 'assert=0' summary.txt || true
-          # 79 is "No tests ran": a file whose @TestOn excludes Windows.
-          echo "Files that did not pass:"; grep -vE 'rc=(0|79) ' summary.txt || true
-          [ -s summary.txt ] && ! grep -qvE 'rc=(0|79) ' summary.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: windows-per-file-${{ matrix.part }}
-          path: |
-            summary.txt
-            logs/
-
-  # The only whole run on Windows: it finds what one file leaves to the next.
+  # The whole suite in one run: it finds what one file leaves to the next.
+  # Summary splits its log by file, and fails on an assertion of the C
+  # runtime, which a test that passed can leave behind.
   windows-whole:
     needs: plan
     if: needs.plan.outputs.apps == 'true'
@@ -345,6 +275,26 @@ jobs:
           tail -1 whole.log
           grep -E '\[E\]$' whole.log | sort -u > failures-whole.txt || true
           echo "Failing tests of the whole run:"; cat failures-whole.txt
+          python - <<'EOF'
+          import os, re
+          os.makedirs('logs', exist_ok=True)
+          head = re.compile(r'^\d+:\d+ \+\d+.*?(test[\\/]\S+?_test\.dart)')
+          name, parts, asserts = 'start', {}, []
+          for line in open('whole.log', encoding='utf-8', errors='replace'):
+              m = head.match(line)
+              if m:
+                  name = re.sub(r'[\\/]', '_', m.group(1))
+              parts.setdefault(name, []).append(line)
+              if 'Assertion failed' in line:
+                  asserts.append(f'{name}: {line.strip()}')
+          for name, lines in parts.items():
+              open(f'logs/{name}.log', 'w', encoding='utf-8').writelines(lines)
+          print('Files:', len(parts) - ('start' in parts))
+          print('Assertions:', len(asserts))
+          if asserts:
+              print('\n'.join(asserts))
+              raise SystemExit('::error::an assertion failed during the suite')
+          EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -352,6 +302,7 @@ jobs:
           path: |
             whole.log
             failures-whole.txt
+            logs/
 
   build:
     needs: plan
@@ -867,7 +818,7 @@ jobs:
   # and .github/ci/release_gate.sh reads it from the artifact.
   summary:
     name: Summary
-    needs: [plan, test, windows-per-file, windows-whole, build, ios-integration, android-emu, native-check, underrun-diag, cpu-diag]
+    needs: [plan, test, windows-whole, build, ios-integration, android-emu, native-check, underrun-diag, cpu-diag]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -896,7 +847,6 @@ jobs:
           # when no tag asked for it, whether a release needs it
           jobs = [
               ('test', 'Kit tests on macOS', 'tests', plan.get('why_tests'), True),
-              ('windows-per-file', 'Kit tests on Windows, each file on its own', 'apps', plan.get('why_apps'), True),
               ('windows-whole', 'Kit tests on Windows, the whole suite in one run', 'apps', plan.get('why_apps'), True),
               ('build', 'App builds for Windows, macOS and iOS', 'apps', plan.get('why_apps'), True),
               ('ios-integration', 'iOS simulator integration tests', 'ios', plan.get('why_ios'), True),
