@@ -167,7 +167,7 @@ build_mpv() {
   # is C++) linked in: the library needs only musl and OHAudio. Plain RELA:
   # the RELR of musl 1.2.4 is not promised by every OHOS loader.
   local ld_args
-  ld_args="-static-libstdc++ -static-libgcc $(hardening_ldflags) -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined,--as-needed$(mpv_elf_size_ldflags none)$(mpv_soname_ldflags)"
+  ld_args="-static-libstdc++ -static-libgcc $(hardening_ldflags) -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined,--as-needed$(mpv_elf_size_ldflags none)$(mpv_lld_size_ldflags)$(mpv_soname_ldflags)"
   [[ "${VIS_HIDDEN:-1}" != "0" ]] && \
     ld_args="$ld_args,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
   # With the prefix's dir: meson's own checks (find_library of ohaudio)

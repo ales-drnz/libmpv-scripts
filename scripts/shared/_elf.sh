@@ -273,6 +273,16 @@ assert_hardening() {
   ok "hardening: NX stack, full RELRO, BIND_NOW, stack canary, no TEXTREL"
 }
 
+# mpv_lld_size_ldflags: the size flags of the platforms that link with lld
+# (Android, OHOS, Tizen, Windows arm64), as a comma suffix too.
+#   -O2                      merge string tails in .rodata (ELF only)
+#   --icf=safe               fold identical functions whose address is not taken
+#   -import-instr-limit=5    ThinLTO imports only small functions
+mpv_lld_size_ldflags() {
+  [[ "${MPV_SIZE_LD:-1}" == "0" ]] && return
+  echo ",-O2,--icf=safe,-mllvm,-import-instr-limit=5"
+}
+
 # ── Extra ELF size flags for the final libmpv link (linux + android) ─────────
 # Returned as a COMMA SUFFIX to append inside an existing `-Wl,...` group, e.g.
 #   ld_args="-Wl,--gc-sections,--exclude-libs=ALL,--no-undefined$(mpv_elf_size_ldflags relr)"
@@ -312,7 +322,7 @@ mpv_elf_size_ldflags() {
   # ${1-relr}, not ${1:-relr}: an omitted argument defaults, an empty one is a
   # caller bug and must hit the error branch rather than silently pick relr.
   case "${1-relr}" in
-    android) echo ",-Bsymbolic,--pack-dyn-relocs=android" ;;
+    android) echo ",-Bsymbolic,--pack-dyn-relocs=android$(mpv_lld_size_ldflags)" ;;
     relr)    echo ",-Bsymbolic,-z,pack-relative-relocs" ;;
     none)    echo ",-Bsymbolic" ;;
     *)       echo "mpv_elf_size_ldflags: unknown packing '$1'" >&2; return 1 ;;

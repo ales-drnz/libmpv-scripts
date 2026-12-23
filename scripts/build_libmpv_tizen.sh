@@ -177,7 +177,7 @@ build_mpv() {
   # (libplacebo) linked in: the library needs only glibc and the two audio
   # APIs of the system.
   local ld_args
-  ld_args="-static-libgcc -static-libstdc++ $(hardening_ldflags) -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined,--as-needed$(mpv_elf_size_ldflags none)$(mpv_soname_ldflags)"
+  ld_args="-static-libgcc -static-libstdc++ $(hardening_ldflags) -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined,--as-needed$(mpv_elf_size_ldflags none)$(mpv_lld_size_ldflags)$(mpv_soname_ldflags)"
   [[ "${VIS_HIDDEN:-1}" != "0" ]] && \
     ld_args="$ld_args,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
   local extra_libs="-lssl -lcrypto -lxml2 -lbz2 -llzma"

@@ -615,6 +615,8 @@ pushd "$SRC/mpv-$MPV_VERSION"
   EXTRA_EXCLUDE_LIBS=""
   [[ "$CROSS_TOOLCHAIN_KIND" == "gnu" ]] && EXTRA_EXCLUDE_LIBS="-Wl,--exclude-libs=ALL"
   EXPORT_HYGIENE_LDFLAGS="-Wl,--exclude-all-symbols $EXTRA_EXCLUDE_LIBS -Wl,--gc-sections ${SCRIPT_DIR}/shared/mpv.def"
+  [[ "$CROSS_TOOLCHAIN_KIND" == "llvm" ]] && \
+    EXPORT_HYGIENE_LDFLAGS="-Wl,--gc-sections$(mpv_lld_size_ldflags) $EXPORT_HYGIENE_LDFLAGS"
 
   # Explicit static-deps list. meson's pkg-config dependency resolver doesn't
   # always pull `Requires.private` transitively in cross builds with
