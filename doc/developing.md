@@ -252,24 +252,33 @@ release: `LIBMPV_RELEASE` must be `rN` there, or the first job stops.
 
 1. The Build of `release/rN` is green, verify included. Its run id is the
    one of every step below: the libraries published are the ones checked.
-2. A complete check of that Build is green:
+2. A complete check of that Build is green, and so is the CI of the kit,
+   both on the commit of the kit that will be published:
 
    ```bash
    gh workflow run check-mpv-audio-kit.yml --ref release/rN \
-     -f libs_run=<Build run id> -f tags='[full check]'
-   .github/ci/release_gate.sh <Build run id>
+     -f libs_run=<Build run id> -f kit_ref=<kit commit> -f tags='[full check]'
+   .github/ci/release_gate.sh <Build run id> <kit commit>
    ```
 
-   `release_gate.sh` exits 0 only when a check of that run was complete
-   and green, and names it. A check of `[native]` or of another Build does
-   not count. Nor does a check with a file that never started on the
-   simulator or on an emulator (an install that never ended, an app that
-   never attached): its job stays green, the Summary job lists the file
+   `release_gate.sh` exits 0 only when the newest complete check of that
+   Build on that commit is green, and the newest run of the kit's CI on it
+   too, and names both. Every job of a check tests the commit the Plan job
+   found, so a later push to the branch changes nothing in it. A check of
+   `[native]`, of another Build or of another commit does not count.
+
+   There is no exception for a red whose cause is known, and an older green
+   run does not cover a newer red one. Run the failed jobs alone again,
+   `gh run rerun <run> --failed`: the run counts once it is green.
+
+   A check with a file that never started on the simulator or on an
+   emulator (an install that never ended, an app that never attached) does
+   not count either: its job stays green, the Summary job lists the file
    under "Never started", raises an error and writes it in `never_started`
    of the check result, and the check is not green. On the Android 7
    emulator `adb install` of the test app at times never ends, with no
-   line of the package manager in the log: run the check again, or
-   `[android emu]` alone, until every file started. No release without
+   line of the package manager in the log: run the
+   whole check again, since there is no red job to run alone. No release without
    the gate: a later commit to `release/rN` is a new Build, and needs its
    own check.
 3. The `libmpv-rN` release goes on `mpv_audio_kit` with the libraries,

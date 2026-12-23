@@ -90,6 +90,7 @@ jobs:
       libs_branch: ${{ steps.build.outputs.branch }}
       libs_sha: ${{ steps.build.outputs.sha }}
       release_build: ${{ steps.build.outputs.release_build }}
+      kit_sha: ${{ steps.kit.outputs.kit_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,6 +146,14 @@ jobs:
           shopt -s nocasematch
           if [[ -z "$run" && "$MESSAGE" =~ \[libs_run\ +([0-9]+)\] ]]; then run="${BASH_REMATCH[1]}"; fi
           bash .github/ci/resolve_build_run.sh "$run" | tee -a "$GITHUB_OUTPUT"
+      # The commit every job checks out: a push to the branch while jobs wait
+      # in the queue does not mix two versions of the kit in one run. No pipe
+      # here: it would hide a failure, and an empty commit checks out main.
+      - id: kit
+        name: Kit commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/ci/resolve_kit.sh "$KIT_REF" >> "$GITHUB_OUTPUT"
 
   test:
     needs: plan
@@ -168,7 +177,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Fetch the libraries
         env:
@@ -239,7 +248,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Fetch the libraries and point the build hook at them
         env:
@@ -348,7 +357,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Fetch the libraries
         env:
@@ -413,7 +422,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Fetch the libraries
         env:
@@ -489,7 +498,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Check out this repository for the diagnostic
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -540,7 +549,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Check out this repository for the diagnostic
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -657,7 +666,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.KIT_REPO }}
-          ref: ${{ env.KIT_REF }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
           path: kit
       - name: Check out this repository for the scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -895,7 +904,7 @@ jobs:
                          'needs a run with [full check] and no tag that runs only its part.')
           tags = ' '.join(re.findall(r'\[[^\]\n]+\]', os.environ.get('TAGS', '')))
           out.write(f"### {verdict}\n\n")
-          out.write(f"Kit: `{os.environ['KIT_REF']}`. Flutter {os.environ['FLUTTER_VERSION']}. Tags: {tags or 'none'}.\n\n")
+          out.write(f"Kit: `{os.environ['KIT_REF']}` at `{plan.get('kit_sha')}`. Flutter {os.environ['FLUTTER_VERSION']}. Tags: {tags or 'none'}.\n\n")
           out.write('| job | a release needs it | result | why it did not run |\n|---|---|---|---|\n')
           out.write('\n'.join(rows) + '\n\n')
           if never:
@@ -910,7 +919,8 @@ jobs:
           json.dump({
               'build_run': plan['libs_run'], 'build_branch': plan.get('libs_branch'),
               'build_sha': plan.get('libs_sha'), 'release_build': release_build,
-              'kit_ref': os.environ['KIT_REF'], 'flutter': os.environ['FLUTTER_VERSION'],
+              'kit_ref': os.environ['KIT_REF'], 'kit_sha': plan.get('kit_sha'),
+              'flutter': os.environ['FLUTTER_VERSION'],
               'tags': tags, 'complete': complete, 'green': complete and green,
               'counts_for_release': complete and green and release_build, 'jobs': results,
               'never_started': never,

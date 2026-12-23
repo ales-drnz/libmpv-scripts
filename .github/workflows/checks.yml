@@ -115,6 +115,8 @@ jobs:
         run: bash verify/tests/manifest_test.sh
       - name: Release branch check
         run: bash verify/tests/release_branch_test.sh
+      - name: Release gate and the kit commit of a check
+        run: bash verify/tests/release_gate_test.sh
       - name: Struct layout
         run: bash verify/tests/struct_layout_test.sh
       - name: Anchor engine of the patches
