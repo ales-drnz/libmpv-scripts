@@ -831,6 +831,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/ci
       # The logs of the device jobs, for the files that never started: a
       # job that is green with such a file has not run it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -844,7 +847,7 @@ jobs:
           TAGS: ${{ format('{0} {1}', github.event.head_commit.message, inputs.tags) }}
         run: |
           python3 - <<'EOF'
-          import json, os, re
+          import json, os, re, subprocess, sys
           needs = json.loads(os.environ['NEEDS'])
           plan = needs['plan'].get('outputs') or {}
           out = open(os.environ['GITHUB_STEP_SUMMARY'], 'a')
@@ -876,16 +879,12 @@ jobs:
                   green = False
               rows.append(f"| {what} | {'yes' if release else 'no'} | {result} | {note} |")
           # The files a device job could not start (an install that never
-          # ended, an app that never attached): infra in the summary of an
-          # emulator, launch-timeout in the one of the simulator.
-          import glob
-          never = []
-          for path in sorted(glob.glob('device-logs/*/summary*.txt')):
-              where = path.split('/')[1]
-              for line in open(path):
-                  m = re.match(r'(?:--- )?(\S+?):? (infra|launch-timeout)\s*$', line)
-                  if m:
-                      never.append(f'{where}: {m.group(1)}')
+          # ended, an app that never attached), and the devices whose logs
+          # are not there.
+          never = subprocess.run(
+              [sys.executable, '.github/ci/device_files.py', 'device-logs',
+               *(f'{job}={results[job]}' for job in ('ios-integration', 'android-emu'))],
+              check=True, capture_output=True, text=True).stdout.splitlines()
           if never:
               green = False
           complete = plan.get('complete') == 'true'
