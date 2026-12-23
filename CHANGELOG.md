@@ -1,3 +1,11 @@
+## [0.5.1] - 23-12-2026
+### All platforms
+**Fixed**
+- A file that ends with `keep-open` on parks at its last position, where for a moment it could say one a few milliseconds before. Patch `keep_open_park`, V2.
+
+**Changed**
+- The libraries say `mpv v0.42.0+r31`, on the mpv, the FFmpeg and the other libraries of r30.
+
 ## [0.5.0] - 22-12-2026
 ### All platforms
 **Added**
