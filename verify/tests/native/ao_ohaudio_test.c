@@ -500,9 +500,10 @@ int ao_read_data(struct ao *ao, void **data, int samples, int64_t out_time_ns,
     (void)eof; (void)pad_silence;
     if (!blocking)
         atomic_fetch_add(&bad_calls, 1);
-    int n = atomic_fetch_add(&reads, 1);
+    // Before the count: "release" calls uninit when it sees the count grow.
     if (atomic_load(&uninit_started))
         atomic_fetch_add(&reads_after_uninit, 1);
+    int n = atomic_fetch_add(&reads, 1);
     int32_t *f = data[0];
     int64_t id = atomic_fetch_add(&src_next, samples);
     if (n < READS_MAX) {
@@ -921,8 +922,12 @@ int main(int argc, char **argv)
         check(atomic_load(&reloads) == 1, "one reload is asked (%d)", atomic_load(&reloads));
         atomic_store(&callbacks_stop, false);
     } else if (!strcmp(mode, "release")) {
+        // uninit comes while a read runs, which it has to wait for.
         atomic_store(&read_lag_ms, 50);
         sleep_ms(60);
+        int r0 = atomic_load(&reads);
+        mt_wait_until(1, atomic_load(&reads) > r0, sleep_ms(1));
+        check(atomic_load(&reads) > r0, "a read runs");
     } else {
         fprintf(stderr, "unknown mode %s\n", mode);
         return 2;
@@ -932,7 +937,9 @@ done:
     atomic_store(&uninit_started, true);
     uninit(ao);
     talloc_free(ao);
-    check(atomic_load(&reads_after_uninit) == 0, "no read starts once uninit has (%d)",
+    // One can start between the mark and uninit's lock, not with a read running.
+    int late = strcmp(mode, "release") ? 1 : 0;
+    check(atomic_load(&reads_after_uninit) <= late, "no read starts once uninit has (%d)",
           atomic_load(&reads_after_uninit));
     if (strcmp(mode, "dead") && strcmp(mode, "nostart") && strcmp(mode, "error"))
         check(atomic_load(&reloads) == 0, "no reload (%d)", atomic_load(&reloads));
