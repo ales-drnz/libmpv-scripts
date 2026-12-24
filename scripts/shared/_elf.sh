@@ -329,3 +329,38 @@ mpv_elf_size_ldflags() {
     *)       echo "mpv_elf_size_ldflags: unknown packing '$1'" >&2; return 1 ;;
   esac
 }
+
+# ── Exported symbols ─────────────────────────────────────────────────────────
+# assert_exports <library> <functions> <mpv_* functions>: the counts of what a
+# library exports. The export list lets out the mpv_* API and a few symbols of
+# ours (63 on Linux in libmpv-r24). More than 200 means it was not bound into
+# the link, and the library leaks FFmpeg symbols that clash with those of
+# another plugin; none means the tool could not read it.
+assert_exports() {
+  ok "Symbols: $2 total, $3 mpv_* ($(basename "$1"))"
+  [[ "$3" -gt 0 ]] || die "No mpv_* symbol exported by $1"
+  if [[ "${VIS_HIDDEN:-1}" != "0" && "$2" -gt 200 ]]; then
+    die "Export-filter regression: expected ~60 exported symbols with" \
+        "VIS_HIDDEN=1 but got $2: $1"
+  fi
+}
+
+# elf_assert_exports <library> [readelf]: assert_exports on the defined global
+# functions of its .dynsym. readelf -W --dyn-syms columns:
+#   Num Value Size Type Bind Vis Ndx Name
+elf_assert_exports() {
+  local total mpv
+  read -r total mpv < <("${2:-readelf}" -W --dyn-syms "$1" 2>/dev/null \
+    | awk '$5=="GLOBAL" && $4=="FUNC" && $7!="UND" {n++; if ($8 ~ /^mpv_/) m++} END {print n+0, m+0}')
+  assert_exports "$1" "$total" "$mpv"
+}
+
+# nm_assert_exports <library> <prefix of a C symbol> <nm> [args...]: the same
+# through nm, on Mach-O ("_") and with the NDK's llvm-nm ("").
+nm_assert_exports() {
+  local lib="$1" c="$2" syms; shift 2
+  syms="$("$@" "$lib" 2>/dev/null)" || true
+  # || true, not || echo 0: grep -c already prints its 0 when it fails.
+  assert_exports "$lib" "$(grep -c ' T ' <<< "$syms" || true)" \
+    "$(grep -c " T ${c}mpv_" <<< "$syms" || true)"
+}

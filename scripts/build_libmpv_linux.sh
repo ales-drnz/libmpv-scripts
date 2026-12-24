@@ -45,8 +45,8 @@ source "$SCRIPT_DIR/shared/_helpers.sh"
 source "$SCRIPT_DIR/shared/_versions.sh"
 source "$SCRIPT_DIR/shared/_audio_only.sh"
 source "$SCRIPT_DIR/shared/_cross.sh"
+source "$SCRIPT_DIR/shared/_linux_audio.sh"
 source "$SCRIPT_DIR/build_openssl.sh"
-
 
 # ── Parse args ────────────────────────────────────────────────────────────────
 ARCH="${ARCH:-x86_64}"
@@ -71,6 +71,7 @@ export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 
 BUILD_DIR="${BUILD_DIR:-$LIBMPV_SCRIPTS_ROOT/builds/work/Linux/$ARCH}"
 PREFIX="$BUILD_DIR/prefix"
+STUBS_DIR="$BUILD_DIR/stubs"
 
 # ── Cross-compile setup (toolchain, meson cross-file, cmake toolchain) ────────
 export CROSS_BUILD_DIR="$BUILD_DIR"
@@ -127,7 +128,7 @@ check_toolchain() {
 #   meson     → --cross-file=$CROSS_MESON_FILE
 # The deps other targets build the same way (zlib, bzip2, xz, libxml2,
 # speexdsp, rubberband, libplacebo, libsmb2, FFmpeg, mpv) are the
-# cross_build_* of _cross.sh; the audio stubs are here.
+# cross_build_* of _deps.sh; the audio stubs are in _linux_audio.sh.
 # =============================================================================
 
 # OpenSSL Configure honours the exported CC/AR/RANLIB (cross-toolchain
@@ -152,93 +153,6 @@ build_ffmpeg() {
     --disable-libxcb-shape \
     --extra-cflags="$(eh_frame_cflags) $HARD_EXTRA" \
     --extra-libs="-lm -lpthread -ldl"
-}
-
-# ── Audio client libraries as lazily loaded stubs ────────────────────────────
-# libmpv must load on systems without PipeWire or PulseAudio, so neither is a
-# DT_NEEDED: mpv links Implib.so stubs (tools/implib) that dlopen the real
-# library on first use, and the Linux mpv patch checks it is there before
-# that first use. The stubs ask the patch for the handle (--dlopen-callback),
-# so there is one loader. mpv finds these through their own .pc files, which
-# point at the stub archives and, for PipeWire, at headers of the pinned
-# PIPEWIRE_VERSION built here (focal's libpipewire is too old for mpv).
-STUBS_DIR="$BUILD_DIR/stubs"
-# -DNDEBUG: the Implib.so asserts have no side effects (CHECK still aborts),
-# and without them no build path (__FILE__) ends up in the library.
-STUB_CFLAGS="-O2 -fPIC -DNDEBUG"
-
-build_audio_stubs() {
-  # Cache key: a change of PipeWire version or stub flags rebuilds the stubs.
-  local key="pipewire $PIPEWIRE_VERSION, $STUB_CFLAGS"
-  [[ -f "$STUBS_DIR/pkgconfig/libpipewire-0.3.pc" && \
-     -f "$STUBS_DIR/pkgconfig/libpulse.pc" && \
-     "$(cat "$STUBS_DIR/.key" 2>/dev/null)" == "$key" ]] && return
-  log "Building PipeWire $PIPEWIRE_VERSION (headers and stub source)..."
-  local sdk="$BUILD_DIR/pipewire-sdk"
-  local dir="$BUILD_DIR/src/pipewire-$PIPEWIRE_VERSION"
-  download_git "https://gitlab.freedesktop.org/pipewire/pipewire.git" "$dir" "$PIPEWIRE_VERSION"
-  local bdir="$BUILD_DIR/build/pipewire"
-  rm -rf "$bdir" "$sdk"
-  # Plain flags: none of the LTO/visibility tuning belongs in a library that
-  # only lends its headers and its exported symbol list. auto-features only
-  # turns off the `auto` features; the ones listed after it default to
-  # `enabled` in 0.3.57 (dbus among them, which would need libdbus).
-  CFLAGS="-O2 -fPIC" CXXFLAGS="-O2 -fPIC" LDFLAGS="" \
-    meson setup "$bdir" "$dir" --prefix="$sdk" --libdir=lib --buildtype=release \
-      --auto-features=disabled '-Dsession-managers=[]' \
-      -Djack-devel=false -Dlegacy-rtkit=false \
-      -Dexamples=disabled -Dtests=disabled \
-      -Dsystemd-user-service=disabled -Dpipewire-jack=disabled \
-      -Dpipewire-v4l2=disabled -Dspa-plugins=disabled \
-      -Daudiomixer=disabled -Daudioconvert=disabled \
-      -Dbluez5-backend-hsp-native=disabled \
-      -Dbluez5-backend-hfp-native=disabled \
-      -Dbluez5-backend-ofono=disabled -Dbluez5-backend-hsphfpd=disabled \
-      -Dcontrol=disabled -Daudiotestsrc=disabled -Dsupport=disabled \
-      -Ddbus=disabled -Dvideoconvert=disabled -Dvideotestsrc=disabled \
-      -Dvolume=disabled -Dflatpak=disabled
-  ninja -C "$bdir" -j"$JOBS"
-  ninja -C "$bdir" install
-
-  mkdir -p "$STUBS_DIR/pkgconfig"
-  local pulse_so="/usr/lib/$CROSS_TRIPLE/libpulse.so.0"
-  [[ -f "$pulse_so" ]] || die "libpulse not found at $pulse_so (libpulse-dev missing?)"
-  make_stub pipewire "$sdk/lib/libpipewire-0.3.so.0"
-  make_stub pulse "$pulse_so"
-
-  cat > "$STUBS_DIR/pkgconfig/libpipewire-0.3.pc" <<EOF
-Name: libpipewire-0.3
-Description: PipeWire client library, through a lazily loaded stub
-Version: $PIPEWIRE_VERSION
-Cflags: -I$sdk/include/pipewire-0.3 -I$sdk/include/spa-0.2 -D_REENTRANT
-Libs: $STUBS_DIR/libpipewire-stub.a -ldl -lpthread
-EOF
-  cat > "$STUBS_DIR/pkgconfig/libpulse.pc" <<EOF
-Name: libpulse
-Description: PulseAudio client library, through a lazily loaded stub
-Version: $(PKG_CONFIG_LIBDIR="/usr/lib/$CROSS_TRIPLE/pkgconfig:/usr/share/pkgconfig" pkg-config --modversion libpulse)
-Cflags: -D_REENTRANT
-Libs: $STUBS_DIR/libpulse-stub.a -ldl -lpthread
-EOF
-  printf '%s\n' "$key" > "$STUBS_DIR/.key"
-  ok "Audio library stubs ✓"
-}
-
-# make_stub <name> <library.so>: $STUBS_DIR/lib<name>-stub.a, trampolines for
-# every function <library.so> exports, loaded through mak_<name>_dlopen.
-make_stub() {
-  local name="$1" lib="$2" out="$STUBS_DIR/$1"
-  rm -rf "$out"; mkdir -p "$out"
-  python3 "$LIBMPV_SCRIPTS_ROOT/tools/implib/implib-gen.py" -q \
-    --target "$CROSS_TRIPLE" --dlopen-callback "mak_${name}_dlopen" \
-    --outdir "$out" "$lib"
-  local f objs=()
-  for f in "$out"/*.tramp.S "$out"/*.init.c; do
-    "$CC" $STUB_CFLAGS -c "$f" -o "$f.o"
-    objs+=("$f.o")
-  done
-  rm -f "$STUBS_DIR/lib${name}-stub.a"
-  "$AR" rcs "$STUBS_DIR/lib${name}-stub.a" "${objs[@]}"
 }
 
 build_mpv() {
@@ -340,28 +254,9 @@ finalize() {
   assert_no_needed "$out" 'libpipewire|libpulse'
   assert_glibc_floor "$out" "$LINUX_GLIBC_FLOOR"
   write_build_record "linux-$ARCH" "$PREFIX"
-  local licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp pipewire implib)
-  patch_on libsmb2 && licenses+=(libsmb2)
-  gpl_build && licenses+=(rubberband)
-  write_licenses "linux-$ARCH" "$BUILD_DIR/src" "${licenses[@]}"
+  write_library_licenses "linux-$ARCH" "$BUILD_DIR/src" mpv pipewire implib
 
-  # Dynsym hygiene check. readelf -W --dyn-syms columns:
-  #   Num Value Size Type Bind Vis Ndx Name
-  # ($1) ($2)  ($3)  ($4)  ($5) ($6)($7)($8)
-  # Defined global functions = Bind=GLOBAL, Type=FUNC, Ndx!=UND.
-  local total_syms mpv_syms
-  total_syms="$("$READELF" -W --dyn-syms "$out" 2>/dev/null | awk '$5=="GLOBAL" && $4=="FUNC" && $7!="UND" {n++} END{print n+0}')"
-  mpv_syms="$("$READELF"   -W --dyn-syms "$out" 2>/dev/null | awk '$5=="GLOBAL" && $4=="FUNC" && $7!="UND" && $8 ~ /^mpv_/ {n++} END{print n+0}')"
-  ok "Symbols: $total_syms total, $mpv_syms mpv_*"
-  # 63 in libmpv-r24. More than 200: the version script was not bound into
-  # the link; none: readelf could not read the library. Both stop the build,
-  # as on macOS.
-  [[ "$mpv_syms" -gt 0 ]] || die "No mpv_* symbol exported by $out"
-  if [[ "${VIS_HIDDEN:-1}" != "0" && "$total_syms" -gt 200 ]]; then
-    die "Export-filter regression: expected ~60 exported symbols with" \
-        "VIS_HIDDEN=1 but got $total_syms"
-  fi
-
+  elf_assert_exports "$out" "$READELF"
   ok "Output: $out"
 
   log "Checking external NEEDED entries..."

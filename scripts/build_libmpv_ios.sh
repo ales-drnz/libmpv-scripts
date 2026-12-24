@@ -79,9 +79,6 @@ case "$APPLE_OS" in
   *) die "APPLE_OS is ios or tvos, not $APPLE_OS" ;;
 esac
 
-# iOS-only dependency versions (centralised ones live in _versions.sh)
-# shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-
 # LTO defaults to enabled on iOS (same as every other platform). The historic
 # `ENABLE_LTO_DEPS=0` reason — bitcode-only .o files rejected by
 # `xcodebuild -create-xcframework` when wrapping static archives — no longer
@@ -118,10 +115,6 @@ if [[ "${SKIP_SIMULATOR:-0}" != "1" ]]; then
 fi
 
 IOS_MIN="15.0"
-
-# Logging helpers (log / ok / warn / err / die / fail) come from _helpers.sh
-
-# Download / git clone / extract helpers come from _helpers.sh
 
 # ── SDK helpers ──────────────────────────────────────────────────────────────
 sdk_path() { xcrun --sdk "$1" --show-sdk-path; }
@@ -206,7 +199,7 @@ build_slice() {
   export CC="$CC_BIN"
   export CXX="$CXX_BIN"
 
-  # What the shared dep builds (_cross.sh, _apple.sh) take: one prefix per
+  # What the shared dep builds (_deps.sh, _apple.sh) take: one prefix per
   # slice, the src/ trees shared by the slices, build/ dirs named after it.
   export CROSS_BUILD_DIR="$BUILD_DIR"
   export CROSS_PREFIX_DIR="$prefix"
@@ -233,11 +226,11 @@ build_slice() {
     apple_build_rubberband "${machine[@]}"
   fi
   slice_openssl    "$sdk" "$arch" "$prefix" "$cf"
-  slice_libsmb2    "$sdk" "$arch" "$prefix" "$cf"
+  slice_libsmb2    "$sdk" "$arch"
   CFLAGS="$cf -Oz" LDFLAGS="$cf" cross_build_libxml2
   slice_ffmpeg     "$sdk" "$arch" "$prefix" "$cf" "$sysroot"
   apple_build_libplacebo "${machine[@]}"
-  slice_mpv        "$sdk" "$arch" "$prefix" "$cf"
+  slice_mpv        "$sdk" "$arch"
 }
 
 # ── Libraries (pattern: check sentinel → build) ───────────────────────
@@ -260,32 +253,12 @@ slice_openssl() {
 }
 
 slice_libsmb2() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libsmb2.a" ]] && return
-  log "libsmb2 $LIBSMB2_TAG ($sdk/$arch)..."
-  local dir="$BUILD_DIR/src/libsmb2"
-  download_git "https://github.com/sahlberg/libsmb2.git" "$dir" "$LIBSMB2_TAG"
-  apply_libsmb2_apple_patch "$dir"
-
-  local sysroot; sysroot="$(sdk_path "$sdk")"
-  local bdir="$BUILD_DIR/build/libsmb2-${sdk}-${arch}"
-  rm -rf "$bdir"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_BUILD_TYPE=Release \
+  local sdk="$1" arch="$2"
+  apple_build_libsmb2 "$APPLE_OS" \
     -DCMAKE_OSX_ARCHITECTURES="$arch" \
-    -DCMAKE_OSX_SYSROOT="$sysroot" \
+    -DCMAKE_OSX_SYSROOT="$(sdk_path "$sdk")" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" \
-    -DCMAKE_SYSTEM_NAME="$CMAKE_SYSTEM" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_INSTALL_LIBDIR=lib
-  make -j"$JOBS"
-  make install
-  apply_libsmb2_post_install_fixes "$prefix" "$APPLE_OS"
-  popd >/dev/null
-  ok "libsmb2 ($sdk/$arch) ✓"
+    -DCMAKE_SYSTEM_NAME="$CMAKE_SYSTEM"
 }
 
 slice_ffmpeg() {
@@ -310,56 +283,28 @@ slice_ffmpeg() {
     --enable-audiotoolbox
 }
 
+# The mpv patches of iOS and tvOS. patch_compat_apple.py gates the
+# kAudioObjectPropertyElementMain shim on TARGET_OS_OSX, so iOS 15+ uses the
+# native symbol (the upstream shim references the
+# kAudioObjectPropertyElementMaster that iOS 26 removed).
+ios_mpv_patches() {
+  local dir="$1" p="$LIBMPV_SCRIPTS_ROOT/patches/mpv"
+  python3 "$p/ios/patch_ios_platform.py"     "$dir" "$SLICE_SDK"
+  python3 "$p/ios/patch_ios_audio_stubs.py"  "$dir"
+  python3 "$p/apple/patch_utils_mac.py"      "$dir/meson.build"
+  python3 "$p/ios/patch_compat_apple.py"     "$dir"
+}
+
 slice_mpv() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libmpv.dylib" ]] && return
-  log "mpv $MPV_VERSION ($sdk/$arch) [shared]..."
-  local src="$BUILD_DIR/src/mpv-$MPV_VERSION.tar.gz"
-  download "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VERSION}.tar.gz" "$src"
-  # Per-slice mpv source tree. patch_export_filter writes the slice's
-  # absolute prefix path into meson.build; if we shared the source across
-  # slices the second slice_mpv invocation would be no-op'd by the patch's
-  # MARKER guard and link against the previous slice's prefix archives
-  # (wrong arch). Cost: ~50 MB × N slices.
-  # Re-extracted on every build: src/ survives cleanup_build, and the mpv
-  # patches assume an unpatched tree.
-  local dir="$BUILD_DIR/src/mpv-${sdk}_${arch}"
-  rm -rf "$dir"; mkdir -p "$dir"
-  tar -xzf "$src" --strip-components=1 -C "$dir"
-  patch_record_start mpv "$prefix"
-
-  # ── Apply mpv patches ──────────────────────────────────────────────────────
-  # iOS-only patches (must run before the shared ones — they touch
-  # meson.build files the shared `patch_optional_deps` then patches further).
-  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/ios/patch_ios_platform.py"     "$dir" "$sdk"
-  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/ios/patch_ios_audio_stubs.py"  "$dir"
-  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/apple/patch_utils_mac.py"      "$dir/meson.build"
-  # Gate the kAudioObjectPropertyElementMain compat shim on TARGET_OS_OSX
-  # so iOS 15+ uses the native symbol (the upstream shim references the
-  # iOS-26-removed kAudioObjectPropertyElementMaster).
-  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/ios/patch_compat_apple.py"     "$dir"
-  apple_mpv_export_filter "$dir" "$prefix"
-  # The mpv patches shared across every platform, see
-  # scripts/shared/_audio_only.sh.
-  apply_mpv_patches_common "$dir"
-
-  local bdir="$BUILD_DIR/build/mpv-${sdk}-${arch}"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
-  apple_meson_setup "$dir" \
-    --prefix="$prefix" \
-    --buildtype=release \
-    --default-library=shared \
+  local sdk="$1" arch="$2"
+  SLICE_SDK="$sdk"
+  apple_build_mpv "$APPLE_OS" "mpv-${sdk}_${arch}" "mpv-${sdk}-${arch}" ios_mpv_patches \
     --cross-file="$(write_ios_cross "$sdk" "$arch")" \
     --native-file="$(write_native_file)" \
     $(mpv_common_args) \
     -Dswift-build=disabled \
     -Davfoundation=enabled \
     -Daudiounit=enabled
-  verify_mpv_config "$bdir" "$APPLE_OS"
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "mpv shared ($sdk/$arch) ✓"
 }
 
 # =============================================================================
@@ -376,113 +321,27 @@ slice_mpv() {
 # =============================================================================
 assemble_xcframework() {
   log "Assembling xcframework..."
-  local xcfw="$OUTPUT_DIR/libmpv.xcframework"
-  rm -rf "$xcfw"
   mkdir -p "$OUTPUT_DIR"
+  local frameworks=() base arch
 
-  # Helper: wrap a (possibly lipo'd) Mach-O dylib into a `libmpv.framework/`
-  # bundle. Rewrites install_name to @rpath/libmpv.framework/libmpv, strips
-  # any leftover bitcode segments (defensive — modern Xcode shouldn't emit
-  # them anyway), copies headers + Info.plist + PrivacyInfo + module.modulemap.
-  # $1 = dylib path  $2 = headers source dir  $3 = framework dir to create
-  build_dynamic_framework() {
-    local dylib="$1" headers_src="$2" fw="$3"
-    rm -rf "$fw"
-    mkdir -p "$fw/Headers" "$fw/Modules"
-    cp "$dylib" "$fw/libmpv"
-    chmod +w "$fw/libmpv"
-    install_name_tool -id "@rpath/libmpv.framework/libmpv" "$fw/libmpv"
-    # Defensive — Xcode 14+ no longer accepts bitcode segments on upload.
-    xcrun bitcode_strip -r "$fw/libmpv" -o "$fw/libmpv" 2>/dev/null || true
-    # Strip local symbols + debug (~1.3M; meson does not strip). -x keeps the
-    # exported mpv_* API + @rpath install_name. Done before the hygiene count.
-    strip -x "$fw/libmpv" 2>/dev/null || true
-    # Re-sign after the last edit (bitcode_strip, install_name_tool, strip -x),
-    # see apple_sign.
-    apple_sign "$fw/libmpv" || true
-
-    # Export-filter hygiene (mirrors the macOS sanity check): the exports list
-    # is `_mpv_*`, so with it applied we expect ~60 exported (T) symbols —
-    # essentially just the public mpv_* C API. A blown-up count means the filter
-    # was dropped and this slice is leaking ffmpeg internals that
-    # clash with other Flutter plugins linking the same symbols.
-    if [[ "${VIS_HIDDEN:-1}" != "0" ]]; then
-      local _total_syms
-      # || true, not || echo 0: grep -c already prints its 0 when it fails.
-      _total_syms="$(nm -gU "$fw/libmpv" 2>/dev/null | grep -c ' T ' || true)"
-      ok "$OS_LABEL slice symbols: $_total_syms total ($(basename "$fw"))"
-      if [[ "$_total_syms" -gt 200 ]]; then
-        die "Export-filter regression: expected ~60 exported symbols but" \
-            "got $_total_syms in this $OS_LABEL slice — verify patch_export_filter.py" \
-            "bound the exported-symbols list into the final link."
-      fi
-    fi
-
-    # Not masked: a framework without its headers is not one to publish
-    # (the tvOS package compiles against them).
-    cp -r "$headers_src"/* "$fw/Headers/"
-    apple_write_modulemap "$fw/Modules/module.modulemap"
-    apple_write_info_plist "$fw/Info.plist" MinimumOSVersion "$IOS_MIN"
-    apple_write_privacy_manifest "$fw/PrivacyInfo.xcprivacy"
-  }
-
-  local release_dir="$LIBMPV_SCRIPTS_ROOT/builds/release"
-  mkdir -p "$release_dir"
-
-  local xcodebuild_args=("-create-xcframework")
-
-  # Device slice (iphoneos or appletvos arm64).
   if [[ "${ONLY_SIMULATOR:-0}" != "1" ]]; then
-    local device_fw="$BUILD_DIR/libmpv.framework_device/libmpv.framework"
-    # `cp -L` follows the libmpv.dylib -> libmpv.<soversion>.dylib symlink
-    # produced by meson, giving us a real file we can rename to plain
-    # `libmpv` inside the framework.
-    local device_dylib="$BUILD_DIR/libmpv_device.dylib"
-    cp -L "$PREFIX_BASE/${DEVICE_SDK}_arm64/lib/libmpv.dylib" "$device_dylib"
-    build_dynamic_framework \
-      "$device_dylib" \
-      "$PREFIX_BASE/${DEVICE_SDK}_arm64/include/mpv" \
-      "$device_fw"
-    xcodebuild_args+=("-framework" "$device_fw")
+    base="$PREFIX_BASE/${DEVICE_SDK}_arm64"
+    make_framework "$BUILD_DIR/libmpv.framework_device/libmpv.framework" "$base/include/mpv" \
+      "$base/lib/libmpv.dylib"
+    frameworks+=("$BUILD_DIR/libmpv.framework_device/libmpv.framework")
   fi
-
-  # Simulator slice (arm64 + x86_64 lipo'd into a fat dylib).
   if [[ "${SKIP_SIMULATOR:-0}" != "1" ]]; then
-    local sim_fw="$BUILD_DIR/libmpv.framework_sim/libmpv.framework"
-    local sim_dylib="$BUILD_DIR/libmpv_sim.dylib"
-    local lipo_args=()
-    for sim_arch in $SIM_ARCHS; do
-      lipo_args+=("$PREFIX_BASE/${SIM_SDK}_${sim_arch}/lib/libmpv.dylib")
+    local dylibs=()
+    for arch in $SIM_ARCHS; do
+      dylibs+=("$PREFIX_BASE/${SIM_SDK}_${arch}/lib/libmpv.dylib")
     done
-    if [[ ${#lipo_args[@]} -eq 1 ]]; then
-      cp -L "${lipo_args[0]}" "$sim_dylib"
-    else
-      lipo -create "${lipo_args[@]}" -output "$sim_dylib"
-    fi
-    # Pick any sim arch's headers — they're identical across arches.
-    local first_sim_arch="${SIM_ARCHS%% *}"
-    build_dynamic_framework \
-      "$sim_dylib" \
-      "$PREFIX_BASE/${SIM_SDK}_${first_sim_arch}/include/mpv" \
-      "$sim_fw"
-    xcodebuild_args+=("-framework" "$sim_fw")
+    # The headers are the same for every arch.
+    make_framework "$BUILD_DIR/libmpv.framework_sim/libmpv.framework" \
+      "$PREFIX_BASE/${SIM_SDK}_${SIM_ARCHS%% *}/include/mpv" "${dylibs[@]}"
+    frameworks+=("$BUILD_DIR/libmpv.framework_sim/libmpv.framework")
   fi
+  apple_xcframework "$OUTPUT_DIR" "$APPLE_OS" "" "${frameworks[@]}"
 
-  xcodebuild_args+=("-output" "$xcfw")
-  xcodebuild "${xcodebuild_args[@]}"
-
-  codesign -s - --force --deep "$xcfw" 2>/dev/null || true
-  ok "xcframework: $xcfw"
-
-  log "Zipping xcframework..."
-  # Remove the previous archive first — `zip -r` UPDATES (appends) the
-  # archive if it exists, leaving stale slices from earlier runs around.
-  local out_zip="$release_dir/libmpv_${APPLE_OS}.xcframework.zip"
-  rm -f "$out_zip"
-  pushd "$OUTPUT_DIR" >/dev/null
-  zip -r "$out_zip" "libmpv.xcframework" >/dev/null
-  popd >/dev/null
-  ok "Output: $out_zip"
   local prefixes=() slice
   for slice in "${SLICES[@]}"; do
     prefixes+=("$PREFIX_BASE/${slice%%:*}_${slice##*:}")
@@ -490,7 +349,26 @@ assemble_xcframework() {
   write_build_record "$APPLE_OS" "${prefixes[@]}"
   # The mpv tree of a slice is mpv-<sdk>_<arch> (slice_mpv): the first one.
   local first="${SLICES[0]}"
-  apple_write_licenses "$APPLE_OS" "$BUILD_DIR/src" "mpv-${first%%:*}_${first##*:}"
+  write_library_licenses "$APPLE_OS" "$BUILD_DIR/src" "mpv=mpv-${first%%:*}_${first##*:}"
+}
+
+# make_framework <framework> <headers> <dylib...>: the shallow bundle of iOS.
+make_framework() {
+  local fw="$1" headers="$2"; shift 2
+  rm -rf "$fw"
+  mkdir -p "$fw"
+  apple_lipo "$fw/libmpv" "$@"
+  chmod +w "$fw/libmpv"
+  install_name_tool -id "@rpath/libmpv.framework/libmpv" "$fw/libmpv"
+  # Defensive: Xcode 14+ no longer accepts bitcode segments on upload.
+  xcrun bitcode_strip -r "$fw/libmpv" -o "$fw/libmpv" 2>/dev/null || true
+  # Local symbols and debug (~1.3M; meson does not strip). -x keeps the
+  # exported mpv_* API and the @rpath install_name.
+  strip -x "$fw/libmpv" 2>/dev/null || true
+  # After the last edit, see apple_sign.
+  apple_sign "$fw/libmpv" || true
+  nm_assert_exports "$fw/libmpv" _ nm -gU
+  apple_framework_files "$headers" "$fw" "$fw" MinimumOSVersion "$IOS_MIN"
 }
 
 # ── Main ──────────────────────────────────────────────────────────────────────

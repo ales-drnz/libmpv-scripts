@@ -42,6 +42,7 @@ source "$SCRIPT_DIR/shared/_versions.sh"
 source "$SCRIPT_DIR/shared/_audio_only.sh"
 source "$SCRIPT_DIR/shared/_cross.sh"
 source "$SCRIPT_DIR/build_openssl.sh"
+source "$SCRIPT_DIR/shared/_wrapped.sh"
 
 # ── Parse args ────────────────────────────────────────────────────────────────
 ARCH="${ARCH:-armv7l}"
@@ -147,24 +148,7 @@ check_toolchain() {
   ok "Toolchain OK ($(clang --version | head -1))"
 }
 
-# =============================================================================
-# The dependencies are the shared cross_build_* of _cross.sh, on the toolchain
-# of setup_toolchain (the audio client stubs are not built). FFmpeg and mpv take
-# the Tizen arguments here.
-# =============================================================================
-
-build_ffmpeg() {
-  # shellcheck disable=SC2086
-  cross_build_ffmpeg tizen \
-    $FFMPEG_CROSS_ARGS \
-    --disable-libxcb \
-    --disable-libxcb-shm \
-    --disable-libxcb-xfixes \
-    --disable-libxcb-shape \
-    --extra-cflags="$(eh_frame_cflags) $HARD_EXTRA" \
-    --extra-libs="-lm -lpthread -ldl"
-}
-
+# ── mpv: the rest of the build is in _wrapped.sh ─────────────────────────────
 build_mpv() {
   [[ -f "$PREFIX/lib/libmpv.so" ]] && return
   log "Building mpv $MPV_VERSION..."
@@ -172,71 +156,15 @@ build_mpv() {
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/tizen/patch_ao_tizen.py" "$CROSS_MPV_DIR"
   record_patch ao_tizen
 
-  # As on Linux (see build_libmpv_linux.sh), with libgcc and libstdc++
-  # (libplacebo) linked in: the library needs only glibc and the two audio
-  # APIs of the system.
-  local ld_args
-  ld_args="-static-libgcc -static-libstdc++ $(hardening_ldflags) -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined,--as-needed$(mpv_elf_size_ldflags none)$(mpv_lld_size_ldflags)$(mpv_soname_ldflags)"
-  [[ "${VIS_HIDDEN:-1}" != "0" ]] && \
-    ld_args="$ld_args,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
-  local extra_libs="-lssl -lcrypto -lxml2 -lbz2 -llzma"
-
-  # shellcheck disable=SC2046
-  cross_mpv_build tizen --cross-file "$CROSS_MESON_FILE" \
-    --prefix="$PREFIX" \
-    --libdir=lib \
-    --buildtype=release \
-    --default-library=shared \
-    $(mpv_common_args) \
-    -Dtizen-audio=enabled \
-    -Dalsa=disabled \
-    -Dpulse=disabled \
-    -Dpipewire=disabled \
-    -Dc_args="$(eh_frame_cflags) $HARD_EXTRA" \
-    "-Dc_link_args=$ld_args $extra_libs" \
-    "-Dcpp_link_args=$ld_args $extra_libs"
+  # libgcc and libstdc++ (libplacebo) linked in: the library needs only glibc
+  # and the two audio APIs of the system.
+  wrapped_build_mpv tizen "-static-libgcc -static-libstdc++" "$(mpv_lld_size_ldflags)" \
+    "-lssl -lcrypto -lxml2 -lbz2 -llzma" \
+    -Dtizen-audio=enabled -Dalsa=disabled -Dpulse=disabled -Dpipewire=disabled
 }
 
-# =============================================================================
-# Finalize: stage the .so, strip it, check what it needs at runtime.
-# =============================================================================
-
-finalize() {
-  local release_dir="$LIBMPV_SCRIPTS_ROOT/builds/release"
-  mkdir -p "$release_dir"
-  local src
-  src="$(ls "$PREFIX"/lib/libmpv.so.* 2>/dev/null | sort -V | tail -1 || true)"
-  [[ -n "$src" ]] || src="$PREFIX/lib/libmpv.so"
-  [[ -f "$src" ]] || fail "libmpv.so not found in $PREFIX/lib"
-  local out="$release_dir/libmpv_tizen-${ARCH}.so"
-  cp "$(readlink -f "$src")" "$out"
-
-  log "Stripping symbols..."
-  "$STRIP" --strip-unneeded "$out"
-  assert_soname "$out" "$READELF"
-  assert_no_relr "$out" "$READELF"
-  assert_hardening "$out" "$READELF"
-  assert_glibc_floor "$out" "$TIZEN_GLIBC_FLOOR" "$READELF"
-  # Only glibc and the audio APIs of the system: anything else would be
-  # missing on the TV.
-  local needed unexpected
-  needed="$(LC_ALL=C "$READELF" -d "$out" | awk '/NEEDED/ {gsub(/[\[\]]/,"",$NF); print $NF}')"
-  unexpected="$(grep -Ev '^(libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|ld-linux\.so\.[23]|libcapi-media-audio-io\.so\.0|libcapi-media-sound-manager\.so\.0|libcapi-base-common\.so\.0)$' <<< "$needed" || true)"
-  [[ -z "$unexpected" ]] || fail "unexpected runtime dependencies of $out: $(tr '\n' ' ' <<< "$unexpected")"
-  grep -qx 'libcapi-media-audio-io.so.0' <<< "$needed" || fail "$out does not link capi-media-audio-io"
-  ok "NEEDED: $(tr '\n' ' ' <<< "$needed")"
-
-  write_build_record "tizen-$ARCH" "$PREFIX"
-  local licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp)
-  patch_on libsmb2 && licenses+=(libsmb2)
-  gpl_build && licenses+=(rubberband)
-  write_licenses "tizen-$ARCH" "$BUILD_DIR/src" "${licenses[@]}"
-
-  local total_syms
-  total_syms="$("$READELF" -W --dyn-syms "$out" 2>/dev/null | awk '$5=="GLOBAL" && $4=="FUNC" && $7!="UND" {n++} END{print n+0}')"
-  ok "Symbols: $total_syms exported functions"
-  ok "Output: $out"
-}
+# The system libraries it may need: glibc and the audio APIs of the system.
+ALLOWED_LIBS='libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|ld-linux\.so\.[23]|libcapi-media-audio-io\.so\.0|libcapi-media-sound-manager\.so\.0|libcapi-base-common\.so\.0'
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 main() {
@@ -246,18 +174,11 @@ main() {
   setup_toolchain
   mkdir -p "$BUILD_DIR/src" "$BUILD_DIR/build"
 
-  CFLAGS="$CFLAGS -Os" cross_build_zlib
-  CFLAGS="-Os -fPIC -D_FILE_OFFSET_BITS=64 $HARD_EXTRA" cross_build_bzip2
-  CFLAGS="$CFLAGS -Os" cross_build_xz
-  cross_build_speexdsp
-  cross_build_libplacebo
-  build_openssl "$PREFIX" "$BUILD_DIR" "$OPENSSL_TARGET" "$OPENSSL_EXTRA"
-  cross_build_libsmb2
-  CFLAGS="$CFLAGS -Os" cross_build_libxml2
-  build_ffmpeg
+  wrapped_build_deps
+  wrapped_build_ffmpeg tizen
   build_mpv
 
-  finalize
+  wrapped_finalize "tizen-$ARCH" "$ALLOWED_LIBS" libcapi-media-audio-io.so.0 "$TIZEN_GLIBC_FLOOR"
   cleanup_build "$BUILD_DIR"
   ok "Tizen build complete: builds/release/libmpv_tizen-${ARCH}.so"
 }

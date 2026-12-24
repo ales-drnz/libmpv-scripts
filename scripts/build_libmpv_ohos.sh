@@ -46,6 +46,7 @@ source "$SCRIPT_DIR/shared/_versions.sh"
 source "$SCRIPT_DIR/shared/_audio_only.sh"
 source "$SCRIPT_DIR/shared/_cross.sh"
 source "$SCRIPT_DIR/build_openssl.sh"
+source "$SCRIPT_DIR/shared/_wrapped.sh"
 
 # ── Parse args ────────────────────────────────────────────────────────────────
 ARCH="${ARCH:-arm64-v8a}"
@@ -78,6 +79,8 @@ case "$ARCH" in
     ;;
   *) die "Unsupported --arch=$ARCH (must be arm64-v8a or x86_64)" ;;
 esac
+
+OPENSSL_EXTRA=""
 
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
@@ -138,24 +141,7 @@ check_toolchain() {
   ok "Toolchain OK"
 }
 
-# =============================================================================
-# The dependencies are the shared cross_build_* of _cross.sh, on the toolchain
-# of setup_toolchain (as on Tizen: no audio client stubs).
-# FFmpeg and mpv take the OHOS arguments here.
-# =============================================================================
-
-build_ffmpeg() {
-  # shellcheck disable=SC2086
-  cross_build_ffmpeg ohos \
-    $FFMPEG_CROSS_ARGS \
-    --disable-libxcb \
-    --disable-libxcb-shm \
-    --disable-libxcb-xfixes \
-    --disable-libxcb-shape \
-    --extra-cflags="$(eh_frame_cflags) $HARD_EXTRA" \
-    --extra-libs="-lm -lpthread -ldl"
-}
-
+# ── mpv: the rest of the build is in _wrapped.sh ─────────────────────────────
 build_mpv() {
   [[ -f "$PREFIX/lib/libmpv.so" ]] && return
   log "Building mpv $MPV_VERSION..."
@@ -163,70 +149,17 @@ build_mpv() {
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/ohos/patch_ao_ohaudio.py" "$CROSS_MPV_DIR"
   record_patch ao_ohaudio
 
-  # As on Tizen, with the SDK's libc++, libc++abi and libunwind (libplacebo
-  # is C++) linked in: the library needs only musl and OHAudio. Plain RELA:
-  # the RELR of musl 1.2.4 is not promised by every OHOS loader.
-  local ld_args
-  ld_args="-static-libstdc++ -static-libgcc $(hardening_ldflags) -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined,--as-needed$(mpv_elf_size_ldflags none)$(mpv_lld_size_ldflags)$(mpv_soname_ldflags)"
-  [[ "${VIS_HIDDEN:-1}" != "0" ]] && \
-    ld_args="$ld_args,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
-  # With the prefix's dir: meson's own checks (find_library of ohaudio)
-  # link with these arguments too.
-  local extra_libs="-L$PREFIX/lib -lssl -lcrypto -lxml2 -lbz2 -llzma"
-
-  # shellcheck disable=SC2046
-  cross_mpv_build ohos --cross-file "$CROSS_MESON_FILE" \
-    --prefix="$PREFIX" \
-    --libdir=lib \
-    --buildtype=release \
-    --default-library=shared \
-    $(mpv_common_args) \
-    -Dohaudio=enabled \
-    -Dalsa=disabled \
-    -Dpulse=disabled \
-    -Dpipewire=disabled \
-    -Dc_args="$(eh_frame_cflags) $HARD_EXTRA" \
-    "-Dc_link_args=$ld_args $extra_libs" \
-    "-Dcpp_link_args=$ld_args $extra_libs"
+  # The SDK's libc++, libc++abi and libunwind (libplacebo is C++) linked in:
+  # the library needs only musl and OHAudio. Plain RELA: the RELR of musl
+  # 1.2.4 is not promised by every OHOS loader. The libs with the prefix's
+  # dir: meson's own checks (find_library of ohaudio) link with them too.
+  wrapped_build_mpv ohos "-static-libstdc++ -static-libgcc" "$(mpv_lld_size_ldflags)" \
+    "-L$PREFIX/lib -lssl -lcrypto -lxml2 -lbz2 -llzma" \
+    -Dohaudio=enabled -Dalsa=disabled -Dpulse=disabled -Dpipewire=disabled
 }
 
-# =============================================================================
-# Finalize: stage the .so, strip it, check what it needs at runtime.
-# =============================================================================
-
-finalize() {
-  local release_dir="$LIBMPV_SCRIPTS_ROOT/builds/release"
-  mkdir -p "$release_dir"
-  local src
-  src="$(ls "$PREFIX"/lib/libmpv.so.* 2>/dev/null | sort -V | tail -1 || true)"
-  [[ -n "$src" ]] || src="$PREFIX/lib/libmpv.so"
-  [[ -f "$src" ]] || fail "libmpv.so not found in $PREFIX/lib"
-  local out="$release_dir/libmpv_ohos-${ARCH}.so"
-  cp "$(readlink -f "$src")" "$out"
-
-  log "Stripping symbols..."
-  "$STRIP" --strip-unneeded "$out"
-  assert_soname "$out" "$READELF"
-  assert_no_relr "$out" "$READELF"
-  assert_hardening "$out" "$READELF"
-  # Only musl and OHAudio: anything else would be missing on the device.
-  local needed unexpected
-  needed="$(LC_ALL=C "$READELF" -d "$out" | awk '/NEEDED/ {gsub(/[\[\]]/,"",$NF); print $NF}')"
-  unexpected="$(grep -Ev '^(libc\.so|libohaudio\.so|libhilog_ndk\.z\.so)$' <<< "$needed" || true)"
-  [[ -z "$unexpected" ]] || fail "unexpected runtime dependencies of $out: $(tr '\n' ' ' <<< "$unexpected")"
-  grep -qx 'libohaudio.so' <<< "$needed" || fail "$out does not link libohaudio"
-  ok "NEEDED: $(tr '\n' ' ' <<< "$needed")"
-
-  write_build_record "ohos-$ARCH" "$PREFIX"
-  local licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp)
-  patch_on libsmb2 && licenses+=(libsmb2)
-  write_licenses "ohos-$ARCH" "$BUILD_DIR/src" "${licenses[@]}"
-
-  local total_syms
-  total_syms="$("$READELF" -W --dyn-syms "$out" 2>/dev/null | awk '$5=="GLOBAL" && $4=="FUNC" && $7!="UND" {n++} END{print n+0}')"
-  ok "Symbols: $total_syms exported functions"
-  ok "Output: $out"
-}
+# The system libraries it may need: musl, OHAudio and HiLog.
+ALLOWED_LIBS='libc\.so|libohaudio\.so|libhilog_ndk\.z\.so'
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 main() {
@@ -236,18 +169,11 @@ main() {
   setup_toolchain
   mkdir -p "$BUILD_DIR/src" "$BUILD_DIR/build"
 
-  CFLAGS="$CFLAGS -Os" cross_build_zlib
-  CFLAGS="-Os -fPIC -D_FILE_OFFSET_BITS=64 $HARD_EXTRA" cross_build_bzip2
-  CFLAGS="$CFLAGS -Os" cross_build_xz
-  cross_build_speexdsp
-  cross_build_libplacebo
-  build_openssl "$PREFIX" "$BUILD_DIR" "$OPENSSL_TARGET" ""
-  cross_build_libsmb2
-  CFLAGS="$CFLAGS -Os" cross_build_libxml2
-  build_ffmpeg
+  wrapped_build_deps
+  wrapped_build_ffmpeg ohos
   build_mpv
 
-  finalize
+  wrapped_finalize "ohos-$ARCH" "$ALLOWED_LIBS" libohaudio.so
   cleanup_build "$BUILD_DIR"
   ok "OHOS build complete: builds/release/libmpv_ohos-${ARCH}.so"
 }

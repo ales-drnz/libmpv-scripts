@@ -103,6 +103,8 @@ jobs:
         run: bash verify/tests/cacert_test.sh
       - name: Source extraction and fetch helpers
         run: bash verify/tests/helpers_test.sh
+      - name: Exported symbols and licences of a build
+        run: bash verify/tests/exports_test.sh
       - name: Android NDK version and checksum
         run: bash verify/tests/android_ndk_test.sh
       - name: emsdk pins

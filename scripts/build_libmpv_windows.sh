@@ -42,7 +42,6 @@ source "$SCRIPT_DIR/shared/_audio_only.sh"
 source "$SCRIPT_DIR/shared/_cross.sh"
 source "$SCRIPT_DIR/build_openssl.sh"
 
-
 # ── Parse args ────────────────────────────────────────────────────────────────
 ARCH="${ARCH:-x86_64}"
 for arg in "$@"; do
@@ -60,13 +59,12 @@ esac
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
 BUILD_DIR="${BUILD_DIR:-$LIBMPV_SCRIPTS_ROOT/builds/work/Windows/$ARCH}"
-DIST="$BUILD_DIR/dist"
-SRC="$BUILD_DIR/src"
+PREFIX="$BUILD_DIR/dist"
 
 # ── Cross-compile setup ───────────────────────────────────────────────────────
 export CROSS_BUILD_DIR="$BUILD_DIR"
-export CROSS_PREFIX_DIR="$DIST"
-mkdir -p "$BUILD_DIR" "$DIST/include" "$DIST/lib" "$DIST/lib/pkgconfig" "$SRC"
+export CROSS_PREFIX_DIR="$PREFIX"
+mkdir -p "$BUILD_DIR" "$PREFIX/include" "$PREFIX/lib" "$PREFIX/lib/pkgconfig" "$BUILD_DIR/src"
 
 # llvm-mingw lives outside PATH by default to avoid shadowing the GNU
 # MinGW-w64 toolchain (which we use for Windows x86_64). Prepend it here
@@ -113,9 +111,9 @@ LTO_EXTRA="$(lto_deps_cflags)"
 VIS_EXTRA="$(vis_deps_cflags)"
 SEC_EXTRA="$(section_gc_cflags)"
 UNWIND_EXTRA="$(dep_unwind_cflags)"   # C++-safe .eh_frame trim, shared by all deps
-CFLAGS_COMMON="-O2 -pipe $WIN_FLAGS -I$DIST/include $LTO_EXTRA $VIS_EXTRA $SEC_EXTRA $UNWIND_EXTRA"
-CXXFLAGS_COMMON="-O2 -pipe $WIN_FLAGS -I$DIST/include $LTO_EXTRA $VIS_EXTRA $SEC_EXTRA $UNWIND_EXTRA"
-CPPFLAGS_COMMON="-I$DIST/include"
+CFLAGS_COMMON="-O2 -pipe $WIN_FLAGS -I$PREFIX/include $LTO_EXTRA $VIS_EXTRA $SEC_EXTRA $UNWIND_EXTRA"
+CXXFLAGS_COMMON="-O2 -pipe $WIN_FLAGS -I$PREFIX/include $LTO_EXTRA $VIS_EXTRA $SEC_EXTRA $UNWIND_EXTRA"
+CPPFLAGS_COMMON="-I$PREFIX/include"
 # Static-runtime flags differ between GCC and clang. GCC: -static-libgcc /
 # -static-libstdc++ embed libgcc & libstdc++. clang/llvm-mingw: rely on
 # --rtlib=compiler-rt and statically link via -static.
@@ -123,82 +121,48 @@ case "$CROSS_TOOLCHAIN_KIND" in
   gnu)  STATIC_RUNTIME_LDFLAGS="-static-libgcc"; STATIC_RUNTIME_LDFLAGS_CXX="-static-libgcc -static-libstdc++" ;;
   llvm) STATIC_RUNTIME_LDFLAGS="";               STATIC_RUNTIME_LDFLAGS_CXX="" ;;
 esac
-LDFLAGS_COMMON="-L$DIST/lib $STATIC_RUNTIME_LDFLAGS $LTO_EXTRA"
-
-AUTOCONF_COMMON=(
-  $CROSS_AUTOTOOLS_HOST
-  --prefix="$DIST"
-  --enable-static
-  --disable-shared
-)
+LDFLAGS_COMMON="-L$PREFIX/lib $STATIC_RUNTIME_LDFLAGS $LTO_EXTRA"
 
 # ── pkg-config wrapper override ───────────────────────────────────────────────
-# cross_setup() already created one, but the Windows builds want $DIST scope
+# cross_setup() already created one, but the Windows builds want $PREFIX scope
 # only (no host's /usr/lib/.../pkgconfig leaking). Re-pin LIBDIR explicitly.
-export PKG_CONFIG_LIBDIR="$DIST/lib/pkgconfig:$DIST/share/pkgconfig"
+export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
-# Convenience helpers ─────────────────────────────────────────────────────────
-# Downloads through the shared helper (cache, retries, SHA-256 pin check) and
-# prints the archive path. The name argument is kept for readability only.
-# fetch <name> <url> [mirror_url...]
-fetch() {
-  local url="$2"
-  local archive="$SRC/$(basename "$url")"
-  download "$url" "$archive" "${@:3}"
-  echo "$archive"
-}
+# =============================================================================
+# The dependencies are the cross_build_* of _deps.sh. zlib keeps its own default
+# CFLAGS here (none are exported); the others take the common flags on the call.
+# =============================================================================
 
-cmake_win() {
-  cmake -S "$1" -B "$2" -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$CROSS_CMAKE_FILE" \
-    -DCMAKE_INSTALL_PREFIX="$DIST" \
-    -DCMAKE_BUILD_TYPE=Release \
-    "${@:3}"
-}
-
-# ════════════════════════════════════════════════════════════════════════════════
-# Dependencies
-# ════════════════════════════════════════════════════════════════════════════════
-
-# ── zlib and bzip2 (cross_build_* of _cross.sh) ───────────────────────────────
-# zlib keeps its own default CFLAGS here (none are exported); bzip2 takes the
-# common flags, and gets a .pc of its own, which it does not ship.
-cross_build_zlib
-if [[ ! -f "$DIST/lib/libbz2.a" ]]; then
+build_deps() {
+  cross_build_zlib
   CFLAGS="$CFLAGS_COMMON" cross_build_bzip2
-  cat > "$DIST/lib/pkgconfig/bzip2.pc" <<PCF
-prefix=${DIST}
-exec_prefix=\${prefix}
-libdir=\${prefix}/lib
-includedir=\${prefix}/include
-Name: bzip2
-Version: ${BZIP2_VERSION}
-Libs: -L\${libdir} -lbz2
-Cflags: -I\${includedir}
-PCF
-fi
+  CFLAGS="$CFLAGS_COMMON" cross_build_xz
+  CFLAGS="$CFLAGS_COMMON" cross_build_speexdsp speexdsp_stdint
+  # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).
+  if gpl_build; then
+    cross_build_rubberband rubberband_winarm64 -Dresampler=builtin
+  fi
+  # `-DPL_STATIC` mutes the `PL_API` macro so it doesn't expand to
+  # `__declspec(dllexport)`. Without it, every `pl_*` function lands
+  # in the .o's `.drectve` COFF section as `-export:pl_*`, which the
+  # linker honors regardless of `--exclude-all-symbols` at the final
+  # libmpv-2.dll link: 300+ libplacebo symbols in the public export table.
+  cross_build_libplacebo --libdir=lib \
+    -Dc_args="$CFLAGS_COMMON -DPL_STATIC" -Dcpp_args="$CXXFLAGS_COMMON -DPL_STATIC"
+  build_openssl_windows
+  cross_build_libsmb2 windows apply_libsmb2_mingw_patch \
+    -DCMAKE_TOOLCHAIN_FILE="$CROSS_CMAKE_FILE" -DCMAKE_C_FLAGS="$CFLAGS_COMMON"
+  CFLAGS="$CFLAGS_COMMON" cross_build_libxml2
+}
 
-# ── xz (liblzma) ──────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/liblzma.a" ]]; then
-  log "Building xz $XZ_VERSION..."
-  XZ=$(fetch xz "https://github.com/tukaani-project/xz/releases/download/v${XZ_VERSION}/xz-${XZ_VERSION}.tar.gz")
-  tar -xf "$XZ" -C "$SRC"
-  pushd "$SRC/xz-$XZ_VERSION"
-    # xz 5.8.x's configure aborts if its `-Werror`-usability probe trips
-    # on the build's non-default CFLAGS. SKIP_WERROR_CHECK=yes is the
-    # upstream escape hatch — configure-time only, no effect on liblzma.
-    CFLAGS="$CFLAGS_COMMON" ./configure "${AUTOCONF_COMMON[@]}" \
-      --disable-xz --disable-xzdec --disable-lzmadec --disable-lzmainfo \
-      --disable-scripts --disable-doc \
-      SKIP_WERROR_CHECK=yes
-    make -j"$JOBS" install
-  popd
-  ok "xz ✓"
-fi
+# rubberband_winarm64 <dir>: a barrier in x86 assembly of the versions before
+# 4.0, which have it, becomes a portable one. Nothing to do on later ones.
+rubberband_winarm64() {
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/rubberband/patch_rubberband_winarm64.py" "$1"
+}
 
-# ── speexdsp ──────────────────────────────────────────────────────────────────
-# Patch (canonical MSYS2 fix): resample_neon.h uses int32_t / uint32_t
+# speexdsp_stdint <dir> (canonical MSYS2 fix): resample_neon.h uses int32_t / uint32_t
 # without including <stdint.h>. Compiles on Linux because stdint
 # leaks transitively, but on MinGW aarch64 (clang/llvm-mingw) the
 # types are undeclared and the build fails with "unknown type name
@@ -212,63 +176,7 @@ speexdsp_stdint() {
 ' "$1/libspeexdsp/resample_neon.h"
   fi
 }
-CFLAGS="$CFLAGS_COMMON" cross_build_speexdsp speexdsp_stdint
 
-# ── rubberband ────────────────────────────────────────────────────────────────
-# librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).
-if gpl_build && [[ ! -f "$DIST/lib/librubberband.a" ]]; then
-  log "Building rubberband $RUBBERBAND_VERSION..."
-  RB=$(fetch rubberband "https://breakfastquay.com/files/releases/rubberband-${RUBBERBAND_VERSION}.tar.bz2")
-  tar -xf "$RB" -C "$SRC"
-  pushd "$SRC/rubberband-$RUBBERBAND_VERSION"
-    # rubberband's system_memorybarrier() MinGW branch uses x86 inline asm
-    # (`xchgl %%eax,%0`) that fails to assemble on aarch64 clang; the patch
-    # swaps it for a portable atomic fence. rubberband 4.0+ removed the
-    # function entirely, so the patch is a no-op there. Idempotent.
-    python3 "$LIBMPV_SCRIPTS_ROOT/patches/rubberband/patch_rubberband_winarm64.py" \
-      "$SRC/rubberband-$RUBBERBAND_VERSION"
-    # rubberband 4.0+ uses unqualified `size_t` in src/common/mathmisc.{h,cpp};
-    # modern gcc/clang under -std=c++20 rejects it. Inject <stddef.h>. Idempotent.
-    python3 "$LIBMPV_SCRIPTS_ROOT/patches/rubberband/patch_rubberband_size_t.py" \
-      "$SRC/rubberband-$RUBBERBAND_VERSION"
-    rm -rf build
-    meson setup build \
-      --cross-file "$CROSS_MESON_FILE" \
-      --prefix="$DIST" --libdir=lib \
-      --buildtype=release --default-library=static \
-      -Dfft=builtin -Dresampler=builtin
-    ninja -C build install
-  popd
-  ok "rubberband ✓"
-fi
-
-# ── libplacebo ────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libplacebo.a" ]]; then
-  log "Building libplacebo $LIBPLACEBO_VERSION..."
-  LP_DIR="$SRC/libplacebo-git"
-  download_git "https://code.videolan.org/videolan/libplacebo.git" "$LP_DIR" "v$LIBPLACEBO_VERSION"
-  git -C "$LP_DIR" submodule update --init --recursive
-  pushd "$LP_DIR"
-    rm -rf build
-    # `-DPL_STATIC` mutes the `PL_API` macro so it doesn't expand to
-    # `__declspec(dllexport)`. Without it, every `pl_*` function lands
-    # in the .o's `.drectve` COFF section as `-export:pl_*`, which the
-    # linker honors regardless of `--exclude-all-symbols` at the final
-    # libmpv-2.dll link — leaking 300+ libplacebo symbols into the
-    # public export table.
-    meson setup build \
-      --cross-file "$CROSS_MESON_FILE" \
-      --prefix="$DIST" --libdir=lib \
-      --buildtype=release --default-library=static \
-      -Dvulkan=disabled -Dshaderc=disabled -Dglslang=disabled -Dopengl=disabled \
-      -Dd3d11=disabled -Ddemos=false -Dtests=false \
-      -Dc_args="$CFLAGS_COMMON -DPL_STATIC" -Dcpp_args="$CXXFLAGS_COMMON -DPL_STATIC"
-    ninja -C build install
-  popd
-  ok "libplacebo ✓"
-fi
-
-# ── openssl ───────────────────────────────────────────────────────────────────
 # Both arches use OpenSSL's "mingw64" Configure target — for aarch64 the
 # llvm-mingw clang set as $CC by cross_setup drives the codegen.
 # build_openssl honours CC/AR/RANLIB (exported by cross_setup) + CFLAGS/
@@ -279,164 +187,54 @@ fi
 # `no-asm`: its asm modules are x86_64-only and won't assemble for AArch64;
 # the pure-C crypto is fine for TLS. The target's `-m64` cflag is silently
 # accepted by clang on aarch64.
-OPENSSL_EXTRA=""
-[[ "$ARCH" == "aarch64" ]] && OPENSSL_EXTRA="no-asm"
-CFLAGS="$CFLAGS_COMMON" LDFLAGS="$LDFLAGS_COMMON" \
-  build_openssl "$DIST" "$BUILD_DIR" "mingw64" "$OPENSSL_EXTRA"
+build_openssl_windows() {
+  local extra=""
+  [[ "$ARCH" == "aarch64" ]] && extra="no-asm"
+  CFLAGS="$CFLAGS_COMMON" LDFLAGS="$LDFLAGS_COMMON" \
+    build_openssl "$PREFIX" "$BUILD_DIR" "mingw64" "$extra"
 
-# OpenSSL's libcrypto.pc keeps the Win32 syslibs (ws2_32/crypt32/gdi32) under
-# Libs.private. ffmpeg's openssl probe links the test against the non-static
-# `pkg-config --libs` set, drops those syslibs, fails to link, and then wrongly
-# aborts ("openssl (>= 1.1.1) not found", or "OpenSSL <3.0.0 is incompatible
-# with the gpl" in the GPL build). Promote the private
-# syslibs onto the public Libs line so the probe links.
-crypto_pc="$DIST/lib/pkgconfig/libcrypto.pc"
-if [[ -f "$crypto_pc" ]] && ! grep -qE '^Libs:.*-lws2_32' "$crypto_pc"; then
-  priv="$(sed -n 's/^Libs\.private:[[:space:]]*//p' "$crypto_pc")"
-  [[ -n "$priv" ]] && sed -i "s|^\(Libs:.*\)|\1 $priv|" "$crypto_pc"
-fi
-
-# ── libsmb2 ──────────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libsmb2.a" ]]; then
-  log "Building libsmb2 $LIBSMB2_TAG..."
-  SMB2_DIR="$SRC/libsmb2"
-  download_git "https://github.com/sahlberg/libsmb2.git" "$SMB2_DIR" "$LIBSMB2_TAG"
-
-  # ── Patch libsmb2 for MinGW cross-compilation ──────────────────────────────
-  # Applies cleanly to both GNU MinGW and llvm-mingw (llvm-mingw also defines
-  # __MINGW32__ / _WIN32, which is what these gates check).
-  sed -i 's/^typedef int t_socket;/#if !defined(_WIN32)\ntypedef int t_socket;\n#endif/' \
-      "$SMB2_DIR/include/smb2/libsmb2.h"
-  sed -i 's/^int random(void);/long random(void);/' "$SMB2_DIR/lib/compat.h"
-  # libsmb2 6.x redeclares gethostname() with a size_t length on __MINGW32__;
-  # winsock2.h already declares it with int — drop the conflicting prototype.
-  sed -i '/^int gethostname(char\* name, size_t len);/d' "$SMB2_DIR/lib/compat.h"
-  # Inject `<stdlib.h>` UNCONDITIONALLY at line 1 so rand()/srand()
-  # (substitutions below) are visible regardless of #ifdef platform branch.
-  # GCC tolerates implicit declarations as warnings; clang on llvm-mingw
-  # aarch64 errors out (`-Wimplicit-function-declaration`). The file already
-  # has many `#include <stdlib.h>` but each is inside a different platform
-  # #ifdef and none are active on MinGW. Idempotency: check line 1 exactly.
-  if [[ "$(head -1 "$SMB2_DIR/lib/compat.c")" != "#include <stdlib.h>" ]]; then
-    sed -i '1i #include <stdlib.h>' "$SMB2_DIR/lib/compat.c"
+  # OpenSSL's libcrypto.pc keeps the Win32 syslibs (ws2_32/crypt32/gdi32) under
+  # Libs.private. ffmpeg's openssl probe links the test against the non-static
+  # `pkg-config --libs` set, drops those syslibs, fails to link, and then wrongly
+  # aborts ("openssl (>= 1.1.1) not found", or "OpenSSL <3.0.0 is incompatible
+  # with the gpl" in the GPL build). Promote the private
+  # syslibs onto the public Libs line so the probe links.
+  local crypto_pc priv
+  crypto_pc="$PREFIX/lib/pkgconfig/libcrypto.pc"
+  if [[ -f "$crypto_pc" ]] && ! grep -qE '^Libs:.*-lws2_32' "$crypto_pc"; then
+    priv="$(sed -n 's/^Libs\.private:[[:space:]]*//p' "$crypto_pc")"
+    [[ -n "$priv" ]] && sed -i "s|^\(Libs:.*\)|\1 $priv|" "$crypto_pc"
   fi
-  sed -i 's/return smb2_random();/return rand();/'           "$SMB2_DIR/lib/compat.c"
-  sed -i 's/smb2_srandom(seed);/srand(seed);/'              "$SMB2_DIR/lib/compat.c"
-  sed -i 's/return getpid_num();/return (int)GetCurrentProcessId();/' "$SMB2_DIR/lib/compat.c"
-  sed -i 's/return login_num;/buf[0] = 0; return 0;/'       "$SMB2_DIR/lib/compat.c"
-  sed -i 's/^int random(void)/long random(void)/' "$SMB2_DIR/lib/compat.c"
-  sed -i '1i #ifndef __MINGW32__' "$SMB2_DIR/include/asprintf.h"
-  echo '#endif /* !__MINGW32__ */' >> "$SMB2_DIR/include/asprintf.h"
-  sed -i 's/#ifndef _MSC_VER/#if !defined(_MSC_VER) \&\& !defined(_WIN32)/' \
-      "$SMB2_DIR/lib/socket.c"
+}
 
-  mkdir -p "$SRC/libsmb2-build"
-  cmake_win "$SMB2_DIR" "$SRC/libsmb2-build" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_INSTALL_LIBDIR=lib \
-    -DCMAKE_C_FLAGS="$CFLAGS_COMMON"
-  cmake --build "$SRC/libsmb2-build" -j"$JOBS" --target install
+build_ffmpeg() {
+  # shellcheck disable=SC2086
+  cross_build_ffmpeg windows \
+    $FFMPEG_CROSS_ARGS \
+    --disable-d3d11va --disable-dxva2 --disable-cuda-llvm \
+    --extra-cflags="-I$PREFIX/include $WIN_FLAGS $(eh_frame_cflags)" \
+    --extra-cxxflags="-I$PREFIX/include $WIN_FLAGS" \
+    --extra-ldflags="-L$PREFIX/lib $STATIC_RUNTIME_LDFLAGS"
+}
 
-  if [[ -f "$DIST/include/smb2/libsmb2.h" ]] && ! grep -q 'stddef.h' "$DIST/include/smb2/libsmb2.h"; then
-    sed -i '1i\
-#include <time.h>\
-#include <stdint.h>\
-#include <stddef.h>\
-#include "smb2.h"\
-#if defined(_WIN32) && !defined(_WINDOWS)\
-#include <winsock2.h>\
-typedef SOCKET t_socket;\
-#define SMB2_INVALID_SOCKET INVALID_SOCKET\
-#endif
-' "$DIST/include/smb2/libsmb2.h"
-  fi
-
-  if [[ ! -f "$DIST/lib/libsmb2.a" ]]; then
-    FOUND_A=$(find "$DIST" -name "libsmb2.a" 2>/dev/null | head -1)
-    if [[ -n "$FOUND_A" ]]; then
-      mkdir -p "$DIST/lib"; mv "$FOUND_A" "$DIST/lib/libsmb2.a"
-    else
-      FOUND_A=$(find "$SRC/libsmb2-build" -name "libsmb2.a" 2>/dev/null | head -1)
-      if [[ -n "$FOUND_A" ]]; then
-        mkdir -p "$DIST/lib"; cp "$FOUND_A" "$DIST/lib/libsmb2.a"
-      fi
-    fi
-  fi
-  if [[ ! -d "$DIST/include/smb2" ]]; then
-    mkdir -p "$DIST/include/smb2"
-    cp "$SMB2_DIR"/include/smb2/*.h "$DIST/include/smb2/"
-    cp "$SMB2_DIR"/include/*.h "$DIST/include/" 2>/dev/null || true
-  fi
-
-  # cmake-generated .pc lacks -lws2_32 + smb2/ subdir; rewrite.
-  cat > "$DIST/lib/pkgconfig/libsmb2.pc" <<PCEOF
-prefix=$DIST
-libdir=\${prefix}/lib
-includedir=\${prefix}/include
-
-Name: libsmb2
-Description: SMB2/3 client library
-Version: ${LIBSMB2_VERSION}
-Libs: -L\${libdir} -lsmb2 -lws2_32
-Cflags: -I\${includedir} -I\${includedir}/smb2
-PCEOF
-  ok "libsmb2 ✓"
-fi
-
-# ── libxml2 (needed by FFmpeg DASH demuxer) ───────────────────────────────────
-CFLAGS="$CFLAGS_COMMON" cross_build_libxml2
-
-# ── FFmpeg ────────────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libavcodec.a" ]]; then
-  log "Building FFmpeg $FFMPEG_VERSION..."
-  FF=$(fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz")
-  # A pristine tree on every build: tar over an old tree keeps files the
-  # tarball does not have (libavformat/libsmb2.c), and the patches assume
-  # an unpatched tree.
-  rm -rf "$SRC/ffmpeg-$FFMPEG_VERSION"
-  tar -xf "$FF" -C "$SRC"
-  patch_record_start ffmpeg "$DIST"
-  apply_ffmpeg_patches "$SRC/ffmpeg-$FFMPEG_VERSION"
-  pushd "$SRC/ffmpeg-$FFMPEG_VERSION"
-    ./configure \
-      --prefix="$DIST" \
-      $(ffmpeg_common_args) \
-      $FFMPEG_CROSS_ARGS \
-      --disable-d3d11va --disable-dxva2 --disable-cuda-llvm \
-      --extra-cflags="-I$DIST/include $WIN_FLAGS $(eh_frame_cflags)" \
-      --extra-cxxflags="-I$DIST/include $WIN_FLAGS" \
-      --extra-ldflags="-L$DIST/lib $STATIC_RUNTIME_LDFLAGS"
-    verify_ffmpeg_config "." "windows"
-    make -j"$JOBS" install
-  popd
-  ok "ffmpeg ✓"
-fi
-
-# ── mpv ───────────────────────────────────────────────────────────────────────
-log "Building mpv $MPV_VERSION..."
-MPV_ARCHIVE=$(fetch mpv "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VERSION}.tar.gz")
-# A pristine tree on every build, as for FFmpeg above: the mpv patches are
-# not idempotent, and tar over a patched tree keeps the files they added.
-rm -rf "$SRC/mpv-$MPV_VERSION"
-tar -xf "$MPV_ARCHIVE" -C "$SRC"
-
-pushd "$SRC/mpv-$MPV_VERSION"
-  patch_record_start mpv "$DIST"
-  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/windows/patch_windows_deps.py" "$SRC/mpv-$MPV_VERSION/meson.build"
-  # timer_resolution (toggleable): stop mpv pinning the system-wide timer
-  # resolution to 1 ms at init (it fights DWM frame-pacing → host-app UI
-  # micro-stutter). Windows-only (edits the win32-only timer-win32.c), so it
-  # is applied here rather than from apply_mpv_patches_common — but still
-  # gated on the same `patch_on` mechanism as the shared toggleable patches.
+# timer_resolution (toggleable) stops mpv pinning the system-wide timer
+# resolution to 1 ms at init, which fights the frame pacing of DWM (micro-stutter
+# in the UI of the host app). It edits timer-win32.c, so it is applied here
+# rather than in apply_mpv_patches_common.
+windows_mpv_patches() {
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/windows/patch_windows_deps.py" "$1/meson.build"
   if patch_on timer_resolution; then
-    python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/windows/patch_timer_resolution.py" "$SRC/mpv-$MPV_VERSION"
+    python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/windows/patch_timer_resolution.py" "$1"
     record_patch timer_resolution
   else
     warn "Skipping disabled patch: timer_resolution"
   fi
-  apply_mpv_patches_common "$SRC/mpv-$MPV_VERSION"
+}
 
-  rm -rf build
+build_mpv() {
+  log "Building mpv $MPV_VERSION..."
+  cross_mpv_source windows_mpv_patches
+
   # Export hygiene: PE/COFF doesn't honor `-fvisibility=hidden`, so by default
   # MinGW's auto-export dumps every global symbol from every static archive
   # into the DLL's export table (~500 entries, +3-5 MB).
@@ -499,8 +297,8 @@ pushd "$SRC/mpv-$MPV_VERSION"
   WIN_SYS_LIBS="-lwinpthread -lws2_32 -lcrypt32 \
     -lavrt -ldwmapi -luxtheme -lgdi32 -limm32 -lntdll -lole32 -luser32 -lwinmm \
     -lshlwapi -lshell32 -lsetupapi -lcfgmgr32 -lversion -lshcore -lpathcch -luuid"
-  C_LINK_ARGS="-static -L$DIST/lib -L${WIN_SYSROOT_LIB} $STATIC_RUNTIME_LDFLAGS $EXPORT_HYGIENE_LDFLAGS $WIN_USR_LIBS -lstdc++ $WIN_SYS_LIBS"
-  CPP_LINK_ARGS="-static -L$DIST/lib -L${WIN_SYSROOT_LIB} $STATIC_RUNTIME_LDFLAGS_CXX $EXPORT_HYGIENE_LDFLAGS $WIN_USR_LIBS $WIN_SYS_LIBS"
+  C_LINK_ARGS="-static -L$PREFIX/lib -L${WIN_SYSROOT_LIB} $STATIC_RUNTIME_LDFLAGS $EXPORT_HYGIENE_LDFLAGS $WIN_USR_LIBS -lstdc++ $WIN_SYS_LIBS"
+  CPP_LINK_ARGS="-static -L$PREFIX/lib -L${WIN_SYSROOT_LIB} $STATIC_RUNTIME_LDFLAGS_CXX $EXPORT_HYGIENE_LDFLAGS $WIN_USR_LIBS $WIN_SYS_LIBS"
 
   # GCC's partial inlining clones an exported function into `<fn>.part.N`, and
   # GNU mingw ld force-exports that clone (it inherits MPV_EXPORT's dllexport)
@@ -511,51 +309,54 @@ pushd "$SRC/mpv-$MPV_VERSION"
   NO_PARTIAL_INLINING=""
   [[ "$CROSS_TOOLCHAIN_KIND" == "gnu" ]] && NO_PARTIAL_INLINING="-fno-partial-inlining"
 
-  meson setup build \
-    --cross-file "$CROSS_MESON_FILE" \
-    --prefix="$DIST" --libdir=lib \
+  # shellcheck disable=SC2046
+  cross_mpv_build windows --cross-file "$CROSS_MESON_FILE" \
+    --prefix="$PREFIX" --libdir=lib \
     --buildtype=release \
     --default-library=shared \
     $(mpv_common_args) \
     -Dwasapi=enabled \
     -Dwin32-threads=enabled \
-    -Dc_args="-I$DIST/include $WIN_FLAGS $(eh_frame_cflags) $NO_PARTIAL_INLINING" \
-    -Dcpp_args="-I$DIST/include $WIN_FLAGS $NO_PARTIAL_INLINING" \
+    -Dc_args="-I$PREFIX/include $WIN_FLAGS $(eh_frame_cflags) $NO_PARTIAL_INLINING" \
+    -Dcpp_args="-I$PREFIX/include $WIN_FLAGS $NO_PARTIAL_INLINING" \
     -Dc_link_args="$C_LINK_ARGS" \
     -Dcpp_link_args="$CPP_LINK_ARGS"
-  verify_mpv_config "build" "windows"
+}
 
-  ninja -C build install
-popd
-ok "mpv ✓"
+finalize() {
+  local release_dir="$LIBMPV_SCRIPTS_ROOT/builds/release"
+  mkdir -p "$release_dir"
+  # Output filename uses the platform-canonical folder arch ('arm64' for
+  # Windows aarch64), matching the layout under windows/libs/<arch>/.
+  # The build produces libmpv-2.dll (the '-2' is the mpv ABI/soname version
+  # baked into the meson library() call); we rename it to drop the suffix.
+  OUT_ARCH="$(cross_folder_arch windows "$ARCH")"
+  OUT_FILE="$release_dir/libmpv_windows-${OUT_ARCH}.dll"
+  cp "$PREFIX/bin/libmpv-2.dll" "$OUT_FILE"
+  # Strip the shipped DLL — meson leaves the COFF symbol table + DWARF debug
+  # sections in the .dll (~2.5-3.4M of dead weight). The mpv_* exports live in the
+  # PE export table (.edata), NOT the COFF symbol table, so --strip-all keeps the
+  # full public API. (Linux/Android already strip; Windows/macOS/iOS did not.)
+  "$STRIP" --strip-all "$OUT_FILE"
+  write_build_record "windows-$OUT_ARCH" "$PREFIX"
+  # The toolchain's runtime libraries -static links in (write_licenses):
+  # mingw-w64's winpthreads and CRT on both, and on aarch64 llvm-mingw's libc++,
+  # libunwind and compiler-rt. GCC's libgcc and libstdc++ (x86_64) need no notice.
+  local runtime=(winpthreads mingw-w64-crt)
+  [[ "$CROSS_TOOLCHAIN_KIND" == "llvm" ]] && runtime+=(llvm-runtimes)
+  write_library_licenses "windows-$OUT_ARCH" "$BUILD_DIR/src" mpv "${runtime[@]}"
+  ok "Output: $OUT_FILE"
+}
 
-# ── Finalize ──────────────────────────────────────────────────────────────────
-release_dir="$LIBMPV_SCRIPTS_ROOT/builds/release"
-mkdir -p "$release_dir"
+# ── Main ──────────────────────────────────────────────────────────────────────
+main() {
+  mkdir -p "$BUILD_DIR/build"
+  build_deps
+  build_ffmpeg
+  build_mpv
+  finalize
+  cleanup_build "$BUILD_DIR"
+  ok "Windows build complete"
+}
 
-# Output filename uses the platform-canonical folder arch ('arm64' for
-# Windows aarch64), matching the layout under windows/libs/<arch>/.
-# The build produces libmpv-2.dll (the '-2' is the mpv ABI/soname version
-# baked into the meson library() call); we rename it to drop the suffix.
-OUT_ARCH="$(cross_folder_arch windows "$ARCH")"
-OUT_FILE="$release_dir/libmpv_windows-${OUT_ARCH}.dll"
-cp "$DIST/bin/libmpv-2.dll" "$OUT_FILE"
-# Strip the shipped DLL — meson leaves the COFF symbol table + DWARF debug
-# sections in the .dll (~2.5-3.4M of dead weight). The mpv_* exports live in the
-# PE export table (.edata), NOT the COFF symbol table, so --strip-all keeps the
-# full public API. (Linux/Android already strip; Windows/macOS/iOS did not.)
-"$STRIP" --strip-all "$OUT_FILE"
-write_build_record "windows-$OUT_ARCH" "$DIST"
-# The toolchain's runtime libraries -static links in (write_licenses):
-# mingw-w64's winpthreads and CRT on both, and on aarch64 llvm-mingw's libc++,
-# libunwind and compiler-rt. GCC's libgcc and libstdc++ (x86_64) need no notice.
-licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp winpthreads mingw-w64-crt)
-[[ "$CROSS_TOOLCHAIN_KIND" == "llvm" ]] && licenses+=(llvm-runtimes)
-patch_on libsmb2 && licenses+=(libsmb2)
-gpl_build && licenses+=(rubberband)
-write_licenses "windows-$OUT_ARCH" "$SRC" "${licenses[@]}"
-
-log "=== Build libmpv for Windows COMPLETED! ==="
-log "Artifact: $OUT_FILE"
-
-cleanup_build "$BUILD_DIR"
+main "$@"

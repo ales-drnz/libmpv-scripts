@@ -3,8 +3,8 @@
 # All rights reserved.
 # Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
-# Checks the NDK setup of scripts/build_libmpv_android.sh on fake NDKs: the
-# functions are taken from the script as they are written and run with a
+# Checks the NDK setup of scripts/shared/_android.sh on fake NDKs: the
+# functions are taken from the file as they are written and run with a
 # HOME, a build directory and a curl of the test. An NDK is used only when
 # its source.properties names the pinned revision, the one asked for with
 # ANDROID_NDK_ROOT stops the build when it is another, ALLOW_ANY_NDK=1 takes
@@ -15,7 +15,7 @@
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SCRIPT="$ROOT/scripts/build_libmpv_android.sh"
+SCRIPT="$ROOT/scripts/shared/_android.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 

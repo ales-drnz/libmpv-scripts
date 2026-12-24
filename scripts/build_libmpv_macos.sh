@@ -74,9 +74,6 @@ MACOS_MIN="12.0"
 
 HOST_ARCH="$(uname -m)"
 
-# macOS-only dependency versions (centralised ones live in _versions.sh)
-# shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-
 # ── Build directory ──────────────────────────────────────────────────────────
 # BUILD_ROOT is the shared base; BUILD_DIR is set per-arch inside main()'s
 # loop to BUILD_ROOT/<arch>. Giving each arch a fully separate tree (src
@@ -98,22 +95,17 @@ apple_start_log macos
 
 mkdir -p "$OUTPUT_DIR"
 
-# Logging helpers (log / ok / warn / err / die / fail) come from _helpers.sh
-
-# Source download / git clone / extract helpers come from _helpers.sh
-
 # ── CFLAGS/LDFLAGS base ──────────────────────────────────────────────────────
 # Includes the optional ENABLE_LTO_DEPS extra and the (default-on) hidden
 # visibility flags, so every per-dep build that overrides CFLAGS via
 # `arch_flags` automatically picks both up.
 arch_flags() {
-  local macos_min="12.0"
   local sdk
   sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || echo "")"
   local sdk_flags=""
   [[ -n "$sdk" ]] && sdk_flags="-isysroot $sdk"
 
-  echo "-arch $ARCH -mmacosx-version-min=$macos_min $sdk_flags $(lto_deps_cflags) $(vis_deps_cflags)"
+  echo "-arch $ARCH -mmacosx-version-min=$MACOS_MIN $sdk_flags $(lto_deps_cflags) $(vis_deps_cflags)"
 }
 
 build_for_arch() {
@@ -142,7 +134,7 @@ build_for_arch() {
   export CC="$CC_BIN"
   export CXX="$CXX_BIN"
 
-  # What the shared dep builds (_cross.sh, _apple.sh) take: this arch's tree
+  # What the shared dep builds (_deps.sh, _apple.sh) take: this arch's tree
   # and prefix, and its autoconf host.
   export CROSS_BUILD_DIR="$BUILD_DIR"
   export CROSS_PREFIX_DIR="$PREFIX"
@@ -171,7 +163,9 @@ build_for_arch() {
   # targets keep the arch verbatim — darwin64-arm64-cc / darwin64-x86_64-cc.
   local openssl_target="darwin64-${ARCH}-cc"
   build_openssl    "$PREFIX" "$BUILD_DIR" "$openssl_target"
-  build_libsmb2    "$PREFIX"
+  apple_build_libsmb2 macos \
+    -DCMAKE_C_FLAGS="$(arch_flags) -O2" \
+    -DCMAKE_OSX_ARCHITECTURES="$ARCH"
   CFLAGS="$af -Oz" LDFLAGS="$af" cross_build_libxml2
 
   # libarchive, mujs and luajit are not built: -Dlua=disabled names lua (a
@@ -179,38 +173,12 @@ build_for_arch() {
   # javascript features, at the preprocessor level.
 
   build_ffmpeg "$PREFIX"
-  build_mpv    "$PREFIX"
+  build_mpv
 }
 
 # =============================================================================
 # Single library builds
 # =============================================================================
-
-build_libsmb2() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libsmb2.a" ]] && { ok "libsmb2 already built"; return; }
-  log "Build libsmb2 $LIBSMB2_TAG..."
-  local dir="$BUILD_DIR/src/libsmb2"
-  download_git "https://github.com/sahlberg/libsmb2.git" "$dir" "$LIBSMB2_TAG"
-  apply_libsmb2_apple_patch "$dir"
-
-  local bdir="$BUILD_DIR/build/libsmb2"
-  rm -rf "$bdir"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_FLAGS="$(arch_flags) -O2" \
-    -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_INSTALL_LIBDIR=lib
-  make -j"$JOBS"
-  make install
-  apply_libsmb2_post_install_fixes "$prefix" "macos"
-  popd >/dev/null
-  ok "libsmb2 ✓"
-}
 
 build_ffmpeg() {
   local prefix="$1"
@@ -218,8 +186,8 @@ build_ffmpeg() {
   sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || echo "")"
   # eh_frame_cflags() is the stronger C-only unwind-table trim — safe for ffmpeg
   # (pure C, no exceptions). Goes via --extra-cflags only, never the shared deps.
-  local extra_cflags="-arch $ARCH -mmacosx-version-min=12.0 -I$prefix/include -O2 $(eh_frame_cflags)"
-  local extra_ldflags="-arch $ARCH -mmacosx-version-min=12.0 -L$prefix/lib"
+  local extra_cflags="-arch $ARCH -mmacosx-version-min=$MACOS_MIN -I$prefix/include -O2 $(eh_frame_cflags)"
+  local extra_ldflags="-arch $ARCH -mmacosx-version-min=$MACOS_MIN -L$prefix/lib"
   [[ -n "$sdk" ]] && { extra_cflags+=" -isysroot $sdk"; extra_ldflags+=" -isysroot $sdk"; }
 
   # ── ffmpeg: smart audio-only build ─────────────────────────────────────────
@@ -245,54 +213,19 @@ build_ffmpeg() {
     --enable-audiotoolbox
 }
 
+macos_mpv_patches() {
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/apple/patch_utils_mac.py" "$1/meson.build"
+}
+
+# The mpv-only C flags go into the machine file (see apple_meson_options): a
+# command-line -Dc_args would drop -arch, and the x86_64 slice come out a stub.
 build_mpv() {
-  local prefix="$1"
-  local out_dylib="$prefix/lib/libmpv.dylib"
-  [[ -f "$out_dylib" ]] && { ok "mpv already compiled"; return; }
-  log "Building mpv $MPV_VERSION ($ARCH)..."
-  local src="$BUILD_DIR/src/mpv-$MPV_VERSION.tar.gz"
-  download "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VERSION}.tar.gz" "$src"
-  # Per-arch source tree. patch_export_filter writes the arch's prefix path
-  # into meson.build; if we shared the source across arches the second
-  # build_mpv invocation would be no-op'd by the patch's MARKER guard and
-  # link against the previous arch's prefix archives (wrong arch).
-  # Re-extracted on every build: src/ survives cleanup_build, and the mpv
-  # patches assume an unpatched tree.
-  local dir="$BUILD_DIR/src/mpv-$ARCH"
-  rm -rf "$dir"; mkdir -p "$dir"
-  tar -xzf "$src" --strip-components=1 -C "$dir"
-  patch_record_start mpv "$prefix"
-
-  # macOS-only patches: required before the shared ones (touch meson.build).
-  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/apple/patch_utils_mac.py" "$dir/meson.build"
-  apple_mpv_export_filter "$dir" "$prefix"
-  apply_mpv_patches_common "$dir"
-
-  local bdir="$BUILD_DIR/build/mpv-$ARCH"
-  mkdir -p "$bdir"
-
-  # mpv-only C flags, folded INTO the machine file's c_args (see
-  # apple_meson_options): a command-line `-Dc_args` would drop `-arch ${ARCH}`
-  # from the compile, breaking the cross-compiled x86_64 slice into a stub.
-  local ehf_arg; ehf_arg="$(apple_mpv_c_args)"
-
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
-  meson setup "$dir" \
-    --prefix="$prefix" \
-    --buildtype=release \
-    --default-library=shared \
-    $(write_meson_native "$prefix" "$ehf_arg") \
+  apple_build_mpv macos "mpv-$ARCH" "mpv-$ARCH" macos_mpv_patches \
+    $(write_meson_native "$PREFIX" "$(apple_mpv_c_args)") \
     $(mpv_common_args) \
     -Dswift-build=disabled \
     -Davfoundation=enabled \
     -Dcoreaudio=enabled
-  verify_mpv_config "$bdir" "macos"
-  ninja -j"$JOBS"
-  ninja install
-  popd >/dev/null
-
-  ok "mpv ($ARCH) ✓"
 }
 
 # ── Helper: generate the meson machine file for the current target arch ─────
@@ -390,110 +323,52 @@ verify_dylib() {
     ok "No Homebrew dependencies — the dylib is fully self-sufficient"
   fi
 
-  # Dynsym hygiene: the exports list is `_mpv_*`, so with VIS_HIDDEN applied we
-  # expect ~60 exported symbols — essentially just the public mpv_* C API.
-  # Without it, expect ~8000.
-  local total_syms mpv_syms
-  # || true, not || echo 0: grep -c already prints its 0 when it fails.
-  total_syms="$(nm -gU "$out" 2>/dev/null | grep -c ' T ' || true)"
-  mpv_syms="$(nm -gU "$out" 2>/dev/null | grep -c ' T _mpv_' || true)"
-  ok "Symbols: $total_syms total, $mpv_syms mpv_*"
-  if [[ "${VIS_HIDDEN:-1}" != "0" && "$total_syms" -gt 200 ]]; then
-    die "Export-filter regression: expected ~60 exported symbols with" \
-        "VIS_HIDDEN=1 but got $total_syms. The dylib is leaking internal /" \
-        "ffmpeg symbols that clash with other Flutter plugins —" \
-        "verify patch_export_filter.py applied and the exports list bound" \
-        "into the final ld64 link."
-  fi
+  nm_assert_exports "$out" _ nm -gU
   ok "Size: $(du -sh "$out" | cut -f1)  →  $out"
 }
 
-# ── Assemble the macOS xcframework ───────────────────────────────────────────
-# Lipo per-arch dylibs into a single Universal binary, wrap it in a
-# libmpv.framework with the macOS versioned-bundle layout (Versions/A/ + a
-# Current symlink — NOT the iOS shallow layout), then assemble an xcframework
-# via `xcodebuild -create-xcframework`. Output:
-#   builds/release/libmpv_macos.xcframework.zip
-# The zip holds a single xcframework at its root, the layout a SwiftPM
-# .binaryTarget(url:checksum:) expects.
+# ── The xcframework ──────────────────────────────────────────────────────────
+# The per-arch dylibs in one Universal binary, in a libmpv.framework with the
+# versioned layout of macOS. It is not the shallow bundle of iOS: the payload
+# is in Versions/A/, with a Current symlink and top-level symlinks into it, and
+# xcodebuild and Xcode's embed step reject a flat one ("expected
+# Versions/Current/Resources/...").
 assemble_xcframework() {
   log "Assembling macOS xcframework..."
-  local release_dir="$LIBMPV_SCRIPTS_ROOT/builds/release"
-  mkdir -p "$release_dir"
-  local xcfw="$OUTPUT_DIR/libmpv.xcframework"
-  rm -rf "$xcfw"
   mkdir -p "$OUTPUT_DIR"
-
-  # 1. Combine per-arch dylibs into a Universal binary.
-  local universal_dylib="$BUILD_ROOT/libmpv_universal.dylib"
-  local lipo_args=()
+  local universal="$BUILD_ROOT/libmpv_universal.dylib" dylibs=() prefixes=() arch
   for arch in $ARCHS; do
-    lipo_args+=("$BUILD_ROOT/libmpv_macos-$arch.dylib")
-  done
-  if [[ ${#lipo_args[@]} -eq 1 ]]; then
-    cp "${lipo_args[0]}" "$universal_dylib"
-  else
-    lipo -create "${lipo_args[@]}" -output "$universal_dylib"
-  fi
-  # Strip local symbols + debug from the shipped dylib (~1.2M). -x removes only
-  # local symbols; the exported mpv_* API and the @rpath install_name survive.
-  # (meson does not strip the dylib; Linux/Android already strip their output.)
-  strip -x "$universal_dylib"
-
-  # 2. Build libmpv.framework wrapper — macOS versioned-bundle layout.
-  # macOS frameworks are NOT shallow bundles (iOS is): the payload lives under
-  # Versions/A/, with a `Current` symlink and top-level symlinks pointing into
-  # it. xcodebuild -create-xcframework and Xcode's framework-embed step both
-  # reject a flat macOS framework ("expected Versions/Current/Resources/...").
-  local fw="$BUILD_ROOT/libmpv.framework_macos/libmpv.framework"
-  rm -rf "$fw"
-  local ver="$fw/Versions/A"
-  mkdir -p "$ver/Headers" "$ver/Modules" "$ver/Resources"
-  cp "$universal_dylib" "$ver/libmpv"
-  chmod +w "$ver/libmpv"
-  install_name_tool -id "@rpath/libmpv.framework/libmpv" "$ver/libmpv"
-  # Re-sign after the last edit (strip -x + install_name_tool), see apple_sign.
-  apple_sign "$ver/libmpv" || warn "codesign (adhoc) of $ver/libmpv failed — host dlopen may SIGKILL on Apple Silicon"
-  # Headers: pick from any arch's prefix — identical across arches.
-  local first_arch="${ARCHS%% *}"
-  # Not masked: a framework without its headers is not one to publish.
-  cp -r "$BUILD_ROOT/$first_arch/prefix/include/mpv"/* "$ver/Headers/"
-  apple_write_modulemap "$ver/Modules/module.modulemap"
-  apple_write_info_plist "$ver/Resources/Info.plist" LSMinimumSystemVersion "$MACOS_MIN"
-  apple_write_privacy_manifest "$ver/Resources/PrivacyInfo.xcprivacy"
-
-  # Versioned-bundle symlinks: Current → A, then the top-level entries that
-  # consumers (and `@rpath/libmpv.framework/libmpv`) resolve through.
-  ln -s A                        "$fw/Versions/Current"
-  ln -s Versions/Current/libmpv    "$fw/libmpv"
-  ln -s Versions/Current/Headers   "$fw/Headers"
-  ln -s Versions/Current/Modules   "$fw/Modules"
-  ln -s Versions/Current/Resources "$fw/Resources"
-
-  # 3. Assemble xcframework.
-  xcodebuild -create-xcframework -framework "$fw" -output "$xcfw"
-  codesign -s - --force --deep "$xcfw" 2>/dev/null || true
-  ok "xcframework: $xcfw"
-
-  # 4. Zip for release. `-y` stores symlinks AS symlinks — the macOS
-  # versioned framework relies on them (Current → A, top-level → Current/*);
-  # without `-y` zip follows them and the unzipped framework is a broken,
-  # symlink-less triplicate that Xcode rejects.
-  local out_zip="$release_dir/libmpv_macos.xcframework.zip"
-  rm -f "$out_zip"
-  pushd "$OUTPUT_DIR" >/dev/null
-  zip -y -r "$out_zip" "libmpv.xcframework" >/dev/null
-  popd >/dev/null
-  ok "Output: $out_zip"
-  local prefixes=()
-  for arch in $ARCHS; do
+    dylibs+=("$BUILD_ROOT/libmpv_macos-$arch.dylib")
     prefixes+=("$BUILD_ROOT/$arch/prefix")
   done
-  write_build_record macos "${prefixes[@]}"
-  # The texts of the first arch, whose mpv tree is mpv-<arch> (build_mpv).
-  apple_write_licenses macos "$BUILD_ROOT/${ARCHS%% *}/src" "mpv-${ARCHS%% *}"
+  local first="${ARCHS%% *}"
+  apple_lipo "$universal" "${dylibs[@]}"
+  # Local symbols and debug (~1.2M; meson does not strip). -x keeps the
+  # exported mpv_* API and the @rpath install_name.
+  strip -x "$universal"
 
-  # 5. Verify the universal dylib inside the framework.
+  local fw="$BUILD_ROOT/libmpv.framework_macos/libmpv.framework"
+  local ver="$fw/Versions/A" entry
+  rm -rf "$fw"
+  mkdir -p "$ver"
+  cp "$universal" "$ver/libmpv"
+  chmod +w "$ver/libmpv"
+  install_name_tool -id "@rpath/libmpv.framework/libmpv" "$ver/libmpv"
+  # After the last edit, see apple_sign.
+  apple_sign "$ver/libmpv" || warn "codesign (adhoc) of $ver/libmpv failed: a dlopen on Apple Silicon may SIGKILL"
+  # The headers are the same for every arch.
+  apple_framework_files "$BUILD_ROOT/$first/prefix/include/mpv" "$ver" "$ver/Resources" \
+    LSMinimumSystemVersion "$MACOS_MIN"
+  ln -s A "$fw/Versions/Current"
+  for entry in libmpv Headers Modules Resources; do
+    ln -s "Versions/Current/$entry" "$fw/$entry"
+  done
+
+  # -y stores the symlinks as symlinks: without it zip follows them, and Xcode
+  # rejects the framework that comes out.
+  apple_xcframework "$OUTPUT_DIR" macos -y "$fw"
+  write_build_record macos "${prefixes[@]}"
+  write_library_licenses macos "$BUILD_ROOT/$first/src" "mpv=mpv-$first"
   verify_dylib "$fw/libmpv"
 }
 

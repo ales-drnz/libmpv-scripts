@@ -10,7 +10,7 @@
 #
 # What differs stays in each script: macOS builds one tree per arch and lipos
 # them into a versioned framework; iOS and tvOS build slices per SDK into one
-# tree and ship shallow frameworks.
+# tree and ship shallow frameworks. The framework itself is in _framework.sh.
 
 JOBS="${JOBS:-$(sysctl -n hw.logicalcpu)}"
 
@@ -233,6 +233,32 @@ apple_build_rubberband() {
   cross_ok rubberband
 }
 
+# apple_build_libsmb2 <platform> <cmake args...>: libsmb2 with its Apple patch
+# and the post-install fixes of <platform>.
+apple_build_libsmb2() {
+  local platform="$1"; shift
+  [[ -f "$CROSS_PREFIX_DIR/lib/libsmb2.a" ]] && return
+  log "Building libsmb2 $LIBSMB2_TAG${CROSS_LABEL:+ ($CROSS_LABEL)}..."
+  local dir="$CROSS_BUILD_DIR/src/libsmb2"
+  download_git "https://github.com/sahlberg/libsmb2.git" "$dir" "$LIBSMB2_TAG"
+  apply_libsmb2_apple_patch "$dir"
+  local bdir; bdir="$(cross_bdir libsmb2)"
+  rm -rf "$bdir"; mkdir -p "$bdir"
+  pushd "$bdir" >/dev/null
+  cmake "$dir" \
+    -DCMAKE_INSTALL_PREFIX="$CROSS_PREFIX_DIR" \
+    -DCMAKE_BUILD_TYPE=Release \
+    "$@" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DCMAKE_INSTALL_LIBDIR=lib
+  make -j"$JOBS"
+  make install
+  apply_libsmb2_post_install_fixes "$CROSS_PREFIX_DIR" "$platform"
+  popd >/dev/null
+  cross_ok libsmb2
+}
+
+# ── mpv ──────────────────────────────────────────────────────────────────────
 # apple_mpv_export_filter <mpv dir> <prefix>: inject the export filter into
 # mpv's libmpv `library()` call so ld64 only exposes mpv_* in the final
 # dylib's symbol table. It writes <prefix> into meson.build, so each arch or
@@ -244,89 +270,40 @@ apple_mpv_export_filter() {
   fi
 }
 
-# ── Framework ────────────────────────────────────────────────────────────────
-# apple_sign <Mach-O>: ad hoc signature after the last edit of the binary
-# (strip, install_name_tool and bitcode_strip all invalidate the linker's).
-# On Apple Silicon a broken-signature dylib SIGKILLs on dlopen; a consumer
-# app re-signs on embed, direct host loads do not, and the later
-# `codesign --deep` on the xcframework does NOT reliably re-sign this inner
-# Mach-O. --identifier is MANDATORY: it must equal the Info.plist
-# CFBundleIdentifier. Signed without it, the identifier defaults to
-# `libmpv-<hash>`, and iOS installd rejects the device install
-# (MismatchedBundleIDSigningIdentifier); Xcode keeps it when it re-signs.
-apple_sign() {
-  codesign -s - --force --identifier com.ales-drnz.libmpv "$1" 2>/dev/null
+# apple_build_mpv <platform> <tree> <build dir> <patches> <meson args...>: mpv
+# as a dylib in the prefix. <patches> <dir> applies the patches of the platform,
+# which touch meson.build and so come before the shared ones.
+#
+# <tree> is a tree of this arch or slice alone, src/<tree>: the export filter
+# writes the prefix into meson.build and does nothing the second time, so a
+# shared tree would link the archives of the slice before. It is extracted on
+# every build: src/ survives cleanup_build, and the patches assume a pristine
+# tree.
+apple_build_mpv() {
+  local platform="$1" tree="$2" bdir="$CROSS_BUILD_DIR/build/$3" patches="$4"; shift 4
+  [[ -f "$CROSS_PREFIX_DIR/lib/libmpv.dylib" ]] && return
+  log "Building mpv $MPV_VERSION${CROSS_LABEL:+ ($CROSS_LABEL)}..."
+  local src="$CROSS_BUILD_DIR/src/mpv-$MPV_VERSION.tar.gz" dir="$CROSS_BUILD_DIR/src/$tree"
+  download "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VERSION}.tar.gz" "$src"
+  rm -rf "$dir"; mkdir -p "$dir"
+  tar -xzf "$src" --strip-components=1 -C "$dir"
+  patch_record_start mpv "$CROSS_PREFIX_DIR"
+  "$patches" "$dir"
+  apple_mpv_export_filter "$dir" "$CROSS_PREFIX_DIR"
+  apply_mpv_patches_common "$dir"
+
+  mkdir -p "$bdir"
+  pushd "$bdir" >/dev/null
+  PKG_CONFIG_PATH="$CROSS_PREFIX_DIR/lib/pkgconfig" \
+  apple_meson_setup "$dir" \
+    --prefix="$CROSS_PREFIX_DIR" \
+    --buildtype=release \
+    --default-library=shared \
+    "$@"
+  verify_mpv_config "$bdir" "$platform"
+  ninja -j"$JOBS"; ninja install
+  popd >/dev/null
+  cross_ok mpv
 }
 
-apple_write_modulemap() {
-  cat > "$1" <<'EOF'
-framework module mpv {
-  umbrella header "client.h"
-  export *
-  module * { export * }
-}
-EOF
-}
-
-# apple_write_info_plist <file> <minimum version key> <version>.
-# CFBundleExecutable must match the binary filename (`libmpv`, no extension):
-# Apple validation tools reject mismatches.
-apple_write_info_plist() {
-  cat > "$1" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>libmpv</string>
-<key>CFBundleIdentifier</key><string>com.ales-drnz.libmpv</string>
-<key>CFBundleName</key><string>libmpv</string>
-<key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleShortVersionString</key><string>${MPV_VERSION}</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>$2</key><string>$3</string>
-</dict></plist>
-EOF
-}
-
-# Privacy manifest declaring the required-reason APIs libmpv uses internally
-# (file timestamps via fstat for cache files; monotonic clock via
-# clock_gettime for playback timing). Mandatory since May 2024 for any
-# third-party SDK that touches these APIs.
-apple_write_privacy_manifest() {
-  cat > "$1" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>NSPrivacyTracking</key>
-  <false/>
-  <key>NSPrivacyCollectedDataTypes</key>
-  <array/>
-  <key>NSPrivacyAccessedAPITypes</key>
-  <array>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array><string>3B52.1</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array><string>35F9.1</string></array>
-    </dict>
-  </array>
-</dict>
-</plist>
-EOF
-}
-
-# apple_write_licenses <platform> <src dir> <mpv tree>: the license texts of
-# what the framework links (write_licenses). Every arch or slice extracts the
-# same sources; <mpv tree> is the mpv dir of the first one.
-apple_write_licenses() {
-  local licenses=("mpv=$3" ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp)
-  patch_on libsmb2 && licenses+=(libsmb2)
-  gpl_build && licenses+=(rubberband)
-  write_licenses "$1" "$2" "${licenses[@]}"
-}
+source "$(dirname "${BASH_SOURCE[0]}")/_framework.sh"

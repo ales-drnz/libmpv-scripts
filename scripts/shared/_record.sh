@@ -419,3 +419,14 @@ if record.is_file():
     record.write_text(json.dumps(data, indent=2) + "\n")
 PY
 }
+
+# write_library_licenses <target> <src dir> <mpv> [component...]: write_licenses
+# with what every native library links, and what this one adds. <mpv> is the
+# mpv component: mpv, or mpv=<tree> where the tree has another name.
+write_library_licenses() {
+  local target="$1" src="$2" mpv="$3"; shift 3
+  local licenses=("$mpv" ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp "$@")
+  patch_on libsmb2 && licenses+=(libsmb2)
+  gpl_build && licenses+=(rubberband)
+  write_licenses "$target" "$src" "${licenses[@]}"
+}

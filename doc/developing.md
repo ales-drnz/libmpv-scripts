@@ -154,6 +154,31 @@ of HTTP, SMB, HLS and DASH.
 **After a refactor of the scripts**: `patch_identity_test.sh` checks that
 two revisions of `patches/` make the same trees, so no rebuild is needed.
 
+## The build scripts
+
+A platform has one script, `scripts/build_libmpv_<platform>.sh`: its options,
+its toolchain, its patches, and the arguments that are its own. What they
+share is in `scripts/shared/`:
+
+| File | What it has |
+| :--- | :--- |
+| `_versions.sh`, `_sources.sha256` | The pinned versions, and the checksum of every source |
+| `_helpers.sh` | Log lines, checked downloads, extraction, the clean-up |
+| `_audio_only.sh`, `_config.sh` | Which patches and components are on, and the arguments of FFmpeg and mpv |
+| `_patches.sh` | The patches of every platform |
+| `_cross.sh` | The toolchains of Linux and Windows |
+| `_deps.sh`, `../build_openssl.sh` | The builds of the dependencies, of FFmpeg and of mpv |
+| `_android.sh` | The NDK |
+| `_apple.sh`, `_framework.sh` | The slices of macOS, iOS and tvOS, and their frameworks |
+| `_wrapped.sh` | The build of Tizen, webOS and OHOS |
+| `_linux_audio.sh` | The PipeWire and PulseAudio stubs of Linux |
+| `_elf.sh` | Hardening flags, and the checks of a finished library |
+| `_record.sh` | The build record and the licence texts |
+
+A dependency is built the same way everywhere by its `cross_build_*`, which
+reads the toolchain from variables such as `CC` and `CROSS_PREFIX_DIR`. A
+platform that needs a patch or an argument of its own passes it in the call.
+
 ## Differences between the platforms
 
 The FFmpeg configuration is one for every platform (`ffmpeg_common_args` in
@@ -170,7 +195,7 @@ shared. What differs:
 | Audio outputs | CoreAudio and AVFoundation on macOS. AudioUnit and AVFoundation on iOS and tvOS. AudioTrack, AAudio and OpenSL ES on Android. WASAPI on Windows. ALSA, PulseAudio and PipeWire on Linux. `ao_tizen` on Tizen. ALSA on webOS. `webaudio` on the web | the `-D<output>=enabled` arguments of mpv in each platform script |
 | Optimization of mpv | `-Oz` on Android, macOS, iOS, tvOS and the web. `-Os`, from meson's `-Doptimization=s`, on Linux, Windows, Tizen and webOS | `-Dc_args` in `scripts/build_libmpv_android.sh`, `apple_mpv_c_args` in `scripts/shared/_apple.sh`, `WEB_OPT` in `scripts/build_libmpv_web.sh`, `mpv_common_args` in `scripts/shared/_config.sh` |
 | C++ runtime | Linked in on Tizen (`-static-libstdc++`), on Android (the NDK's static libc++) and on Windows (`-static`). The system's `libstdc++.so.6` on webOS, whose NDK has no static one, and on Linux | the link arguments of mpv in each platform script, the NEEDED allowlist of `scripts/verify/common.sh` |
-| ALSA on Linux and webOS | `libasound.so.2` is a `DT_NEEDED`: the library does not load without it. PipeWire and PulseAudio on Linux are stubs loaded at the first use | `-Dalsa=enabled` and `build_audio_stubs` in `scripts/build_libmpv_linux.sh`, `finalize` in `scripts/build_libmpv_webos.sh` |
+| ALSA on Linux and webOS | `libasound.so.2` is a `DT_NEEDED`: the library does not load without it. PipeWire and PulseAudio on Linux are stubs loaded at the first use | `-Dalsa=enabled` and `build_audio_stubs` in `scripts/shared/_linux_audio.sh`, `ALLOWED_LIBS` in `scripts/build_libmpv_webos.sh` |
 | glibc floor | 2.31 on Linux, 2.30 on Tizen, 2.39 on webOS | `LINUX_GLIBC_FLOOR`, `TIZEN_GLIBC_FLOOR` and `WEBOS_GLIBC_FLOOR` in `scripts/shared/_elf.sh` |
 | Android `x86` | `ABIS` accepts it, with FFmpeg's assembly off, but no target of `./build` and no job of the Build workflow builds it: it is never tested | `scripts/build_libmpv_android.sh`, `tui/targets.go`, `.github/workflows/build.yml` |
 

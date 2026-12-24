@@ -305,6 +305,52 @@ apply_libsmb2_apple_patch() {
   fi
 }
 
+# apply_libsmb2_bionic_patch <dir>: compat.c uses ENXIO under __ANDROID__ but
+# includes <errno.h> only in #if _WINDOWS blocks.
+apply_libsmb2_bionic_patch() {
+  local compat="$1/lib/compat.c"
+  if [[ -f "$compat" ]] && ! head -3 "$compat" | grep -q 'errno.h'; then
+    sed -i.bak '1a\
+#include <errno.h>
+' "$compat" && rm -f "$compat.bak"
+  fi
+}
+
+# ── libsmb2 for MinGW, GNU and llvm (both define __MINGW32__ and _WIN32) ─────
+# Runs once on a tree: a second run would wrap asprintf.h again, so a marker
+# keeps it from that.
+apply_libsmb2_mingw_patch() {
+  local dir="$1"
+  [[ -f "$dir/.mingw_patched" ]] && return
+  # Applies cleanly to both GNU MinGW and llvm-mingw (llvm-mingw also defines
+  # __MINGW32__ / _WIN32, which is what these gates check).
+  sed -i 's/^typedef int t_socket;/#if !defined(_WIN32)\ntypedef int t_socket;\n#endif/' \
+      "$dir/include/smb2/libsmb2.h"
+  sed -i 's/^int random(void);/long random(void);/' "$dir/lib/compat.h"
+  # libsmb2 6.x redeclares gethostname() with a size_t length on __MINGW32__;
+  # winsock2.h already declares it with int — drop the conflicting prototype.
+  sed -i '/^int gethostname(char\* name, size_t len);/d' "$dir/lib/compat.h"
+  # Inject `<stdlib.h>` UNCONDITIONALLY at line 1 so rand()/srand()
+  # (substitutions below) are visible regardless of #ifdef platform branch.
+  # GCC tolerates implicit declarations as warnings; clang on llvm-mingw
+  # aarch64 errors out (`-Wimplicit-function-declaration`). The file already
+  # has many `#include <stdlib.h>` but each is inside a different platform
+  # #ifdef and none are active on MinGW. Idempotency: check line 1 exactly.
+  if [[ "$(head -1 "$dir/lib/compat.c")" != "#include <stdlib.h>" ]]; then
+    sed -i '1i #include <stdlib.h>' "$dir/lib/compat.c"
+  fi
+  sed -i 's/return smb2_random();/return rand();/'           "$dir/lib/compat.c"
+  sed -i 's/smb2_srandom(seed);/srand(seed);/'              "$dir/lib/compat.c"
+  sed -i 's/return getpid_num();/return (int)GetCurrentProcessId();/' "$dir/lib/compat.c"
+  sed -i 's/return login_num;/buf[0] = 0; return 0;/'       "$dir/lib/compat.c"
+  sed -i 's/^int random(void)/long random(void)/' "$dir/lib/compat.c"
+  sed -i '1i #ifndef __MINGW32__' "$dir/include/asprintf.h"
+  echo '#endif /* !__MINGW32__ */' >> "$dir/include/asprintf.h"
+  sed -i 's/#ifndef _MSC_VER/#if !defined(_MSC_VER) \&\& !defined(_WIN32)/' \
+      "$dir/lib/socket.c"
+  touch "$dir/.mingw_patched"
+}
+
 # ── libsmb2 post-install fixes (every platform) ─────────────────────────────
 # Fix 1 — libsmb2.h uses size_t/uint8_t/SMB2_GUID_SIZE without including the
 #         needed headers. Inject the missing includes.
@@ -312,7 +358,7 @@ apply_libsmb2_apple_patch() {
 #         also append the framework set GSS+CoreFoundation+resolv (+ krb5 on
 #         macOS only) needed by Kerberos symbols.
 # Usage: apply_libsmb2_post_install_fixes <prefix> <platform>
-#        platform: macos | ios | tvos | linux
+#        platform: macos | ios | tvos | linux | windows
 apply_libsmb2_post_install_fixes() {
   local prefix="$1" platform="$2"
   local hdr="$prefix/include/smb2/libsmb2.h"
@@ -338,6 +384,10 @@ apply_libsmb2_post_install_fixes() {
       printf '#include <stdint.h>\n'
       printf '#include <stddef.h>\n'
       printf '#include "smb2.h"\n'
+      if [[ "$platform" == windows ]]; then
+        printf '%s\n' '#if defined(_WIN32) && !defined(_WINDOWS)' '#include <winsock2.h>' \
+          'typedef SOCKET t_socket;' '#define SMB2_INVALID_SOCKET INVALID_SOCKET' '#endif'
+      fi
       cat "$hdr"
     } > "$injected"
     mv "$injected" "$hdr"
@@ -351,6 +401,9 @@ apply_libsmb2_post_install_fixes() {
         ;;
       ios)
         sed "${sed_inplace[@]}" 's|Libs: -L${libdir} -lsmb2|Libs: -L${libdir} -lsmb2 -framework GSS -framework CoreFoundation -lresolv|' "$pc"
+        ;;
+      windows)
+        sed "${sed_inplace[@]}" 's|Libs: -L${libdir} -lsmb2|Libs: -L${libdir} -lsmb2 -lws2_32|' "$pc"
         ;;
       tvos)
         # tvOS has no GSS framework, so libsmb2 builds without Kerberos.
