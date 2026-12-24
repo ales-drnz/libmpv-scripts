@@ -1,4 +1,4 @@
-# Licenses
+# Licences
 
 ## This repository
 

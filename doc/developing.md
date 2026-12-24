@@ -1,8 +1,11 @@
 # Developing
 
+<p><a href="building.md"><picture><source media="(max-width: 640px)" srcset="../imgs/figures/link_building_phone.svg" width="50%"><img src="../imgs/figures/link_building.svg" width="25%" alt="Building"></picture></a><a href="libraries.md"><picture><source media="(max-width: 640px)" srcset="../imgs/figures/link_libraries_phone.svg" width="50%"><img src="../imgs/figures/link_libraries.svg" width="25%" alt="Libraries"></picture></a><a href="developing.md"><picture><source media="(max-width: 640px)" srcset="../imgs/figures/link_developing_on_phone.svg" width="50%"><img src="../imgs/figures/link_developing_on.svg" width="25%" alt="Developing"></picture></a><a href="../CHANGELOG.md"><picture><source media="(max-width: 640px)" srcset="../imgs/figures/link_changelog_phone.svg" width="50%"><img src="../imgs/figures/link_changelog.svg" width="25%" alt="Changelog"></picture></a></p>
+
 How to change a patch of mpv or FFmpeg, test it, and release the
-binaries. The README covers building and the menu; `verify/README.md`
-lists each check with its requirements.
+binaries. [Building](building.md) covers the menu and the platforms;
+[`verify/README.md`](../verify/README.md) lists each check with its
+requirements.
 
 ## The patches
 
@@ -107,7 +110,7 @@ its test fail. `UBSAN=1` also builds libmpv and the tests with two checks of
 UndefinedBehaviorSanitizer, a signed integer overflow and a float out of
 the range of the integer it is cast to: either stops the test. A work dir
 keeps the setting it was built with, so `--reuse` on one built the other
-way is refused. CI runs without it.
+way is refused.
 
 `MEMCHECK=1` builds libmpv and the tests with no sanitizer and runs each
 mode under valgrind memcheck. It reports a read of memory that was never
@@ -117,7 +120,8 @@ out; a report in the patches is a defect, not a suppression. It needs
 valgrind and `libc6-dbg`, and a work dir of its own. The few modes that
 valgrind runs too slowly for what they time are skipped with the reason
 (`MEMCHECK_SLOW` in `run.sh`), and so are the `tsan` test and the tests of
-the patch scripts. CI runs without it.
+the patch scripts. The sanitizers job of `checks.yml` runs it, and
+`UBSAN=1`, on every push.
 
 The `CASES` table at the top of `run.sh` lists each test, its kind and its
 modes:
@@ -236,7 +240,7 @@ in the TUI job of `checks.yml`.
   which gives up on a slow mirror and tries again. `apt_install_test.sh`
   fails on a direct `apt-get`.
 - `build.yml` builds everything on a push to `release/rN`, or by hand
-  (`gh workflow run build.yml --ref <branch>`): thirteen libraries and the
+  (`gh workflow run build.yml --ref <branch>`): fifteen libraries and the
   web module. It calls the jobs of `checks.yml` instead of copying them,
   and its release waits for the native ones. The `webos` image is built
   without the Actions cache, because LG's licence keeps the NDK on our
