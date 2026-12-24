@@ -905,6 +905,10 @@ jobs:
           - {name: 13 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:41e5f0c1ff27a4a474c474e5595168cedf6c40fc5dd102c5617f48c80f511e9e'}
           - {name: 16 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f'}
           - {name: 11 armv7, os: ubuntu-24.04, abi: armeabi-v7a}
+    # Named, bash runs with pipefail: a loss fails through the tee.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out mpv_audio_kit
