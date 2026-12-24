@@ -8,8 +8,9 @@
 # runner. Writes old.tsv and new.tsv there.
 set -euo pipefail
 image="$1" jobs="$(cd "$2" && pwd)"
-bash "$(dirname "$0")/../../.github/ci/apt_install.sh" "linux-modules-extra-$(uname -r)"
-sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+# Most kernels of the runner have binder; the others have it in a package.
+binder() { sudo modprobe binder_linux devices=binder,hwbinder,vndbinder; }
+binder || { bash "$(dirname "$0")/../../.github/ci/apt_install.sh" "linux-modules-extra-$(uname -r)" && binder; }
 docker pull -q "$image"
 docker run -d --privileged --name droid -v "$jobs:/data/local/tmp/jobs" "$image" \
   androidboot.redroid_gpu_mode=guest androidboot.redroid_net_ndns=1 androidboot.redroid_net_dns1=8.8.8.8 > /dev/null
