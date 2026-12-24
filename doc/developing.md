@@ -257,12 +257,14 @@ in the TUI job of `checks.yml`.
   Without a tag it runs the kit's tests on macOS and Windows, the app builds
   and the iOS simulator. `[full check]` adds the Android emulators;
   `[android emu]`, `[native]` and the others at the top of the workflow
-  run only their part, and leave the rest out. The Android emulators are
+  run only their part, and leave the rest out. The libraries are also
+  compared with the last published release on Linux, Windows, macOS and
+  Android, on x86_64 and on ARM (`verify/compare`, alone with
+  `[compare only]`). The Android emulators are
   API 24, 29 and 34 on phones, and API 36 on Android TV;
   `.github/diag/android_emulator.sh` runs the integration tests of the
-  kit's `test_app` on each. No job runs on Tizen or webOS: those libraries
-  have the checks of `./build verify` alone, which loads each under
-  qemu-user on its TV's sysroot.
+  kit's `test_app` on each. Tizen, webOS, tvOS and OpenHarmony run in
+  workflows of the kit, which the release gate asks for.
 
   A run that left jobs out is still green. Its Summary job lists every
   job with its result and the tag that left it out, and says whether the
@@ -285,12 +287,17 @@ release: `LIBMPV_RELEASE` must be `rN` there, or the first job stops.
    ```bash
    gh workflow run check-mpv-audio-kit.yml --ref release/rN \
      -f libs_run=<Build run id> -f kit_ref=<kit commit> -f tags='[full check]'
+   for w in ci tvos tizen-emulator webos-headless ohos-emulator; do
+     gh workflow run $w.yml -R ales-drnz/mpv_audio_kit --ref <kit branch> \
+       -f libmpv_scripts_run=<Build run id>
+   done
    .github/ci/release_gate.sh <Build run id> <kit commit>
    ```
 
    `release_gate.sh` exits 0 only when the newest complete check of that
-   Build on that commit is green, and the newest run of the kit's CI on it
-   too, and names both. Every job of a check tests the commit the Plan job
+   Build on that commit is green, the newest run of the kit's CI on it too,
+   and the newest run on that Build of the kit's tvOS, Tizen, webOS and
+   OpenHarmony workflows, and names each. Every job of a check tests the commit the Plan job
    found, so a later push to the branch changes nothing in it. A check of
    `[native]`, of another Build or of another commit does not count.
 

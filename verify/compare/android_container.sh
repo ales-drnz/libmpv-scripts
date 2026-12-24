@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+# All rights reserved.
+# Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+
+# android_container.sh <redroid image> <jobs dir>: dump_android with old.so and
+# new.so of the jobs directory, on Android booted in a container, for an arm64
+# runner. Writes old.tsv and new.tsv there.
+set -euo pipefail
+image="$1" jobs="$(cd "$2" && pwd)"
+bash "$(dirname "$0")/../../.github/ci/apt_install.sh" "linux-modules-extra-$(uname -r)"
+sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+docker pull -q "$image"
+docker run -d --privileged --name droid -v "$jobs:/data/local/tmp/jobs" "$image" \
+  androidboot.redroid_gpu_mode=guest androidboot.redroid_net_ndns=1 androidboot.redroid_net_dns1=8.8.8.8 > /dev/null
+prop() { docker exec droid /system/bin/getprop "$1" 2> /dev/null || true; }
+for _ in $(seq 60); do [[ "$(prop sys.boot_completed)" == 1 ]] && break; sleep 2; done
+echo "Android $(prop ro.build.version.release), $(prop ro.product.cpu.abi), boot completed: $(prop sys.boot_completed)"
+for side in old new; do
+  docker exec droid /system/bin/sh -c "cd /data/local/tmp/jobs && chmod 755 dump_android && ./dump_android ./$side.so $side.tsv" ||
+    { docker exec droid /system/bin/sh -c 'logcat -d | tail -40' || true; exit 1; }
+done
+sudo chown -R "$(id -u)" "$jobs"

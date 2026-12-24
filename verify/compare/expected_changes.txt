@@ -1,0 +1,3 @@
+# The changes of a libmpv release that compare_release.py must not take for a
+# loss: <release> <key, * allowed>  # why. A line covers that release alone.
+#   r33 option demuxer-max-bytes  # the default is 64 MB, the kit sets its own

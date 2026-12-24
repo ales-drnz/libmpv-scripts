@@ -12,10 +12,11 @@ name: Check mpv_audio_kit
 # Started by hand with the run, the kit's branch and the tags, or by a push
 # to a ci/ branch that names the tags in its commit message. With no tag it
 # runs the tests on macOS, the Windows runs (each file on its own, and the
-# whole suite), the app builds and the iOS simulator; '[full check]' adds
-# the Android emulators, and '[android emu]', '[native]', '[cpu diag]',
-# '[underrun diag]', '[ios only]' and '[macos test only]' run just their
-# part. Only '[full check]' with none of the others is a complete check,
+# whole suite), the app builds, the iOS simulator and the comparison with
+# the release before (verify/compare); '[full check]' adds the Android
+# emulators, and '[android emu]', '[native]', '[cpu diag]',
+# '[underrun diag]', '[ios only]', '[macos test only]' and '[compare only]'
+# run just their part. Only '[full check]' with none of the others is a complete check,
 # the one a libmpv release needs: the Summary job says which jobs a run
 # left out and why, and whether it counts for a release.
 #
@@ -79,6 +80,7 @@ jobs:
       cpu: ${{ steps.tags.outputs.cpu }}
       android: ${{ steps.tags.outputs.android }}
       native: ${{ steps.tags.outputs.native }}
+      compare: ${{ steps.tags.outputs.compare }}
       complete: ${{ steps.tags.outputs.complete }}
       why_tests: ${{ steps.tags.outputs.why_tests }}
       why_apps: ${{ steps.tags.outputs.why_apps }}
@@ -106,15 +108,17 @@ jobs:
           ios_only=$(has 'ios only'); mac_only=$(has 'macos test only')
           underrun=$(has 'underrun diag'); cpu=$(has 'cpu diag')
           emu=$(has 'android emu'); native=$(has native); full=$(has 'full check')
+          compare=$(has 'compare only')
           # A tag that runs just its part leaves out the default jobs.
           alone=false; only=''
-          for t in "underrun diag:$underrun" "cpu diag:$cpu" "android emu:$emu" "native:$native"; do
+          for t in "underrun diag:$underrun" "cpu diag:$cpu" "android emu:$emu" "native:$native" "compare only:$compare"; do
             if [[ ${t##*:} == true ]]; then alone=true; only+=" [${t%%:*}]"; fi
           done
           tests=true; [[ $alone == true || $ios_only == true ]] && tests=false
           apps=$tests; [[ $mac_only == true ]] && apps=false
           ios=true; [[ $alone == true || $mac_only == true ]] && ios=false
           android=false; [[ $emu == true || $full == true ]] && android=true
+          [[ $tests == true ]] && compare=true
           # Why a default job does not run, for the Summary job.
           why_alone=''; [[ $alone == true ]] && why_alone="left out by a tag that runs only its part:${only}"
           why_tests=$why_alone; [[ -z $why_tests && $ios_only == true ]] && why_tests='left out by [ios only]'
@@ -127,7 +131,7 @@ jobs:
           {
             echo "tests=$tests"; echo "apps=$apps"; echo "ios=$ios"
             echo "underrun=$underrun"; echo "cpu=$cpu"; echo "android=$android"
-            echo "native=$native"; echo "complete=$complete"
+            echo "native=$native"; echo "compare=$compare"; echo "complete=$complete"
             echo "why_tests=$why_tests"; echo "why_apps=$why_apps"; echo "why_ios=$why_ios"
           } | tee -a "$GITHUB_OUTPUT"
       # The libs_run input, else [libs_run <id>] of the commit message, else
@@ -806,6 +810,158 @@ jobs:
           name: android-emu-${{ matrix.api }}${{ matrix.target == 'android-tv' && '-tv' || matrix.target == 'android-wear' && '-wear' || '' }}
           path: kit/test_app/emu-logs
 
+  # The libraries of the Build beside the last published release, each on its
+  # own CPU and system: what they list, every option, every fixture and
+  # every filter to samples, and HTTPS (verify/compare/compare_release.py).
+  # Something that is gone or plays otherwise fails, unless
+  # expected_changes.txt gives the reason. arm64 runs nowhere else but on
+  # Apple: the emulators and the other jobs are x86_64.
+  compare:
+    needs: plan
+    if: needs.plan.outputs.compare == 'true'
+    name: Compare ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Linux x86_64, os: ubuntu-24.04, asset: libmpv_linux-x86_64.so}
+          - {name: Linux arm64, os: ubuntu-24.04-arm, asset: libmpv_linux-aarch64.so}
+          - {name: Windows x86_64, os: windows-2025, asset: libmpv_windows-x86_64.dll}
+          - {name: Windows arm64, os: windows-11-arm, asset: libmpv_windows-arm64.dll}
+          - {name: macOS arm64, os: macos-26, asset: libmpv_macos.xcframework.zip}
+          - {name: macOS x86_64, os: macos-15-intel, asset: libmpv_macos.xcframework.zip}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out mpv_audio_kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.KIT_REPO }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
+          path: kit
+      # A Python of the machine's own CPU: it loads the library in its
+      # process, and the Windows arm64 runner has x86_64 ones too.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+      - if: runner.os == 'Linux'
+        run: .github/ci/apt_install.sh libasound2t64
+      - name: Fetch both releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.asset }}
+        run: bash verify/compare/fetch.sh "$LIBS_RUN" "$ASSET"
+      - name: Compare
+        run: |
+          python -c 'import platform; print(platform.platform(), platform.machine())'
+          tool=verify/compare/compare_release.py
+          python "$tool" jobs kit/test/fixtures cmp/new/manifest.json cmp/jobs
+          for side in old new; do python "$tool" dump "$(cat cmp/$side/library)" cmp/jobs "cmp/$side.tsv"; done
+          python "$tool" compare cmp/old.tsv cmp/new.tsv verify/compare/expected_changes.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: compare-${{ matrix.asset }}-${{ matrix.os }}
+          path: cmp/*.tsv
+          if-no-files-found: ignore
+
+  # The same on Android: arm64 on an arm64 CPU, with Android 10, 13 and 16
+  # in a container (redroid), and armv7 through the translation of the
+  # API 30 emulator, since no hosted runner has a CPU with 32-bit ARM.
+  # The arm64 runner has no NDK that runs there, so the client comes from here.
+  compare-client:
+    needs: plan
+    if: needs.plan.outputs.compare == 'true'
+    name: Client for Compare Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: for abi in arm64-v8a armeabi-v7a; do bash verify/compare/android_client.sh "$abi" "dump_android-$abi"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compare-client
+          path: dump_android-*
+
+  compare-android:
+    needs: [plan, compare-client]
+    if: needs.plan.outputs.compare == 'true'
+    name: Compare Android ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: 10 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:e8961d954d38eb05485077f91118f893b6ca6800b48a1005c4763d06e3b14fc9'}
+          - {name: 13 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:41e5f0c1ff27a4a474c474e5595168cedf6c40fc5dd102c5617f48c80f511e9e'}
+          - {name: 16 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f'}
+          - {name: 11 armv7, os: ubuntu-24.04, abi: armeabi-v7a}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out mpv_audio_kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.KIT_REPO }}
+          ref: ${{ needs.plan.outputs.kit_sha }}
+          path: kit
+      - name: Fetch both releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: libmpv_android-${{ matrix.abi }}.so
+        run: bash verify/compare/fetch.sh "$LIBS_RUN" "$ASSET"
+      - name: KVM for the emulator
+        if: matrix.image == ''
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compare-client
+          path: client
+      - name: Jobs and client
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          python3 verify/compare/compare_release.py jobs kit/test/fixtures cmp/new/manifest.json cmp/jobs
+          cp "client/dump_android-$ABI" cmp/jobs/dump_android
+          cp "$(cat cmp/old/library)" cmp/jobs/old.so
+          cp "$(cat cmp/new/library)" cmp/jobs/new.so
+      - name: Android in a container
+        if: matrix.image != ''
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: bash verify/compare/android_container.sh "$IMAGE" cmp/jobs
+      - name: Android in the emulator
+        if: matrix.image == ''
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -noaudio
+          disable-animations: true
+          script: bash verify/compare/android_emulator.sh cmp/jobs
+      - name: Compare
+        run: |
+          python3 verify/compare/compare_release.py compare cmp/jobs/old.tsv cmp/jobs/new.tsv verify/compare/expected_changes.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: compare-android-${{ matrix.name }}
+          path: cmp/jobs/*.tsv
+          if-no-files-found: ignore
+
   # '[native]' runs only this job: the native job of checks.yml, the same
   # one Build needs for its release, without building the release binaries
   # again.
@@ -825,7 +981,7 @@ jobs:
   # and .github/ci/release_gate.sh reads it from the artifact.
   summary:
     name: Summary
-    needs: [plan, test, windows-whole, build, ios-integration, android-emu, native-check, underrun-diag, cpu-diag]
+    needs: [plan, test, windows-whole, build, ios-integration, android-emu, compare, compare-android, native-check, underrun-diag, cpu-diag]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -861,6 +1017,8 @@ jobs:
               ('build', 'App builds for Windows, macOS and iOS', 'apps', plan.get('why_apps'), True),
               ('ios-integration', 'iOS simulator integration tests', 'ios', plan.get('why_ios'), True),
               ('android-emu', 'Android emulators', 'android', 'needs [full check] or [android emu]', True),
+              ('compare', 'Beside the release before, on Linux, Windows and macOS', 'compare', plan.get('why_tests'), True),
+              ('compare-android', 'Beside the release before, on Android arm64 and armv7', 'compare', plan.get('why_tests'), True),
               ('native-check', 'Native tests (ASan)', 'native', 'needs [native]', False),
               ('underrun-diag', 'Underrun diagnostic', 'underrun', 'needs [underrun diag]', False),
               ('cpu-diag', 'CPU diagnostic', 'cpu', 'needs [cpu diag]', False),

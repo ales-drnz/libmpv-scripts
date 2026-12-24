@@ -86,3 +86,4 @@ node_modules/
 
 # Compiled binary from `go build`
 tui/libmpv-tui
+cmp/

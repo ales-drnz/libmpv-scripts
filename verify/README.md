@@ -16,6 +16,21 @@ It checks every library in `builds/release/`:
 
 The report has one row per library. Enter shows the full log.
 
+## Beside the release before
+
+`compare/compare_release.py` loads two libraries on the machine they are for and compares what they can do: the lists of properties, commands, protocols, demuxers and decoders, every option with its default and range, the samples of every fixture of mpv_audio_kit and of every filter, and HTTPS. Something that is gone or different fails, unless `compare/expected_changes.txt` gives its reason. A filter that plays nothing fails too, even when it did so before.
+
+`check-mpv-audio-kit.yml` runs it on Linux, Windows and macOS, on Intel and on ARM, and on Android 10, 13 and 16 arm64 and Android 11 armv7. To run it here:
+
+```bash
+bash verify/compare/fetch.sh <Build run id> libmpv_linux-x86_64.so
+python3 verify/compare/compare_release.py jobs <kit>/test/fixtures cmp/new/manifest.json cmp/jobs
+for side in old new; do
+  python3 verify/compare/compare_release.py dump "$(cat cmp/$side/library)" cmp/jobs cmp/$side.tsv
+done
+python3 verify/compare/compare_release.py compare cmp/old.tsv cmp/new.tsv verify/compare/expected_changes.txt
+```
+
 ## The web module
 
 ```bash
@@ -68,6 +83,8 @@ Each runs alone, with no library built, and the TUI job of `checks.yml` runs the
 | `verify/tests/components_test.sh` | the markers of the spdif muxer and of the protocols |
 | `verify/tests/manifest_test.sh` | `write_manifest.sh` against the build records |
 | `verify/tests/release_branch_test.sh` | `LIBMPV_RELEASE` against the name of a release branch |
+| `verify/tests/release_gate_test.sh` | what a release needs green before it is published |
+| `verify/tests/compare_release_test.sh` | what `compare/compare_release.py` calls a loss, on made-up dumps |
 | `verify/tests/struct_layout_test.sh` | `verify/struct_layout.py`. It needs clang |
 | `verify/tests/patches/anchor_engine_test.py` | the anchor engine of the patch scripts, the rule of the versioned markers included |
 | `verify/tests/tizen_sysroot_test.py` | `scripts/tizen/tizen_sysroot.py`, without the network |

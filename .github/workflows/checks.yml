@@ -117,6 +117,8 @@ jobs:
         run: bash verify/tests/manifest_test.sh
       - name: Release branch check
         run: bash verify/tests/release_branch_test.sh
+      - name: What the comparison of two releases calls a loss
+        run: bash verify/tests/compare_release_test.sh
       - name: Release gate and the kit commit of a check
         run: bash verify/tests/release_gate_test.sh
       - name: apt-get with a bound, in every workflow
