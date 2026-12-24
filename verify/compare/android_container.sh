@@ -12,10 +12,22 @@ image="$1" jobs="$(cd "$2" && pwd)"
 binder() { sudo modprobe binder_linux devices=binder,hwbinder,vndbinder; }
 binder || { bash "$(dirname "$0")/../../.github/ci/apt_install.sh" "linux-modules-extra-$(uname -r)" && binder; }
 docker pull -q "$image"
-docker run -d --privileged --name droid -v "$jobs:/data/local/tmp/jobs" "$image" \
-  androidboot.redroid_gpu_mode=guest androidboot.redroid_net_ndns=1 androidboot.redroid_net_dns1=8.8.8.8 > /dev/null
 prop() { docker exec droid /system/bin/getprop "$1" 2> /dev/null || true; }
-for _ in $(seq 60); do [[ "$(prop sys.boot_completed)" == 1 ]] && break; sleep 2; done
+running() { [[ "$(docker inspect -f '{{.State.Running}}' droid)" == true ]]; }
+# Android's init now and then ends the container as it boots: three starts.
+for start in 1 2 3; do
+  docker run -d --privileged --name droid -v "$jobs:/data/local/tmp/jobs" "$image" \
+    androidboot.redroid_gpu_mode=guest androidboot.redroid_net_ndns=1 androidboot.redroid_net_dns1=8.8.8.8 > /dev/null
+  for _ in $(seq 60); do
+    running && [[ "$(prop sys.boot_completed)" != 1 ]] || break
+    sleep 2
+  done
+  running && break
+  echo "::warning::start $start of Android ended: $(docker inspect -f 'exit {{.State.ExitCode}} {{.State.Error}}' droid)"
+  docker logs --tail 20 droid
+  docker rm -f droid > /dev/null
+  [[ "$start" != 3 ]] || { echo "::error::Android did not stay up in three starts"; exit 1; }
+done
 echo "Android $(prop ro.build.version.release), $(prop ro.product.cpu.abi), boot completed: $(prop sys.boot_completed)"
 for side in old new; do
   docker exec droid /system/bin/sh -c "cd /data/local/tmp/jobs && chmod 755 dump_android && ./dump_android ./$side.so $side.tsv" ||
