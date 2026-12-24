@@ -19,14 +19,17 @@ type selColumn struct {
 	items []int
 }
 
-// selBands lays the OS sections out as bands of side-by-side columns, at
-// most three to a band so the grids fit an 80-column terminal:
-//
-//	band 0: macOS · iOS · tvOS
-//	band 1: Windows · Linux · Android
-//	band 2: Web · Tizen · webOS
-//	band 3: OHOS
-//	band 4: Tools
+// osGroups are the OS sections, in the order of the grid.
+var osGroups = []string{"macOS", "iOS", "tvOS", "Windows", "Linux", "Android", "Web", "Tizen", "webOS", "OHOS"}
+
+// columns is how many OS sections stand side by side: three in 80 columns, two
+// in a narrower terminal, up to five in a wide one.
+func (m model) columns() int {
+	return clampInt((m.width-2+gridGap)/(gridRowW+gridGap), 1, 5)
+}
+
+// selBands lays the OS sections out as bands of m.columns() columns, then the
+// band of the Tools.
 func (m model) selBands() [][]selColumn {
 	col := func(g string) selColumn {
 		var idx []int
@@ -37,18 +40,38 @@ func (m model) selBands() [][]selColumn {
 		}
 		return selColumn{g, idx}
 	}
-	return [][]selColumn{
-		{col("macOS"), col("iOS"), col("tvOS")},
-		{col("Windows"), col("Linux"), col("Android")},
-		{col("Web"), col("Tizen"), col("webOS")},
-		{col("OHOS")},
-		{col("Tools")},
+	var bands [][]selColumn
+	for i, g := range osGroups {
+		if i%m.columns() == 0 {
+			bands = append(bands, nil)
+		}
+		last := len(bands) - 1
+		bands[last] = append(bands[last], col(g))
 	}
+	return append(bands, []selColumn{col("Tools")})
 }
 
 // compileBands is the number of OS bands of selBands; the Tools band
 // follows them.
-const compileBands = 4
+func (m model) compileBands() int {
+	return (len(osGroups) + m.columns() - 1) / m.columns()
+}
+
+// resize takes the size of the terminal. The grid depends on the width, so the
+// cursor is put back on its target.
+func (m *model) resize(w, h int) {
+	idx, ok := m.focusedIdx(m.selBands())
+	m.width, m.height = w, h
+	if ok {
+		m.focusTarget(idx)
+	} else {
+		m.clampGridCursor(m.selBands())
+	}
+	*m = m.clampSetScroll(m.settingsListHeight())
+	if m.screen == scLog && m.logFollow {
+		m.logScroll = m.maxScroll(m.run[m.logIdx])
+	}
+}
 
 // focusedIdx returns the target index under the cursor (false if on Build).
 func (m model) focusedIdx(bands [][]selColumn) (int, bool) {
@@ -64,6 +87,19 @@ func (m model) focusedIdx(bands [][]selColumn) (int, bool) {
 		return 0, false
 	}
 	return col.items[m.selRow], true
+}
+
+// focusTarget puts the grid cursor on the target of index want.
+func (m *model) focusTarget(want int) {
+	for bi, band := range m.selBands() {
+		for ci, c := range band {
+			for ri, idx := range c.items {
+				if idx == want {
+					m.selBand, m.selCol, m.selRow = bi, ci, ri
+				}
+			}
+		}
+	}
 }
 
 // ── Hierarchical selection (group "all" + the global "All binaries") ─────────
@@ -101,7 +137,7 @@ func (m model) cellChecked(idx int) bool { return m.selected[idx] || m.cellCover
 // focusedUnavailReason returns a "Label — why" hint when the grid cursor is on
 // an unavailable target, else "".
 func (m model) focusedUnavailReason() string {
-	if m.onTabs || m.onAllBin || m.onBuild || m.onSkip || m.onCleanWork || m.buildTab == 2 {
+	if m.onTabs || m.onBuildTabs || m.onAllBin || m.onBuild || m.onSkip || m.onCleanWork || m.buildTab == 2 {
 		return ""
 	}
 	idx, ok := m.focusedIdx(m.selBands())
@@ -159,9 +195,9 @@ var buildTabLabels = []string{"Compile", "Tools", "Docker"}
 // Compile = the OS bands; Tools = the actions band.
 func (m model) tabBandRange() (int, int) {
 	if m.buildTab == 1 {
-		return compileBands, compileBands + 1 // Tools
+		return m.compileBands(), m.compileBands() + 1 // Tools
 	}
-	return 0, compileBands // Compile
+	return 0, m.compileBands() // Compile
 }
 
 func (m *model) firstGridCell() {

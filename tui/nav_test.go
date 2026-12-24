@@ -61,6 +61,7 @@ func TestHeaderReachableFromSettingsList(t *testing.T) {
 
 func TestHeaderArrowSwitchesSectionLive(t *testing.T) {
 	m := newTestModel()
+	m.focusKey("macos-arm64") // the top of the grid
 	// On the Build screen: up → All-binaries, up → Compile/Tools strip, up → header.
 	m = pressKey(m, tea.KeyUp)
 	if !m.onAllBin {
@@ -104,6 +105,7 @@ func TestHeaderArrowSwitchesSectionLive(t *testing.T) {
 
 func TestBuildGridNoCursorWhileOnStrips(t *testing.T) {
 	m := newTestModel()
+	m.focusKey("macos-arm64") // the top of the grid
 	// up → All binaries (Compile tab); the grid shows no cursor.
 	m = pressKey(m, tea.KeyUp)
 	if !m.onAllBin {

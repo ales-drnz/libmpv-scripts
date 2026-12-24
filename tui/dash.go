@@ -185,7 +185,7 @@ func (m *model) abortAll() {
 // are never part of a compile run, so they aren't shown here.
 func (m model) dashBands() [][]selColumn {
 	b := m.selBands()
-	hi := compileBands // the Tools band after them is excluded from the dashboard
+	hi := m.compileBands() // the Tools band after them is excluded from the dashboard
 	if hi > len(b) {
 		hi = len(b)
 	}

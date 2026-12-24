@@ -44,11 +44,8 @@ func (m model) keyDeps(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) depViewHeight() int {
-	h := m.height - 8 // header(2) + intro(2) + rule + footer + margins
-	if h < 4 {
-		h = 4
-	}
-	return h
+	// header(2) + intro(2) + rule + the free line at the bottom
+	return maxInt(4, m.height-6-lipgloss.Height(m.depsHelp()))
 }
 
 // depVersion resolves the version to display: the live pin from _versions.sh
@@ -106,29 +103,27 @@ func (m model) viewDeps() string {
 	if len(m.depVers) > 0 {
 		src = "live from scripts/shared/_versions.sh"
 	}
-	writeLine(&b, dimStyle.Render("Pinned build dependencies — "+src))
-	b.WriteByte('\n')
+	writeLine(&b, dimStyle.Render(fmt.Sprintf("%d pinned dependencies — %s", len(dependencyCatalog()), src)))
+	head := b.String() + "\n"
 
 	lines := m.depLines()
 	h := m.depViewHeight()
 	start := clampInt(m.depScroll, 0, maxInt(0, len(lines)-h))
-	writeLine(&b, scrollView(lines, h, start))
+	return m.layout(head, scrollView(lines, h, start), hrule(m.width)+"\n"+m.depsHelp(), 0)
+}
 
-	pos := dimStyle.Render(fmt.Sprintf("%d dependencies", len(dependencyCatalog())))
-	var help string
+func (m model) depsHelp() string {
 	if m.onTabs {
-		help = helpBar(
+		return helpBar(m.width,
 			[2]string{"←→", "switch section"},
 			[2]string{"↓/⏎", "list"},
 			[2]string{"esc", "back"},
 		)
-	} else {
-		help = helpBar(
-			[2]string{"↑↓", "scroll"},
-			[2]string{"↑", "sections"},
-			[2]string{"b/s", "build/settings"},
-			[2]string{"esc", "back"},
-		)
 	}
-	return m.anchorBottom(b.String(), hrule(m.width)+"\n"+pos+"    "+help)
+	return helpBar(m.width,
+		[2]string{"↑↓", "scroll"},
+		[2]string{"↑", "sections"},
+		[2]string{"b/s", "build/settings"},
+		[2]string{"esc", "back"},
+	)
 }

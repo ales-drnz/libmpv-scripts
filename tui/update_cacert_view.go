@@ -41,7 +41,7 @@ func (m *model) startUpdateCacert() {
 }
 
 func (m model) ucViewHeight() int {
-	h := m.height - 14 // title + result card (~9 rows) + 2 rules + help + margins
+	h := m.height - 16 // title + result card (~9 rows) + 2 rules + help + margins
 	if h < 3 {
 		h = 3
 	}
@@ -79,7 +79,7 @@ func (m model) keyUpdateCacert(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) ucHelp() string {
-	return helpBar(
+	return helpBar(m.width,
 		[2]string{"↑↓", "scroll"},
 		[2]string{"esc", "back"},
 		[2]string{"q", "quit"},
@@ -139,13 +139,15 @@ func (m model) ucLogView() string {
 func (m model) viewUpdateCacert() string {
 	var b strings.Builder
 	writeLine(&b, titleStyle.Render("◆ libmpv"), dimStyle.Render("  Update CA bundle"))
+	head := b.String()
+	b.Reset()
 
 	if m.ucRunning {
 		writeLine(&b, spinnerFrames[m.spinPos], " ",
 			dimStyle.Render("downloading the latest Mozilla CA bundle from curl.se…"))
 		writeLine(&b, hrule(m.width))
 		writeLine(&b, m.ucLogView())
-		return m.anchorBottom(b.String(), hrule(m.width)+"\n"+m.ucHelp())
+		return m.layout(head, b.String(), hrule(m.width)+"\n"+m.ucHelp(), 0)
 	}
 
 	if m.ucErr != nil {
@@ -159,5 +161,5 @@ func (m model) viewUpdateCacert() string {
 	}
 	writeLine(&b, hrule(m.width))
 	writeLine(&b, m.ucLogView())
-	return m.anchorBottom(b.String(), hrule(m.width)+"\n"+m.ucHelp())
+	return m.layout(head, b.String(), hrule(m.width)+"\n"+m.ucHelp(), 0)
 }

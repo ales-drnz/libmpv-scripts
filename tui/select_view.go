@@ -29,7 +29,8 @@ func (m model) viewSelect() string {
 		bfocus = m.buildTab
 	}
 	writeLine(&b, m.renderBuildTabStrip(bfocus))
-	b.WriteByte('\n')
+	head := b.String() + "\n"
+	b.Reset()
 
 	cursorInGrid := !m.onBuild && !m.onTabs && !m.onAllBin && !m.onSkip && !m.onCleanWork && !m.onBuildTabs
 
@@ -100,7 +101,7 @@ func (m model) viewSelect() string {
 			writeLine(&b, "  ", abCheck, " All binaries", dimStyle.Render("  — every available target"))
 			b.WriteByte('\n')
 		}
-		b.WriteString(m.renderBandRange(row, cursorInGrid, 0, compileBands, true))
+		b.WriteString(m.renderBandRange(row, cursorInGrid, 0, m.compileBands(), true))
 
 		label := fmt.Sprintf("Build (%d selected)", sel)
 		switch {
@@ -131,26 +132,30 @@ func (m model) viewSelect() string {
 		b.WriteString(optRow(m.onSkip, m.settings.SkipOnFailure, "Skip remaining builds on failure"))
 		b.WriteString(optRow(m.onCleanWork, m.settings.CleanWorkAfterBuild, "Clean each OS's work folder after it builds"))
 		b.WriteString("\n")
-		b.WriteString(m.renderBandRange(row, cursorInGrid, compileBands, compileBands+1, false))
+		b.WriteString(m.renderBandRange(row, cursorInGrid, m.compileBands(), m.compileBands()+1, false))
 	} else {
 		// ── Docker: multi-stage build-image management ──
 		b.WriteString(m.renderDockerTab())
 	}
 
-	b.WriteString("\n")
+	// The line over the help: why the target under the cursor cannot be built
+	// here, or how many are selected, as the Build button can be out of view.
+	note := ""
 	if r := m.focusedUnavailReason(); r != "" {
-		writeLine(&b, warnStyle.Render("⚠ "+r))
+		note = warnStyle.Render("⚠ " + r)
+	} else if m.buildTab == 0 && sel > 0 {
+		note = okStyle.Render(fmt.Sprintf("%d selected", sel))
 	}
 	var help string
 	switch {
 	case m.onTabs:
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"←→", "switch section"},
 			[2]string{"↓", "down"},
 			[2]string{"esc", "back"},
 		)
 	case m.onBuildTabs:
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"←→", "Compile/Tools/Docker"},
 			[2]string{"↓", "into tab"},
 			[2]string{"↑", "sections"},
@@ -163,27 +168,27 @@ func (m model) viewSelect() string {
 		} else if m.dockerCursor >= len(dockerImages()) {
 			act = "delete all"
 		}
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"↑↓", "move"},
 			[2]string{"⏎", act},
 			[2]string{"esc", "tabs"},
 			[2]string{"q", "quit"},
 		)
 	case m.onAllBin:
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"space", "toggle all"},
 			[2]string{"↓", "targets"},
 			[2]string{"↑", "tabs"},
 			[2]string{"q", "quit"},
 		)
 	case m.onSkip:
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"space", "toggle skip-on-failure"},
 			[2]string{"↑↓", "move"},
 			[2]string{"q", "quit"},
 		)
 	case m.onCleanWork:
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"space", "toggle clean-work"},
 			[2]string{"↑↓", "move"},
 			[2]string{"q", "quit"},
@@ -193,7 +198,7 @@ func (m model) viewSelect() string {
 		if idx, ok := m.focusedIdx(m.selBands()); ok && m.isAction(idx) {
 			space = "run"
 		}
-		help = helpBar(
+		help = helpBar(m.width,
 			[2]string{"↑↓←→", "move"},
 			[2]string{"space", space},
 			[2]string{"a", "all"},
@@ -201,7 +206,12 @@ func (m model) viewSelect() string {
 			[2]string{"q", "quit"},
 		)
 	}
-	return m.anchorBottom(b.String(), hrule(m.width)+"\n"+help)
+	body := b.String()
+	focus = cursorLine(body)
+	if m.onBuild || (m.buildTab == 2 && m.dockerCursor == len(dockerRowList())-1) {
+		focus = lipgloss.Height(body) // the buttons have no mark: they are last
+	}
+	return m.layout(head, body, note+"\n"+hrule(m.width)+"\n"+help, focus)
 }
 
 // gridCellW / gridRowW are the fixed cell geometry shared by the selector and
@@ -209,6 +219,7 @@ func (m model) viewSelect() string {
 const (
 	gridCellW = 22            // label area inside a cell
 	gridRowW  = 2 + gridCellW // leading marker + cell
+	gridGap   = 3             // between two columns
 
 	// dashRowW is the cell width inside the dashboard's per-OS boxes — narrower
 	// than the selector cells so three boxed columns (Windows/Linux/Android) fit
@@ -232,7 +243,7 @@ func (m model) renderBuildTabStrip(focus int) string {
 			cells[i] = tabInactiveStyle.Render(name)
 		}
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Left, cells...)
+	return tabStrip(m.width, "", cells)
 }
 
 // renderBandRange lays out bands [lo, hi) of the grid — used to split the
@@ -256,7 +267,7 @@ func (m model) renderBandRange(cell func(idx int, focused bool) string, cursorIn
 			}
 			block := strings.TrimRight(cb.String(), "\n")
 			if ci < len(band)-1 {
-				block = lipgloss.NewStyle().MarginRight(3).Render(block)
+				block = lipgloss.NewStyle().MarginRight(gridGap).Render(block)
 			}
 			blocks = append(blocks, block)
 		}

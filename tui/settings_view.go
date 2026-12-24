@@ -260,11 +260,9 @@ func (m model) keySettings(k string) (tea.Model, tea.Cmd) {
 // settingsListHeight is the number of list rows visible at once (must match
 // the window math in viewSettings).
 func (m model) settingsListHeight() int {
-	h := m.height - 10 // header(2) + subtabs(2) + footer desc + rule + help + margins
-	if h < 4 {
-		h = 4
-	}
-	return h
+	// header(2) + subtabs(2) + the description(2) + rule + the free line at
+	// the bottom
+	return maxInt(4, m.height-8-lipgloss.Height(m.settingsHelp()))
 }
 
 func (m *model) toggleCurrent() {
@@ -324,8 +322,8 @@ func (m model) viewSettings() string {
 	if m.isDirty() {
 		dirty = "  " + warnStyle.Render("● unsaved changes")
 	}
-	writeLine(&b, lipgloss.JoinHorizontal(lipgloss.Left, cells...), dirty)
-	b.WriteByte('\n')
+	writeLine(&b, tabStrip(maxInt(1, m.width-lipgloss.Width(dirty)), "", cells), dirty)
+	head := b.String() + "\n"
 
 	// list window
 	listH := m.settingsListHeight()
@@ -348,7 +346,6 @@ func (m model) viewSettings() string {
 		}
 	}
 	start := clampInt(m.setScroll, 0, maxInt(0, len(lines)-listH))
-	writeLine(&b, scrollView(lines, listH, start))
 
 	// footer: focused desc + notice + help
 	var foot string
@@ -358,34 +355,34 @@ func (m model) viewSettings() string {
 		r := m.setRows[m.setCur]
 		foot = dimStyle.Render(r.desc)
 	}
-	b.WriteByte('\n')
-	writeLine(&b, truncate(foot, m.width))
+	return m.layout(head, scrollView(lines, listH, start),
+		"\n"+foot+"\n"+hrule(m.width)+"\n"+m.settingsHelp(), 0)
+}
 
-	var help string
+func (m model) settingsHelp() string {
 	if m.onTabs {
-		help = helpBar(
+		return helpBar(m.width,
 			[2]string{"←→", "switch section"},
 			[2]string{"↓/⏎", "sub-tabs"},
 			[2]string{"esc", "back"},
 		)
-	} else if m.onSetTabs {
-		help = helpBar(
+	}
+	if m.onSetTabs {
+		return helpBar(m.width,
 			[2]string{"←→", "pick tab"},
 			[2]string{"↑", "sections"},
 			[2]string{"↓/⏎", "into list"},
 			[2]string{"esc", "exit"},
 		)
-	} else {
-		help = helpBar(
-			[2]string{"↑↓", "move"},
-			[2]string{"↑", "tabs"},
-			[2]string{"space", "toggle"},
-			[2]string{"a/n", "all/none"},
-			[2]string{"r", "reset"},
-			[2]string{"esc", "exit"},
-		)
 	}
-	return m.anchorBottom(b.String(), hrule(m.width)+"\n"+help)
+	return helpBar(m.width,
+		[2]string{"↑↓", "move"},
+		[2]string{"↑", "tabs"},
+		[2]string{"space", "toggle"},
+		[2]string{"a/n", "all/none"},
+		[2]string{"r", "reset"},
+		[2]string{"esc", "exit"},
+	)
 }
 
 // ── unsaved-changes dialog ───────────────────────────────────────────────────
@@ -437,7 +434,7 @@ func (m model) viewConfirm() string {
 	}
 	row := lipgloss.JoinHorizontal(lipgloss.Center, btns...)
 
-	help := helpBar(
+	help := helpBar(m.width,
 		[2]string{"←→", "choose"},
 		[2]string{"⏎", "confirm"},
 		[2]string{"esc", "keep editing"},

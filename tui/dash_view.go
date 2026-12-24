@@ -75,7 +75,8 @@ func (m model) viewDash() string {
 			dimStyle.Render("  (toggle in Tools)"),
 		)
 	}
-	b.WriteString("\n")
+	head := b.String() + "\n"
+	b.Reset()
 
 	// the grid, run-mode cells
 	cell := func(idx int, focused bool) string {
@@ -117,7 +118,9 @@ func (m model) viewDash() string {
 				dimStyle.Render("    ") + counterBar(ci, cw, ce)
 		}
 	}
-	writeLine(&b, truncate(readout, m.width))
+	if e := m.shownError(bands); e != "" {
+		readout += "\n" + failStyle.Render(e)
+	}
 
 	// Red Abort button (counterpart of the green Build button): cancels every
 	// running + queued build. Shown only while a build is in flight.
@@ -136,12 +139,37 @@ func (m model) viewDash() string {
 	if m.onAbort {
 		enterHint = [2]string{"⏎", "abort all"}
 	}
-	return m.anchorBottom(b.String(), hrule(m.width)+"\n"+helpBar(
+	body := b.String()
+	focus := cursorLine(body)
+	if m.onAbort {
+		focus = lipgloss.Height(body)
+	}
+	return m.layout(head, body, readout+"\n"+hrule(m.width)+"\n"+helpBar(m.width,
 		[2]string{"↑↓←→", "move"},
 		enterHint,
 		[2]string{"c", "cancel"},
 		[2]string{"q", "quit"},
-	))
+	), focus)
+}
+
+// shownError is the first error line of the failed build under the cursor, or
+// else of the first that failed: the lines after it are mostly its consequences.
+func (m model) shownError(bands [][]selColumn) string {
+	var items []*item
+	if idx, ok := m.focusedIdx(bands); ok {
+		items = m.cellRunItems(idx)
+	}
+	for _, it := range append(items, m.run...) {
+		if it.status != stFailed {
+			continue
+		}
+		for _, l := range it.log {
+			if classify(l) == clErr {
+				return "✗ " + it.t.fullLabel() + ": " + strings.TrimSpace(l)
+			}
+		}
+	}
+	return ""
 }
 
 // lastLogLine returns the most recent non-empty line of an item's captured
@@ -177,7 +205,7 @@ func (m model) dashGroupStatus(c selColumn) (status, bool) {
 func (m model) renderDashBoxes(cell func(idx int, focused bool) string) string {
 	bands := m.selBands()
 	var b strings.Builder
-	for bi := 0; bi < compileBands && bi < len(bands); bi++ {
+	for bi := 0; bi < m.compileBands() && bi < len(bands); bi++ {
 		band := bands[bi]
 		blocks := make([]string, 0, len(band))
 		for ci, c := range band {

@@ -174,6 +174,14 @@ func initialModel(ctx *buildCtx) model {
 		setEnabled: us.enabledSet(),
 	}
 	m.rebuildSetRows()
+	// The cursor starts on the first target this host builds: on Linux the ones
+	// before it need a Mac.
+	for i, t := range m.targets {
+		if t.Available() && !m.isAction(i) {
+			m.focusTarget(i)
+			break
+		}
+	}
 	return m
 }
 
@@ -193,7 +201,7 @@ func tickCmd() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.resize(msg.Width, msg.Height)
 		return m, nil
 
 	case tickMsg:

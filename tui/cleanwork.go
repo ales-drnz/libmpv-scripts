@@ -189,8 +189,13 @@ func (m model) viewCleanConfirm() string {
 	} else if len(m.cleanEntries) == 0 {
 		body += "\n" + dimStyle.Render("(empty)")
 	} else {
-		for _, e := range m.cleanEntries {
+		// The largest first (scanWorkCache), as many as the terminal has room for.
+		show := clampInt(m.height-21, 1, len(m.cleanEntries))
+		for _, e := range m.cleanEntries[:show] {
 			body += "\n" + failStyle.Render("− "+padTrunc(e.name, 14)) + dimStyle.Render(humanSize(e.size))
+		}
+		if left := len(m.cleanEntries) - show; left > 0 {
+			body += "\n" + dimStyle.Render(fmt.Sprintf("… and %d smaller", left))
 		}
 		body += "\n\n" + failStyle.Render("Deletes "+humanSize(m.cleanTotal)) +
 			dimStyle.Render(" — a fresh build re-downloads and recompiles everything.")
@@ -209,17 +214,20 @@ func (m model) viewCleanConfirm() string {
 	}
 	row := lipgloss.JoinHorizontal(lipgloss.Center, btns...)
 
-	help := helpBar(
+	help := helpBar(m.width,
 		[2]string{"←→", "choose"},
 		[2]string{"⏎", "confirm"},
 		[2]string{"esc", "cancel"},
 	)
+	if w := m.width - 8; w > 0 && lipgloss.Width(body) > w { // borders and padding
+		body = lipgloss.NewStyle().Width(w).Render(body)
+	}
 	content := lipgloss.JoinVertical(lipgloss.Left, title, "", body, "", row, "", help)
 
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(cWarn).
-		Padding(1, 3).
+		Padding(clampInt(m.height-23, 0, 1), clampInt((m.width-57)/2, 1, 3)).
 		Render(content)
 
 	if m.width <= 0 || m.height <= 0 {

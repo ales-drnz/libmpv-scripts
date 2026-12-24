@@ -13,7 +13,7 @@ import "testing"
 func TestGridNavClampsStaleCursor(t *testing.T) {
 	m := &model{targets: menuTargets()}
 	bands := m.dashBands() // dashboard shows only the compile bands
-	if len(bands) != compileBands {
+	if len(bands) != m.compileBands() {
 		t.Fatalf("dashBands should drop the Tools band, got %d bands", len(bands))
 	}
 	// A cursor left far out of range from another tab/screen.
@@ -38,7 +38,7 @@ func TestKeyDashStaleCursorNoPanic(t *testing.T) {
 	for _, k := range []string{"j", "k", "h", "l", "c"} {
 		m := newTestModel()
 		m.screen = scDash
-		m.selBand, m.selCol, m.selRow = compileBands, 4, 8 // stale from the Tools tab
-		_ = press(m, k)                                    // must not panic
+		m.selBand, m.selCol, m.selRow = m.compileBands(), 4, 8 // stale from the Tools tab
+		_ = press(m, k)                                        // must not panic
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func (m model) keyLog(k string) (tea.Model, tea.Cmd) {
@@ -94,20 +95,20 @@ func (m model) viewLog() string {
 	if m.logFollow {
 		pos += "  following"
 	}
-	help := helpBar(
+	return m.layout(title, panel, dimStyle.Render(pos)+"\n"+m.logHelp(), 0)
+}
+
+func (m model) logHelp() string {
+	return helpBar(m.width,
 		[2]string{"↑↓/PgUp/PgDn", "scroll"},
 		[2]string{"End", "follow"},
 		[2]string{"Esc", "back"},
 	)
-	return m.anchorBottom(title+"\n"+panel, dimStyle.Render(pos)+"   "+help)
 }
 
 func (m model) logViewHeight() int {
-	h := m.height - 4 // title + position line + borders
-	if h < 3 {
-		h = 3
-	}
-	return h
+	// title, two borders, position line, the free line at the bottom
+	return maxInt(3, m.height-5-lipgloss.Height(m.logHelp()))
 }
 
 func (m model) maxScroll(it *item) int {

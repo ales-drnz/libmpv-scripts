@@ -54,7 +54,7 @@ func TestTruncateCountsColumns(t *testing.T) {
 	if strings.HasSuffix(got, "\x1b") || strings.HasSuffix(got, "\x1b[") {
 		t.Errorf("the cut leaves half an escape: %q", got)
 	}
-	if got := truncate("plain", 3); got != "pla" {
+	if got := truncate("plain", 3); got != "pl…" {
 		t.Errorf("a plain string cut at 3: %q", got)
 	}
 }

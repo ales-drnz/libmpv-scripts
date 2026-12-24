@@ -33,11 +33,17 @@ func main() {
 			printList()
 			return
 		case "_preview": // hidden: render a screen to stdout (dev aid, no TTY)
-			which := "select"
+			which, size := "select", ""
 			if len(args) > 1 {
 				which = args[1]
 			}
-			preview(which)
+			if len(args) > 2 {
+				size = args[2]
+			}
+			if err := preview(which, size); err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(1)
+			}
 			return
 		}
 	}

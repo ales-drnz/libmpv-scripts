@@ -44,6 +44,7 @@ func formatDur(d time.Duration) string {
 	return fmt.Sprintf("%dh %02dm %02ds", h, m, s)
 }
 
+// truncate cuts a line, styled or not, to w columns; "…" marks the cut.
 func truncate(s string, w int) string {
 	if w < 1 {
 		return ""
@@ -54,34 +55,50 @@ func truncate(s string, w int) string {
 	if lipgloss.Width(s) <= w {
 		return s
 	}
-	return lipgloss.NewStyle().MaxWidth(w).Render(s)
+	return lipgloss.NewStyle().MaxWidth(w-1).Render(s) + "…"
 }
 
-// anchorBottom pins `footer` to the bottom rows of the terminal by padding the
-// gap between it and `body` with blank lines, so the help bar keeps its position
-// no matter how tall the content above it is. Used by the variable-height
-// screens (select / dashboard / verify); the scroll-window screens already fill
-// the height themselves.
-func (m model) anchorBottom(body, footer string) string {
+// layout places a screen in its terminal: the head at the top, the foot (the
+// rule and the help) at the bottom with one free line under it, and the body
+// between them. A body taller than its room scrolls, with a scrollbar, so that
+// its line `focus` stays in view. No line is wider than the terminal.
+func (m model) layout(head, body, foot string, focus int) string {
+	cut := func(s string, w int) []string {
+		lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+		for i, l := range lines {
+			lines[i] = truncate(l, w)
+		}
+		return lines
+	}
+	out, bottom := cut(head, m.width), cut(foot, m.width)
+	room := maxInt(1, m.height-len(out)-len(bottom)-1)
 	body = strings.TrimRight(body, "\n")
-	// bottomMargin keeps the help bar off the very last terminal row, mirroring
-	// the breathing room it has above (the rule + gap), so it doesn't read as
-	// glued to the bottom edge.
-	const bottomMargin = 1
-	pad := m.height - lipgloss.Height(body) - lipgloss.Height(footer) - bottomMargin + 1
-	if pad < 1 {
-		pad = 1
+	rows := cut(body, m.width)
+	if len(rows) > room {
+		start := clampInt(focus-room/2, 0, len(rows)-room)
+		rows = strings.Split(scrollView(cut(body, m.width-2), room, start), "\n")
 	}
-	return body + strings.Repeat("\n", pad) + footer + strings.Repeat("\n", bottomMargin)
+	out = append(out, rows...)
+	for len(out) < m.height-len(bottom)-1 {
+		out = append(out, "")
+	}
+	return strings.Join(append(out, bottom...), "\n") + "\n"
 }
 
-// padTrunc truncates or right-pads a plain string to exactly w display cells
-// (rune-counted; our labels are all single-width). Used to keep grid cells a
-// fixed width so nothing wraps and a row highlight spans exactly one cell.
-func padTrunc(s string, w int) string {
-	r := []rune(s)
-	if len(r) > w {
-		return string(r[:w])
+// cursorLine is the line of a body under the cursor, 0 when none is.
+func cursorLine(body string) int {
+	for i, l := range strings.Split(body, "\n") {
+		if strings.Contains(l, cursorMark) {
+			return i
+		}
 	}
-	return s + strings.Repeat(" ", w-len(r))
+	return 0
+}
+
+// padTrunc cuts or right-pads a plain string to exactly w columns (our labels
+// are all single-width). Used to keep grid cells a fixed width so nothing wraps
+// and a row highlight spans exactly one cell.
+func padTrunc(s string, w int) string {
+	s = truncate(s, w)
+	return s + strings.Repeat(" ", maxInt(0, w-lipgloss.Width(s)))
 }

@@ -218,7 +218,7 @@ func atoiSafe(s string) int { n, _ := strconv.Atoi(s); return n }
 // row label ("libmpv_linux-x86_64.so" → "linux-x86_64").
 func vShortName(name string) string {
 	s := strings.TrimPrefix(name, "libmpv_")
-	for _, ext := range []string{".xcframework.zip", ".so", ".dll", ".dylib"} {
+	for _, ext := range []string{".xcframework.zip", ".zip", ".so", ".dll", ".dylib"} {
 		s = strings.TrimSuffix(s, ext)
 	}
 	return s
@@ -385,13 +385,13 @@ func (m model) viewVerify() string {
 	}
 	total := len(m.vbins)
 	bar := progressBar(doneBins, maxInt(total, 1), clampInt(m.width/4, 8, 26))
-	tally := okStyle.Render(fmt.Sprintf("✓ %d passed", p)) + "   " +
+	totals := okStyle.Render(fmt.Sprintf("✓ %d passed", p)) + "   " +
 		warnStyle.Render(fmt.Sprintf("⚠ %d warned", w)) + "   " +
 		failStyle.Render(fmt.Sprintf("✗ %d failed", f))
 	if na > 0 {
-		tally += "   " + faintStyle.Render(fmt.Sprintf("∅ %d n/a", na))
+		totals += "   " + faintStyle.Render(fmt.Sprintf("∅ %d n/a", na))
 	}
-	writeLine(&b, bar, "  ", dimStyle.Render(fmt.Sprintf("%d/%d binaries", doneBins, total)), "   ", tally)
+	writeLine(&b, bar, "  ", dimStyle.Render(fmt.Sprintf("%d/%d binaries", doneBins, total)), "   ", totals)
 	if m.vXaudit != "" {
 		gl, gs := "✓", okStyle
 		if m.vXaudit == "fail" {
@@ -400,6 +400,8 @@ func (m model) viewVerify() string {
 		writeLine(&b, truncate(gs.Render(gl+" cross-platform API: ")+dimStyle.Render(m.vXauditMsg), m.width))
 	}
 	writeLine(&b, hrule(m.width))
+	head := b.String()
+	b.Reset()
 
 	// ── Environment-prep banner (docker daemon / image steps) ──
 	for _, it := range m.auxItems() {
@@ -421,7 +423,7 @@ func (m model) viewVerify() string {
 	if len(m.vbins) == 0 {
 		b.WriteByte('\n')
 		writeLine(&b, dimStyle.Render("waiting for the verifier to start…"))
-		return m.verifyFrame(b.String())
+		return m.verifyFrame(head, b.String())
 	}
 
 	// Is the verifier still running? Tells "in progress" from "interrupted".
@@ -439,29 +441,28 @@ func (m model) viewVerify() string {
 	}
 	nameW = clampInt(nameW, 12, 26)
 	interrupted := false
+	var list []string
 	for i, bv := range m.vbins {
 		gl, gs := m.overall(bv, verifyAlive)
 		if !bv.done && !verifyAlive {
 			interrupted = true
 		}
 		cp, cw, cf, cna := bv.counts()
-		t := okStyle.Render(fmt.Sprintf("%2d ✓", cp))
-		if cw > 0 {
-			t += "  " + warnStyle.Render(fmt.Sprintf("%d ⚠", cw))
-		}
-		if cf > 0 {
-			t += "  " + failStyle.Render(fmt.Sprintf("%d ✗", cf))
-		}
-		if cna > 0 {
-			t += "  " + faintStyle.Render(fmt.Sprintf("%d ∅", cna))
-		}
+		t := tally(cp, cw, cf, cna)
 		marker, name := "  ", textStyle.Render(padTrunc(vShortName(bv.name), nameW))
 		if i == m.vCursor {
 			acc := lipgloss.NewStyle().Foreground(cAccent).Bold(true)
 			marker, name = acc.Render("▸ "), acc.Render(padTrunc(vShortName(bv.name), nameW))
 		}
 		row := marker + gs.Render(gl) + " " + name + "  " + dimStyle.Render(padTrunc(bv.platform, 9)) + "  " + t
-		writeLine(&b, truncate(row, m.width))
+		list = append(list, truncate(row, m.width))
+	}
+	// A release has 16 binaries: the list takes at most half of the screen and
+	// scrolls around the cursor, so the checks of the binary have room too.
+	if h := maxInt(3, (m.height-8)/2); len(list) > h {
+		b.WriteString(scrollView(list, h, clampInt(m.vCursor-h/2, 0, len(list)-h)) + "\n")
+	} else {
+		b.WriteString(strings.Join(list, "\n") + "\n")
 	}
 	if interrupted {
 		writeLine(&b,
@@ -522,17 +523,7 @@ func (m model) viewVerify() string {
 		if bv.cur == id && verifyAlive {
 			hg, hs = spinnerFrames[m.spinPos], lipgloss.NewStyle().Foreground(cRun)
 		}
-		cnt := ""
-		if pp > 0 {
-			cnt += okStyle.Render(fmt.Sprintf("%d ✓", pp))
-		}
-		if pw > 0 {
-			cnt += "  " + warnStyle.Render(fmt.Sprintf("%d ⚠", pw))
-		}
-		if pf > 0 {
-			cnt += "  " + failStyle.Render(fmt.Sprintf("%d ✗", pf))
-		}
-		lines = append(lines, hs.Render(hg)+" "+textStyle.Render(padTrunc(phaseLabel(id), 24))+"  "+cnt)
+		lines = append(lines, hs.Render(hg)+" "+textStyle.Render(padTrunc(phaseLabel(id), 24))+"  "+tally(pp, pw, pf, 0))
 		for _, c := range checks { // expand problems, and N/A so its reason shows
 			if c.status == "fail" || c.status == "warn" || c.status == "na" {
 				gl, gs := m.vGlyph(statusFromStr(c.status))
@@ -547,9 +538,11 @@ func (m model) viewVerify() string {
 		lines = append(lines, dimStyle.Render("waiting…"))
 	}
 
-	limit := m.height - lipgloss.Height(b.String()) - 3 // leave room for rule + help
-	if limit < 1 {
-		limit = 1
+	// Room for the head, the rule, the help, the free line at the bottom and
+	// the line that says how many are left.
+	limit := maxInt(1, m.height-strings.Count(head+b.String(), "\n")-lipgloss.Height(m.verifyHelp())-3)
+	if len(lines) == limit+1 {
+		limit++ // the last one fits in place of that line
 	}
 	for idx, ln := range lines {
 		if idx >= limit {
@@ -559,17 +552,38 @@ func (m model) viewVerify() string {
 		writeLine(&b, ln)
 	}
 
-	return m.verifyFrame(b.String())
+	return m.verifyFrame(head, b.String())
+}
+
+// tally is the counts of a row, one column for each kind, so that they line up
+// from row to row. A kind with none is blank.
+func tally(pass, warn, fail, na int) string {
+	var b strings.Builder
+	for _, c := range []struct {
+		n     int
+		glyph string
+		style lipgloss.Style
+	}{{pass, "✓", okStyle}, {warn, "⚠", warnStyle}, {fail, "✗", failStyle}, {na, "∅", faintStyle}} {
+		if c.n == 0 {
+			b.WriteString("      ")
+		} else {
+			b.WriteString(c.style.Render(fmt.Sprintf("%2d %s", c.n, c.glyph)) + "  ")
+		}
+	}
+	return strings.TrimRight(b.String(), " ")
 }
 
 // verifyFrame appends the rule + help bar shared by every state of the screen.
-func (m model) verifyFrame(body string) string {
-	help := helpBar(
+func (m model) verifyFrame(head, body string) string {
+	return m.layout(head, body, hrule(m.width)+"\n"+m.verifyHelp(), 0)
+}
+
+func (m model) verifyHelp() string {
+	return helpBar(m.width,
 		[2]string{"↑↓", "binary"},
 		[2]string{"⏎", "raw log"},
 		[2]string{"c", "cancel"},
 		[2]string{"esc", "back"},
 		[2]string{"q", "quit"},
 	)
-	return m.anchorBottom(body, hrule(m.width)+"\n"+help)
 }

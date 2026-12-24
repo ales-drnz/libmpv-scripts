@@ -104,6 +104,10 @@ const (
 	boxNA      = "·" // an unavailable target (not toggleable)
 )
 
+// cursorMark stands before the row under the cursor. The layout looks for it to
+// keep that row on screen.
+const cursorMark = "▷"
+
 // ── Tab bar ──────────────────────────────────────────────────────────────────
 var (
 	tabActiveStyle = lipgloss.NewStyle().
@@ -205,6 +209,22 @@ var topTabs = []tabDef{
 	{"Dependencies", "d"},
 }
 
+// tabStrip joins the cells of a strip after a prefix. When they are wider than
+// the terminal the prefix goes first, then the padding of the cells.
+func tabStrip(width int, prefix string, cells []string) string {
+	strip := lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+	if lipgloss.Width(prefix+strip) <= width {
+		return prefix + strip
+	}
+	if lipgloss.Width(strip) <= width {
+		return strip
+	}
+	for i, c := range cells {
+		cells[i] = strings.Replace(strings.Replace(c, "  ", " ", 1), "  ", " ", 1)
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+}
+
 // renderHeader draws the brand + the tab strip and a full-width rule beneath.
 // `active` is the current section; `focus` is the tab the selector cursor is
 // on (-1 when the cursor isn't in the tab strip). When `locked` is true the
@@ -232,10 +252,7 @@ func renderHeader(active, focus, width int, locked bool) string {
 			cells[i] = tabInactiveStyle.Render(label)
 		}
 	}
-	tabs := lipgloss.JoinHorizontal(lipgloss.Center, cells...)
-
-	bar := brand + "   " + tabs
-	return bar + "\n" + hrule(width)
+	return tabStrip(width, brand+"   ", cells) + "\n" + hrule(width)
 }
 
 // ── Counter badges (warnings / infos / errors during a build) ────────────────
@@ -273,13 +290,28 @@ func keyHint(key, action string) string {
 	return keyCapStyle.Render("["+key+"]") + " " + dimStyle.Render(action)
 }
 
-// helpBar joins key hints with plain spacing (no separator dots).
-func helpBar(pairs ...[2]string) string {
-	parts := make([]string, len(pairs))
-	for i, p := range pairs {
-		parts[i] = keyHint(p[0], p[1])
+// helpBar joins key hints with plain spacing (no separator dots), on as many
+// lines as the width asks for.
+func helpBar(width int, pairs ...[2]string) string {
+	const gap = "   "
+	var b strings.Builder
+	col := 0
+	for _, p := range pairs {
+		hint := keyHint(p[0], p[1])
+		w := lipgloss.Width(hint)
+		switch {
+		case col == 0:
+		case col+len(gap)+w > width:
+			b.WriteByte('\n')
+			col = 0
+		default:
+			b.WriteString(gap)
+			col += len(gap)
+		}
+		b.WriteString(hint)
+		col += w
 	}
-	return strings.Join(parts, "   ")
+	return b.String()
 }
 
 // progressBar renders a compact [████░░░░] done/total bar of the given width.
