@@ -8,7 +8,11 @@
 #     simulator and the Android emulators, on a Build started by a push to
 #     release/rN. The Summary job of the check writes that verdict in its
 #     check-result artifact, which this reads;
-#   - the newest run of the kit's own CI is green.
+#   - the newest run of the kit's own CI is green;
+#   - so is the newest run on that Build of each workflow of the kit for a
+#     system the check does not run on: the tvOS simulator, the Tizen and
+#     OpenHarmony emulators, and webOS under qemu. Each names its Build in
+#     its title.
 #
 # libmpv-r24 was published after nine green checks that had run the native
 # tests alone: green is not enough, the run has to be complete. And a green
@@ -84,6 +88,21 @@ elif [[ "${ci#* }" != success ]]; then
 else
   echo "CI of the kit at ${kit:0:8}: green, https://github.com/$kit_repo/actions/runs/${ci%% *}"
 fi
+
+# ── The other systems, in the kit ──────────────────────────────────────────
+
+for workflow in tvos tizen-emulator webos-headless ohos-emulator; do
+  last="$(gh api "repos/$kit_repo/actions/workflows/$workflow.yml/runs?head_sha=$kit&per_page=100" \
+    --jq "[.workflow_runs[] | select(.display_title | test(\"Build $build\\\\b\"))]
+          | sort_by(.created_at) | last // empty | \"\(.id) \(.conclusion // .status)\"")"
+  if [[ -z "$last" ]]; then
+    lacks "$workflow.yml of the kit never ran at ${kit:0:8} on Build $build: gh workflow run $workflow.yml -R $kit_repo --ref <branch at that commit> -f libmpv_scripts_run=$build"
+  elif [[ "${last#* }" != success ]]; then
+    lacks "The newest $workflow.yml of the kit at ${kit:0:8} on Build $build is not green (${last#* }): https://github.com/$kit_repo/actions/runs/${last%% *}"
+  else
+    echo "$workflow.yml of the kit at ${kit:0:8} on Build $build: green, https://github.com/$kit_repo/actions/runs/${last%% *}"
+  fi
+done
 
 if ((missing)); then
   echo "Build $build and the kit at ${kit:0:8} must not be published." >&2

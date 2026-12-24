@@ -27,6 +27,9 @@ case "$path" in
     [[ "$query" == *"head_sha="* ]] || { echo "fake gh: every commit asked" >&2; exit 99; }
     sha="${query#*head_sha=}"; sha="${sha%%&*}"
     body="$(cat "$FAKE/ci/$sha" 2> /dev/null || echo '{"workflow_runs":[]}')" ;;
+  */workflows/*.yml/runs)
+    name="${path%/runs}" sha="${query#*head_sha=}"
+    body="$(cat "$FAKE/other/${name##*/}-${sha%%&*}" 2> /dev/null || echo '{"workflow_runs":[]}')" ;;
   */actions/runs/*) body="$(cat "$FAKE/run/${path##*/}")" ;;
   */commits/*) [[ "${path#*/commits/}" == wip/x ]] || { echo '{"message":"No commit found"}'; exit 1; }
     body="{\"sha\":\"$(printf 'a%.0s' {1..40})\"}" ;;
@@ -44,7 +47,16 @@ export PATH="$TMP/bin:$PATH"
 
 A="$(printf 'a%.0s' {1..40})" B="$(printf 'b%.0s' {1..40})"
 failures=0
-new() { rm -rf "$FAKE"; mkdir -p "$FAKE"/{artifact,zip,ci,run}; }
+# Every other system is green on Build 77 and commit A, unless a test says
+# otherwise with other <workflow> <kit> <conclusion> <title>.
+new() {
+  rm -rf "$FAKE"; mkdir -p "$FAKE"/{artifact,zip,ci,run,other}
+  local w
+  for w in tvos tizen-emulator webos-headless ohos-emulator; do other "$w" "$A" success 'x, Build 77'; done
+}
+other() {
+  jq -n --arg c "$3" --arg t "$4" '{workflow_runs: [{id: 5, created_at: "2026-01-01T00:00:05Z", display_title: $t, conclusion: $c}]}' > "$FAKE/other/$1.yml-$2"
+}
 # check <artifact, also its time> <run> <conclusion> <kit> <counts> [complete] [build]
 check() {
   jq -n --argjson id "$1" --argjson run "$2" \
@@ -102,6 +114,13 @@ new; check 11 1 success "$A" true; ci "$A" success running
 gate "the kit's newest CI still runs" 1 "not green (in_progress)"
 new; check 11 1 success "$A" true; ci "$A" failure success
 gate "a green CI after a red one" 0 "actions/runs/12"
+
+new; check 11 1 success "$A" true; ci "$A" success; rm "$FAKE/other/tvos.yml-$A"
+gate "tvOS never ran" 1 "tvos.yml of the kit never ran at aaaaaaaa on Build 77"
+new; check 11 1 success "$A" true; ci "$A" success; other webos-headless "$A" success 'webOS, Build 778'
+gate "webOS on another Build" 1 "webos-headless.yml of the kit never ran at aaaaaaaa on Build 77"
+new; check 11 1 success "$A" true; ci "$A" success; other tizen-emulator "$A" failure 'Tizen, Build 77'
+gate "Tizen is red" 1 "The newest tizen-emulator.yml of the kit at aaaaaaaa on Build 77 is not green (failure)"
 
 got=0; bash "$ROOT/.github/ci/release_gate.sh" 77 > /dev/null 2>&1 || got=$?
 [[ $got -eq 2 ]] || { echo "FAIL: no kit commit given: want exit 2, got $got"; failures=$((failures + 1)); }
