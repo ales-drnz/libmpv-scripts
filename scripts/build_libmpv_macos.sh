@@ -145,7 +145,6 @@ build_for_arch() {
 
   local af; af="$(arch_flags)"
   CFLAGS="$af -Oz" apple_build_zlib
-  AR=ar RANLIB=ranlib CFLAGS="$af -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
   CFLAGS="$af -Oz" cross_build_xz
 
   # libplacebo: headers required by mpv csputils.h unconditionally.

@@ -27,7 +27,6 @@ export ZLIB_VERSION="${ZLIB_VERSION:-1.4}"
 export XZ_VERSION="${XZ_VERSION:-5.8.5}"
 # libxml2: only pulled in by ffmpeg's DASH and IMF demuxers.
 export LIBXML2_VERSION="${LIBXML2_VERSION:-2.15.4}"
-export BZIP2_VERSION="${BZIP2_VERSION:-1.0.8}"
 
 # ── Audio DSP ─────────────────────────────────────────────────────────────────
 # rubberband 4.0.0 backs ffmpeg's `arubberband` filter. Its source uses an

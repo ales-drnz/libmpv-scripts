@@ -154,7 +154,7 @@ build_mpv() {
   # 1.2.4 is not promised by every OHOS loader. The libs with the prefix's
   # dir: meson's own checks (find_library of ohaudio) link with them too.
   wrapped_build_mpv ohos "-static-libstdc++ -static-libgcc" "$(mpv_lld_size_ldflags)" \
-    "-L$PREFIX/lib -lssl -lcrypto -lxml2 -lbz2 -llzma" \
+    "-L$PREFIX/lib -lssl -lcrypto -lxml2 -llzma" \
     -Dohaudio=enabled -Dalsa=disabled -Dpulse=disabled -Dpipewire=disabled
 }
 

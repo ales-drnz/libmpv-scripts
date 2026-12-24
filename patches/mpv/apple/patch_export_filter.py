@@ -8,7 +8,7 @@ libmpv `library()` call in mpv's meson.build so the resulting libmpv.dylib
 exposes only the public mpv_* C API. Also adds explicit static-archive
 references for transitive ffmpeg dependencies whose `Libs.private` is
 not picked up by meson's pkg-config call (no `--static`) — openssl,
-libxml2, bzip2, xz/lzma.
+libxml2, xz/lzma.
 
 Why a source patch instead of `c_link_args` from a meson native-file:
 the `library()` invocation hard-codes
@@ -45,7 +45,7 @@ def apply(p, exports, prefix):
     # Resolve transitive static archives by absolute path so the linker
     # pulls them in regardless of the meson `library()` -L search path.
     archives = []
-    for name in ("ssl", "crypto", "xml2", "bz2", "lzma"):
+    for name in ("ssl", "crypto", "xml2", "lzma"):
         a = prefix / "lib" / f"lib{name}.a"
         if not a.exists():
             p.fail(f"missing archive: {a}")

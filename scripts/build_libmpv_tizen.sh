@@ -159,7 +159,7 @@ build_mpv() {
   # libgcc and libstdc++ (libplacebo) linked in: the library needs only glibc
   # and the two audio APIs of the system.
   wrapped_build_mpv tizen "-static-libgcc -static-libstdc++" "$(mpv_lld_size_ldflags)" \
-    "-lssl -lcrypto -lxml2 -lbz2 -llzma" \
+    "-lssl -lcrypto -lxml2 -llzma" \
     -Dtizen-audio=enabled -Dalsa=disabled -Dpulse=disabled -Dpipewire=disabled
 }
 

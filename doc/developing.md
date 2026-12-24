@@ -206,8 +206,7 @@ functions of `scripts/shared/_elf.sh`:
 
 - `hardening_cflags`: `-fstack-protector-strong` and `-D_FORTIFY_SOURCE=2`.
   It is in the `CFLAGS` and `CXXFLAGS` every dependency reads, in FFmpeg's
-  `--extra-cflags` and in mpv's `-Dc_args`. A dependency built with a
-  `CFLAGS` of its own (bzip2) adds it by hand.
+  `--extra-cflags` and in mpv's `-Dc_args`.
 - `hardening_ldflags`: `-Wl,-z,relro,-z,now,-z,noexecstack`, in mpv's link
   arguments: full RELRO, so the GOT is read-only once the library is loaded.
 

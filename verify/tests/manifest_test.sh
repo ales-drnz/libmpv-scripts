@@ -473,7 +473,7 @@ trees() {
   (
     source "$ROOT/scripts/shared/_versions.sh"
     s="$1"
-    for t in "zlib-$ZLIB_VERSION" "bzip2-$BZIP2_VERSION" "xz-$XZ_VERSION" \
+    for t in "zlib-$ZLIB_VERSION" "xz-$XZ_VERSION" \
              "libxml2-$LIBXML2_VERSION" "openssl-$OPENSSL_VERSION" \
              "speexdsp-SpeexDSP-$SPEEXDSP_VERSION" "pipewire-$PIPEWIRE_VERSION" libplacebo-git \
              libsmb2 "rubberband-$RUBBERBAND_VERSION"; do

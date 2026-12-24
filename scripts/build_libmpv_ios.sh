@@ -218,7 +218,6 @@ build_slice() {
   # Order: base → audio → core
   local machine=(--cross-file="$(write_ios_cross "$sdk" "$arch")" --native-file="$(write_native_file)")
   CFLAGS="$cf -Oz" apple_build_zlib
-  AR=ar RANLIB=ranlib CFLAGS="$cf -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
   CFLAGS="$cf -Oz" cross_build_xz
   CFLAGS="$cf -O2" apple_build_speexdsp
   # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).

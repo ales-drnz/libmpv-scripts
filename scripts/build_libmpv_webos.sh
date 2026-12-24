@@ -136,7 +136,7 @@ build_mpv() {
   # libgcc linked in: the library needs glibc, ALSA and the system's libstdc++
   # (libplacebo). GNU ld links, so no lld flags.
   wrapped_build_mpv webos "-static-libgcc" "" \
-    "-lssl -lcrypto -lxml2 -lbz2 -llzma" \
+    "-lssl -lcrypto -lxml2 -llzma" \
     -Dalsa=enabled -Dpulse=disabled -Dpipewire=disabled
 }
 

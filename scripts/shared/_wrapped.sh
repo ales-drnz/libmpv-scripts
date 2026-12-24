@@ -115,7 +115,6 @@ EOF
 # audio client stubs: the audio output of each target is a system library.
 wrapped_build_deps() {
   CFLAGS="$CFLAGS -Os" cross_build_zlib
-  CFLAGS="-Os -fPIC -D_FILE_OFFSET_BITS=64 $HARD_EXTRA" cross_build_bzip2
   CFLAGS="$CFLAGS -Os" cross_build_xz
   cross_build_speexdsp
   cross_build_libplacebo

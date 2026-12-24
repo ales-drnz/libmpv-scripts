@@ -126,7 +126,7 @@ check_toolchain() {
 #   autotools → $CROSS_AUTOTOOLS_HOST (--host=…)
 #   cmake     → -DCMAKE_TOOLCHAIN_FILE=$CROSS_CMAKE_FILE
 #   meson     → --cross-file=$CROSS_MESON_FILE
-# The deps other targets build the same way (zlib, bzip2, xz, libxml2,
+# The deps other targets build the same way (zlib, xz, libxml2,
 # speexdsp, rubberband, libplacebo, libsmb2, FFmpeg, mpv) are the
 # cross_build_* of _deps.sh; the audio stubs are in _linux_audio.sh.
 # =============================================================================
@@ -167,10 +167,10 @@ build_mpv() {
   #   --version-script        export only mpv_*
   #   --no-undefined          fail link if any symbol unresolved (catches
   #                           any future transitive-dep leak instantly)
-  #   -lssl/-lcrypto, -lxml2, -lbz2, -llzma —
+  #   -lssl/-lcrypto, -lxml2, -llzma —
   #     ffmpeg's libavformat.a / libavcodec.a contain references to these
   #     (TLS via openssl, DASH/IMF demuxer via libxml2, matroska/avi
-  #     compression via bz2 + lzma). They live in libavformat.pc's
+  #     compression via lzma). They live in libavformat.pc's
   #     Libs.private, but meson's `dependency()` calls pkg-config WITHOUT
   #     --static by default, so Libs.private is never emitted. Without
   #     these explicit -l flags the symbols become UND in libmpv.so and
@@ -192,7 +192,7 @@ build_mpv() {
     ld_args="$hard_ld -flto-partition=one -Wl,--gc-sections,--exclude-libs=ALL,--no-undefined$(mpv_elf_size_ldflags none)$(mpv_soname_ldflags)"
     [[ "${VIS_HIDDEN:-1}" != "0" ]] && \
       ld_args="$ld_args,--version-script=${SCRIPT_DIR}/shared/mpv.ver"
-    local extra_libs="-lssl -lcrypto -lxml2 -lbz2 -llzma"
+    local extra_libs="-lssl -lcrypto -lxml2 -llzma"
     link_extra+=("-Dc_link_args=$ld_args $extra_libs")
     link_extra+=("-Dcpp_link_args=$ld_args $extra_libs")
   else
@@ -285,11 +285,9 @@ main() {
   mkdir -p "$BUILD_DIR/src" "$BUILD_DIR/build" "$PREFIX/include" "$PREFIX/lib"
 
   # The compression deps take -Os on top of the global flags (the last -O
-  # wins), keeping the LTO, visibility and section flags; bzip2 has no
-  # configure and takes its whole CFLAGS. DSP and crypto deps (openssl,
-  # rubberband in the GPL build) keep -O2.
+  # wins), keeping the LTO, visibility and section flags. DSP and crypto
+  # deps (openssl, rubberband in the GPL build) keep -O2.
   CFLAGS="$CFLAGS -Os" cross_build_zlib
-  CFLAGS="-Os -fPIC -D_FILE_OFFSET_BITS=64 $HARD_EXTRA" cross_build_bzip2
   CFLAGS="$CFLAGS -Os" cross_build_xz
   build_audio_stubs
 

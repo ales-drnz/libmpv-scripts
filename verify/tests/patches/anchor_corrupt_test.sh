@@ -82,7 +82,7 @@ ROOT, MPV, FFMPEG, T = map(Path, sys.argv[1:5])
 P = ROOT / 'patches'
 PREFIX = T / 'prefix'
 (PREFIX / 'lib').mkdir(parents=True)
-for a in ('ssl', 'crypto', 'xml2', 'bz2', 'lzma'):
+for a in ('ssl', 'crypto', 'xml2', 'lzma'):
     (PREFIX / 'lib' / f'lib{a}.a').write_bytes(b'')
 
 # The shared mpv patches in the order of apply_mpv_patches_common, which

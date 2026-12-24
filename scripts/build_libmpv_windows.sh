@@ -136,7 +136,6 @@ export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 build_deps() {
   cross_build_zlib
-  CFLAGS="$CFLAGS_COMMON" cross_build_bzip2
   CFLAGS="$CFLAGS_COMMON" cross_build_xz
   CFLAGS="$CFLAGS_COMMON" cross_build_speexdsp speexdsp_stdint
   # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).
@@ -271,7 +270,7 @@ build_mpv() {
   # Layered order (left → right means consumer → provider):
   #   media:      libplacebo, libsmb2, libxml2, libspeexdsp (and librubberband
   #               in the GPL build)
-  #   compression: zlib, bz2, lzma
+  #   compression: zlib, lzma
   #   tls:        openssl (ssl + crypto)
   #   threading + winsock: winpthread, ws2_32 (libsmb2)
   #   Windows system libs: avrt, dwmapi, gdi32, …
@@ -283,7 +282,7 @@ build_mpv() {
   fi
   WIN_USR_LIBS="-Wl,--start-group \
     -lplacebo ${_rubberband_lib}-lsmb2 -lxml2 -lspeexdsp \
-    -lz -lbz2 -llzma \
+    -lz -llzma \
     -lssl -lcrypto \
     -Wl,--end-group"
   # -luxtheme: w32_common.c calls SetWindowTheme. GNU ld GCs the dead win32-VO

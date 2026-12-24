@@ -63,7 +63,7 @@ done
 check $? "a tool that cannot read the library stops the build"
 
 lic='write_licenses() { echo "$@"; }; write_library_licenses linux-x86_64 /src mpv=mpv-a pipewire'
-base='linux-x86_64 /src mpv=mpv-a ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp pipewire'
+base='linux-x86_64 /src mpv=mpv-a ffmpeg openssl libplacebo libxml2 zlib xz speexdsp pipewire'
 run DISABLED_PATCHES= -- "$lic" && [[ "$(cat "$TMP/out")" == "$base libsmb2" ]]
 check $? "licenses: what every library links, what this one adds, and libsmb2"
 run DISABLED_PATCHES=libsmb2 LIBMPV_GPL=1 -- "$lic" && [[ "$(cat "$TMP/out")" == "$base rubberband" ]]

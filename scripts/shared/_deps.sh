@@ -54,24 +54,6 @@ cross_build_zlib() {
 # (Android, iOS), so the autotools deps clean them before configure: a
 # slice whose config.h comes out the same would otherwise keep the objects
 # of the one before. On a fresh tree the clean finds no Makefile.
-#
-# bzip2 has no configure: its Makefile takes the toolchain and CFLAGS as
-# arguments.
-cross_build_bzip2() {
-  [[ -f "$CROSS_PREFIX_DIR/lib/libbz2.a" ]] && return
-  local src="$CROSS_BUILD_DIR/src/bzip2-$BZIP2_VERSION.tar.gz"
-  download "https://sourceware.org/pub/bzip2/bzip2-${BZIP2_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$CROSS_BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make clean 2>/dev/null || true
-  make CC="$CC" AR="$AR" RANLIB="$RANLIB" \
-       -j"$JOBS" CFLAGS="$CFLAGS" libbz2.a
-  install -m 644 libbz2.a "$CROSS_PREFIX_DIR/lib/"
-  install -m 644 bzlib.h  "$CROSS_PREFIX_DIR/include/"
-  popd >/dev/null
-  cross_ok bzip2
-}
-
 cross_build_xz() {
   [[ -f "$CROSS_PREFIX_DIR/lib/liblzma.a" ]] && return
   local src="$CROSS_BUILD_DIR/src/xz-$XZ_VERSION.tar.gz"

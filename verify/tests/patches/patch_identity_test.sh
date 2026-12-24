@@ -37,7 +37,7 @@ export PYTHONDONTWRITEBYTECODE=1
 # A prefix with the archives patch_export_filter.py checks for.
 PREFIX="$T/prefix"
 mkdir -p "$PREFIX/lib"
-for a in ssl crypto xml2 bz2 lzma; do : > "$PREFIX/lib/lib$a.a"; done
+for a in ssl crypto xml2 lzma; do : > "$PREFIX/lib/lib$a.a"; done
 EXPORTS="$ROOT/scripts/shared/mpv.exports"
 
 # steps <patches root> <kind> <dir> <disabled>: the patch steps of one build,

@@ -63,15 +63,6 @@ func dependencyCatalog() []Dep {
 			Purpose:  "LZMA compression (ffmpeg)",
 			URL:      "https://tukaani.org/xz/",
 		},
-		{
-			Name:     "bzip2",
-			EnvVar:   "BZIP2_VERSION",
-			Version:  "1.0.8",
-			License:  "bzip2",
-			Category: "Compression",
-			Purpose:  "bzip2 compression",
-			URL:      "https://sourceware.org/bzip2/",
-		},
 
 		// Text / XML / i18n
 		{

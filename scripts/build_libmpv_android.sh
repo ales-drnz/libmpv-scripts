@@ -133,7 +133,6 @@ build_abi() {
   # The size pass of the compression deps is -Oz here, after the LTO,
   # visibility and section flags of the other deps.
   CFLAGS="$CFLAGS -Oz" cross_build_zlib AR="$AR" ARFLAGS="rc" RANLIB="$RANLIB"
-  CFLAGS="$CFLAGS -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
   CFLAGS="$CFLAGS -Oz" cross_build_xz
   CFLAGS="-O2 -fPIC" cross_build_speexdsp
   # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).

@@ -205,7 +205,7 @@ def v(name):
 SPDX = {
     "mpv": "GPL-2.0-or-later" if gpl else "LGPL-2.1-or-later",
     "ffmpeg": "GPL-3.0-or-later" if gpl else "LGPL-3.0-or-later",
-    "openssl": "Apache-2.0", "libxml2": "MIT", "zlib": "Zlib", "bzip2": "bzip2-1.0.6",
+    "openssl": "Apache-2.0", "libxml2": "MIT", "zlib": "Zlib",
     "xz": "0BSD", "speexdsp": "BSD-3-Clause",
     "pipewire": "MIT", "libplacebo": "LGPL-2.1-or-later", "libsmb2": "LGPL-2.1-or-later",
     "rubberband": "GPL-2.0-or-later", "mozilla-ca": "MPL-2.0",
@@ -252,7 +252,7 @@ VERSION = {"mpv": "MPV_VERSION", "ffmpeg": "FFMPEG_VERSION", "libplacebo": "LIBP
            "libsmb2": "LIBSMB2_VERSION", "pipewire": "PIPEWIRE_VERSION",
            "speexdsp": "SPEEXDSP_VERSION", "openssl": "OPENSSL_VERSION",
            "libxml2": "LIBXML2_VERSION", "zlib": "ZLIB_VERSION", "xz": "XZ_VERSION",
-           "bzip2": "BZIP2_VERSION", "rubberband": "RUBBERBAND_VERSION"}
+           "rubberband": "RUBBERBAND_VERSION"}
 
 def text_of(path):
     data = path.read_bytes()
@@ -425,7 +425,7 @@ PY
 # mpv component: mpv, or mpv=<tree> where the tree has another name.
 write_library_licenses() {
   local target="$1" src="$2" mpv="$3"; shift 3
-  local licenses=("$mpv" ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp "$@")
+  local licenses=("$mpv" ffmpeg openssl libplacebo libxml2 zlib xz speexdsp "$@")
   patch_on libsmb2 && licenses+=(libsmb2)
   gpl_build && licenses+=(rubberband)
   write_licenses "$target" "$src" "${licenses[@]}"
