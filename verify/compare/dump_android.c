@@ -47,7 +47,8 @@ static void put(FILE *out, void *h, const char *property)
     m_free(v);
 }
 
-static void play(FILE *out, const char *path, const char *af, char *option)
+/* Whether it played something. */
+static int play(FILE *out, const char *path, const char *af, char *option)
 {
     const char *pcm = "out.pcm";
     remove(pcm);
@@ -69,7 +70,7 @@ static void play(FILE *out, const char *path, const char *af, char *option)
     } else {
         m_command(h, (const char *[]){"loadfile", path, NULL});
         for (;;) {
-            event *e = m_wait(h, 30);
+            event *e = m_wait(h, 120);
             if (e->id == 0)
                 break;
             if (e->id == 7) {
@@ -88,6 +89,7 @@ static void play(FILE *out, const char *path, const char *af, char *option)
     if (f)
         fclose(f);
     fprintf(out, "%s %ld %016llx", end, bytes, (unsigned long long)hash);
+    return bytes > 0;
 }
 
 int main(int argc, char **argv)
@@ -143,7 +145,14 @@ int main(int argc, char **argv)
         for (int i = 0; i < 4; i++)
             field[i] = rest ? strsep(&rest, "\t") : "";
         fprintf(out, "%s\t", field[0]);
-        play(out, field[1], field[2], field[3]);
+        /* The network of a phone that just booted comes up late. */
+        long at = ftell(out);
+        for (int tries = strcmp(field[0], "https") ? 1 : 10; !play(out, field[1], field[2], field[3]) && --tries;) {
+            sleep(3);
+            fseek(out, at, SEEK_SET);
+        }
+        fflush(out);
+        ftruncate(fileno(out), ftell(out));
         fputc('\n', out);
         fflush(out);
     }

@@ -135,7 +135,7 @@ class Mpv:
         self.lib.mpv_command(h, (C.c_char_p * 3)(b'loadfile', path.encode(), None))
         end = 'timeout'
         while True:
-            event = self.lib.mpv_wait_event(h, 30).contents
+            event = self.lib.mpv_wait_event(h, 120).contents
             if event.id == 0:
                 break
             if event.id == 7:
