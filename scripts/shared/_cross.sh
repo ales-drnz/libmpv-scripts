@@ -426,21 +426,6 @@ cross_build_xz() {
   cross_ok xz
 }
 
-# expat: fontconfig's XML parser, in the font stack only.
-cross_build_expat() {
-  [[ -f "$CROSS_PREFIX_DIR/lib/libexpat.a" ]] && return
-  local src="$CROSS_BUILD_DIR/src/expat-$LIBEXPAT_VERSION.tar.bz2"
-  download "https://github.com/libexpat/libexpat/releases/download/R_$(echo "$LIBEXPAT_VERSION" | tr . _)/expat-${LIBEXPAT_VERSION}.tar.bz2" "$src"
-  local dir; dir="$(extract "$src" "$CROSS_BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make distclean 2>/dev/null || make clean 2>/dev/null || true
-  ./configure $CROSS_AUTOTOOLS_HOST --prefix="$CROSS_PREFIX_DIR" --enable-static --disable-shared \
-    --without-docbook --without-examples --without-tests
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  cross_ok expat
-}
-
 # libxml2: FFmpeg's DASH demuxer.
 cross_build_libxml2() {
   [[ -f "$CROSS_PREFIX_DIR/lib/libxml2.a" ]] && return

@@ -33,7 +33,7 @@
 #       (audio-spdif passthrough) and the httpproxy, https and tls protocols
 #   7.  No forbidden video decoders (audio-only invariant)
 #  7b.  Adaptive feature presence — cross-checks the binary against the
-#       current Settings ▸ Patches strip selection (swscale / libass+fonts /
+#       current Settings ▸ Patches strip selection (swscale /
 #       GPU-render / Windows icon present iff NOT stripped), and asserts the
 #       always-on audio-path features (HTTPS/TLS, DASH, OpenSSL,
 #       SMB2-when-enabled, embedded-CA-bundle-when-enabled). Catches a strip
@@ -45,7 +45,7 @@
 #       match. The GPL build asserts the opposite.
 #   8.  External runtime dependency list (informative)
 #   9.  Embedded dep VERSIONS match scripts/shared/_versions.sh — catches the
-#       classic "I bumped harfbuzz in _versions.sh but the build cache held
+#       classic "I bumped libxml2 in _versions.sh but the build cache held
 #       the old binary" drift
 #  10.  Mpv API surface hash (sorted mpv_* names → SHA-256/12) — must be
 #       IDENTICAL across all the binaries, 13 in a release (otherwise the

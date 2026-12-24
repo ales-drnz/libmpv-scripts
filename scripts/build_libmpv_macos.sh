@@ -156,23 +156,6 @@ build_for_arch() {
   AR=ar RANLIB=ranlib CFLAGS="$af -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
   CFLAGS="$af -Oz" cross_build_xz
 
-  # Font stack — built ONLY when libass is kept (strip_libass disabled in
-  # Settings ▸ Patches). By default patch_strip_libass.py removes libass from
-  # mpv entirely, so the libass/freetype/harfbuzz/fontconfig/fribidi/expat/libpng
-  # chain is unreferenced and skipped (libpng + expat are font-only on macOS —
-  # only freetype consumes libpng via -DPNG_ROOT; nothing else links expat). When
-  # the user restores libass, mpv re-detects it via pkg-config.
-  if ! libass_stripped; then
-    CFLAGS="$af -O2" cross_build_expat
-    build_libpng         "$PREFIX"
-    build_freetype       "$PREFIX"
-    build_fribidi        "$PREFIX"
-    build_harfbuzz       "$PREFIX"
-    build_freetype_round2 "$PREFIX"
-    build_fontconfig     "$PREFIX"
-    build_libass         "$PREFIX"
-  fi
-
   # libplacebo: headers required by mpv csputils.h unconditionally.
   # Built minimal — no vulkan/shaderc/d3d11/opengl.
   apple_build_libplacebo $(write_meson_native "$PREFIX")
@@ -202,186 +185,6 @@ build_for_arch() {
 # =============================================================================
 # Single library builds
 # =============================================================================
-
-build_libpng() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libpng.a" ]] && { ok "libpng already compiled"; return; }
-  log "Build libpng $LIBPNG_VERSION..."
-  local src="$BUILD_DIR/src/libpng-$LIBPNG_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  CFLAGS="$(arch_flags) -O2" \
-  LDFLAGS="$(arch_flags)" \
-  ./configure --prefix="$prefix" --host="$(apple_host "$ARCH")" \
-    --enable-static --disable-shared \
-    --with-zlib-prefix="$prefix"
-  make -j"$JOBS"
-  make install
-  popd >/dev/null
-  ok "libpng ✓"
-}
-
-build_freetype() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libfreetype.a" ]] && { ok "freetype already compiled"; return; }
-  log "Build freetype $FREETYPE_VERSION [round 1 — without harfbuzz]..."
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/freetype/freetype-${FREETYPE_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/freetype-r1"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="12.0" \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DFT_DISABLE_HARFBUZZ=ON \
-    -DFT_DISABLE_BROTLI=ON \
-    -DFT_DISABLE_BZIP2=OFF \
-    -DFT_REQUIRE_ZLIB=ON \
-    -DFT_REQUIRE_PNG=ON \
-    -DZLIB_ROOT="$prefix" \
-    -DPNG_ROOT="$prefix" \
-    -GNinja
-  ninja -j"$JOBS"
-  ninja install
-  popd >/dev/null
-  ok "freetype round1 ✓"
-}
-
-build_fribidi() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libfribidi.a" ]] && { ok "fribidi already compiled"; return; }
-  log "Build fribidi $FRIBIDI_VERSION..."
-  local src="$BUILD_DIR/src/fribidi-$FRIBIDI_VERSION.tar.xz"
-  download "https://github.com/fribidi/fribidi/releases/download/v${FRIBIDI_VERSION}/fribidi-${FRIBIDI_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fribidi"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  meson setup "$dir" \
-    --prefix="$prefix" \
-    --buildtype=release \
-    --default-library=static \
-    -Ddocs=false \
-    -Dtests=false \
-    $(write_meson_native "$prefix")
-  ninja -j"$JOBS"
-  ninja install
-  popd >/dev/null
-  ok "fribidi ✓"
-}
-
-build_harfbuzz() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libharfbuzz.a" ]] && { ok "harfbuzz already compiled"; return; }
-  log "Build harfbuzz $HARFBUZZ_VERSION..."
-  # The archive of the tag, as on Windows: the pin of _sources.sha256. Its
-  # tree is the one of the release tarball (compared for 14.2.0).
-  local src="$BUILD_DIR/src/harfbuzz-$HARFBUZZ_VERSION.tar.gz"
-  download "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/${HARFBUZZ_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/harfbuzz"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  meson setup "$dir" \
-    --prefix="$prefix" \
-    --buildtype=release \
-    --default-library=static \
-    -Dfreetype=enabled \
-    -Dglib=disabled \
-    -Dgobject=disabled \
-    -Dicu=disabled \
-    -Dtests=disabled \
-    -Ddocs=disabled \
-    $(write_meson_native "$prefix")
-  ninja -j"$JOBS"
-  ninja install
-  popd >/dev/null
-  ok "harfbuzz ✓"
-}
-
-build_freetype_round2() {
-  local prefix="$1"
-  local sentinel="$prefix/lib/freetype_harfbuzz_done"
-  [[ -f "$sentinel" ]] && { ok "freetype round2 already compiled"; return; }
-  log "Build freetype $FREETYPE_VERSION [round 2 — with harfbuzz]..."
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  rm -rf "$BUILD_DIR/build/freetype-r1"
-  local bdir="$BUILD_DIR/build/freetype-r2"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="12.0" \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DFT_DISABLE_HARFBUZZ=OFF \
-    -DFT_DISABLE_BROTLI=ON \
-    -DFT_REQUIRE_HARFBUZZ=ON \
-    -DFT_REQUIRE_ZLIB=ON \
-    -DFT_REQUIRE_PNG=ON \
-    -DZLIB_ROOT="$prefix" \
-    -DPNG_ROOT="$prefix" \
-    -DHarfBuzz_DIR="$prefix/lib/cmake/harfbuzz" \
-    -GNinja
-  ninja -j"$JOBS"
-  ninja install
-  touch "$sentinel"
-  popd >/dev/null
-  ok "freetype round2 ✓"
-}
-
-build_fontconfig() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libfontconfig.a" ]] && { ok "fontconfig already compiled"; return; }
-  log "Build fontconfig $FONTCONFIG_VERSION..."
-  local src="$BUILD_DIR/src/fontconfig-$FONTCONFIG_VERSION.tar.xz"
-  download "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/${FONTCONFIG_VERSION}/fontconfig-${FONTCONFIG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fontconfig"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  meson setup "$dir" \
-    --prefix="$prefix" \
-    --buildtype=release \
-    --default-library=static \
-    -Dtests=disabled \
-    -Dtools=disabled \
-    -Ddoc=disabled \
-    $(write_meson_native "$prefix")
-  ninja -j"$JOBS"
-  ninja install
-  popd >/dev/null
-  ok "fontconfig ✓"
-}
-
-build_libass() {
-  local prefix="$1"
-  [[ -f "$prefix/lib/libass.a" ]] && { ok "libass already compiled"; return; }
-  log "Build libass $LIBASS_VERSION..."
-  local src="$BUILD_DIR/src/libass-$LIBASS_VERSION.tar.gz"
-  download "https://github.com/libass/libass/releases/download/${LIBASS_VERSION}/libass-${LIBASS_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  CFLAGS="$(arch_flags) -O2" \
-  LDFLAGS="$(arch_flags) -L$prefix/lib" \
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
-  ./configure --prefix="$prefix" --host="$(apple_host "$ARCH")" \
-    --enable-static --disable-shared \
-    --disable-require-system-font-provider \
-    --with-pic                            \
-    --enable-asm
-  make -j"$JOBS"
-  make install
-  popd >/dev/null
-  ok "libass ✓"
-}
 
 build_libsmb2() {
   local prefix="$1"
@@ -598,7 +401,7 @@ verify_dylib() {
   if [[ "${VIS_HIDDEN:-1}" != "0" && "$total_syms" -gt 200 ]]; then
     die "Export-filter regression: expected ~60 exported symbols with" \
         "VIS_HIDDEN=1 but got $total_syms. The dylib is leaking internal /" \
-        "ffmpeg / libass symbols that clash with other Flutter plugins —" \
+        "ffmpeg symbols that clash with other Flutter plugins —" \
         "verify patch_export_filter.py applied and the exports list bound" \
         "into the final ld64 link."
   fi

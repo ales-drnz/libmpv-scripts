@@ -162,7 +162,7 @@ apply_mpv_patches_common() {
   # git history, so mpv's version.h falls back to this file: "v0.41.0+r25".
   printf '%s+%s\n' "$MPV_VERSION" "$LIBMPV_RELEASE" > "$mpv_dir/MPV_VERSION"
   # Build infrastructure (libplacebo + libass made required:false) — never gated.
-  # MUST run before strip_libass/strip_mpv_dead, which both assume this form.
+  # MUST run before strip_libass and strip_mpv_dead, which both assume this form.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/shared/patch_optional_deps.py" "$mpv_dir/meson.build"
   # The property seam of player/command.c, never gated either. Every patch
   # below that adds a property writes its headers, getters and table entries
@@ -192,22 +192,10 @@ apply_mpv_patches_common() {
     warn "Keeping libswscale (strip_swscale or strip_mpv_dead disabled)"
   fi
 
-  # strip_libass: fully remove libass (subtitle/OSD text render). Stubs the
-  # osd_libass/ass_mp/sd_ass symbols so the core still links, and lets the
-  # per-platform script drop the whole font chain (freetype/harfbuzz/fontconfig/
-  # fribidi/unibreak/expat/png) — gated there on the SAME libass_stripped().
-  # Coupled to strip_mpv_dead (see libass_stripped()): if the user disabled
-  # strip_libass alone we still apply it (libass needs the subtitle infra
-  # strip_mpv_dead removed) and warn. Idempotent; operates on the whole mpv tree.
-  if libass_stripped; then
-    if ! patch_on strip_libass; then
-      warn "libass still stripped: it needs the subtitle infra (lavc_conv/sd_filter/draw_bmp) that strip_mpv_dead removes — disable strip_mpv_dead too to restore subtitles."
-    fi
-    python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/shared/patch_strip_libass.py" "$mpv_dir"
-    record_patch strip_libass
-  else
-    warn "Skipping disabled patch: strip_libass (libass kept — strip_mpv_dead also disabled)"
-  fi
+  # strip_libass: no libass (subtitle and OSD text), stubbed so that the core
+  # still links. Required, not a toggle: no build has its font libraries.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/shared/patch_strip_libass.py" "$mpv_dir"
+  record_patch strip_libass
 
   # strip_mpv_dead: strip dead mpv subsystems unused by an audio-only consumer —
   # the GPU/shader render stack (vo_gpu/vo_gpu_next + video/out/gpu/* — unlocks

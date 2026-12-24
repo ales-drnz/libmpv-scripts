@@ -45,7 +45,7 @@
 #   VIS_HIDDEN=0          (export every internal symbol; default hides them)
 #
 # Note: libmpv ships as a dynamic framework with all its transitive deps
-#       (ffmpeg, libplacebo, libass, …) linked statically INTO the dylib.
+#       (ffmpeg, libplacebo, …) linked statically INTO the dylib.
 #       Only the public mpv_* C API is exported (via patch_export_filter).
 #       Same dependency versions as build_libmpv_macos.sh.
 # =============================================================================
@@ -194,18 +194,6 @@ build_slice() {
   export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
 
   mkdir -p "$prefix/lib/pkgconfig"
-  cat > "$prefix/lib/pkgconfig/iconv.pc" << EOF
-prefix=/usr
-exec_prefix=\${prefix}
-libdir=\${exec_prefix}/lib
-includedir=\${prefix}/include
-
-Name: iconv
-Description: Character encoding conversion library
-Version: 1.11
-Libs: -liconv
-Cflags: -I\${includedir}
-EOF
 
   local cf; cf="$(cflags_for "$sdk" "$arch")"
   # $(dep_unwind_cflags): C++-safe .eh_frame trim, shared across all deps
@@ -234,25 +222,11 @@ EOF
 
   log "═══ Slice: $sdk / $arch ═══"
 
-  # Order: base → [font] → audio → core
-  # Font chain — built ONLY when libass is kept (strip_libass disabled in
-  # Settings ▸ Patches). By default libass is stripped from mpv
-  # (patch_strip_libass.py), so freetype/harfbuzz/fontconfig/fribidi/libass —
-  # plus their font-only deps expat + libpng — are unreferenced and skipped.
+  # Order: base → audio → core
   local machine=(--cross-file="$(write_ios_cross "$sdk" "$arch")" --native-file="$(write_native_file)")
   CFLAGS="$cf -Oz" apple_build_zlib
   AR=ar RANLIB=ranlib CFLAGS="$cf -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
   CFLAGS="$cf -Oz" cross_build_xz
-  if ! libass_stripped; then
-    CFLAGS="$cf -O2" cross_build_expat
-    slice_libpng     "$sdk" "$arch" "$prefix" "$cf"
-    slice_freetype   "$sdk" "$arch" "$prefix" "$cf"
-    slice_fribidi    "$sdk" "$arch" "$prefix" "$cf"
-    slice_harfbuzz   "$sdk" "$arch" "$prefix" "$cf"
-    slice_freetype2  "$sdk" "$arch" "$prefix" "$cf"
-    slice_fontconfig "$sdk" "$arch" "$prefix" "$cf"
-    slice_libass     "$sdk" "$arch" "$prefix" "$cf"
-  fi
   CFLAGS="$cf -O2" apple_build_speexdsp
   # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).
   if gpl_build; then
@@ -266,210 +240,7 @@ EOF
   slice_mpv        "$sdk" "$arch" "$prefix" "$cf"
 }
 
-# ── Helper: static cmake build ──────────────────────────────────────────────
-cmake_static() {
-  local sdk="$1" arch="$2" prefix="$3" srcdir="$4"; shift 4
-  local bdir="$BUILD_DIR/build/$(basename "$srcdir")-${sdk}-${arch}"
-  mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$srcdir" \
-    -DCMAKE_OSX_ARCHITECTURES="$arch" \
-    -DCMAKE_OSX_SYSROOT="$(sdk_path "$sdk")" \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" \
-    -DCMAKE_SYSTEM_NAME="$CMAKE_SYSTEM" \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_SHARED_LIBS=OFF \
-    "$@" \
-    -GNinja
-  ninja -j"$JOBS"
-  ninja install
-  popd >/dev/null
-}
-
 # ── Libraries (pattern: check sentinel → build) ───────────────────────
-
-slice_libpng() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libpng.a" ]] && return
-  log "libpng ($sdk/$arch)..."
-  local src="$BUILD_DIR/src/libpng-$LIBPNG_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make distclean 2>/dev/null || make clean 2>/dev/null || true
-  local host="aarch64-apple-darwin"
-  [[ "$arch" == "x86_64" ]] && host="x86_64-apple-darwin"
-
-  CFLAGS="$cf -O2" LDFLAGS="$cf" ./configure --prefix="$prefix" --host="$host" --enable-static --disable-shared
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  ok "libpng ($sdk/$arch) ✓"
-}
-
-slice_freetype() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libfreetype.a" ]] && return 0
-  log "freetype r1 ($sdk/$arch)..."
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/freetype/freetype-${FREETYPE_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  cmake_static "$sdk" "$arch" "$prefix" "$dir" \
-    -DFT_DISABLE_HARFBUZZ=ON \
-    -DFT_REQUIRE_ZLIB=ON \
-    -DFT_REQUIRE_PNG=ON \
-    -DZLIB_LIBRARY="$prefix/lib/libz.a" \
-    -DZLIB_INCLUDE_DIR="$prefix/include" \
-    -DPNG_LIBRARY="$prefix/lib/libpng.a" \
-    -DPNG_PNG_INCLUDE_DIR="$prefix/include" \
-    -DCMAKE_POLICY_DEFAULT_CMP0074=NEW
-  ok "freetype r1 ($sdk/$arch) ✓"
-}
-
-slice_fribidi() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libfribidi.a" ]] && return
-  log "fribidi ($sdk/$arch)..."
-  local src="$BUILD_DIR/src/fribidi-$FRIBIDI_VERSION.tar.xz"
-  download "https://github.com/fribidi/fribidi/releases/download/v${FRIBIDI_VERSION}/fribidi-${FRIBIDI_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fribidi-${sdk}-${arch}"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" apple_meson_setup "$dir" \
-    --prefix="$prefix" --buildtype=release --default-library=static \
-    -Ddocs=false -Dtests=false \
-    --cross-file="$(write_ios_cross "$sdk" "$arch")" \
-    --native-file="$(write_native_file)"
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "fribidi ($sdk/$arch) ✓"
-}
-
-slice_harfbuzz() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libharfbuzz.a" ]] && return
-  log "harfbuzz ($sdk/$arch)..."
-  # The archive of the tag, as on Windows: the pin of _sources.sha256. Its
-  # tree is the one of the release tarball (compared for 14.2.0).
-  local src="$BUILD_DIR/src/harfbuzz-$HARFBUZZ_VERSION.tar.gz"
-  download "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/${HARFBUZZ_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/harfbuzz-${sdk}-${arch}"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" apple_meson_setup "$dir" \
-    --prefix="$prefix" --buildtype=release --default-library=static \
-    -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled -Dicu=disabled \
-    -Dtests=disabled -Ddocs=disabled \
-    --cross-file="$(write_ios_cross "$sdk" "$arch")" \
-    --native-file="$(write_native_file)"
-  ninja -j"$JOBS"; ninja install
-  mkdir -p "$prefix/lib/cmake/harfbuzz"
-  cat > "$prefix/lib/cmake/harfbuzz/harfbuzz-config-version.cmake" << EOF
-set(PACKAGE_VERSION "${HARFBUZZ_VERSION}")
-if (PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)
-  set(PACKAGE_VERSION_COMPATIBLE FALSE)
-else ()
-  set(PACKAGE_VERSION_COMPATIBLE TRUE)
-  if (PACKAGE_VERSION VERSION_EQUAL PACKAGE_FIND_VERSION)
-    set(PACKAGE_VERSION_EXACT TRUE)
-  endif ()
-endif ()
-EOF
-  popd >/dev/null
-  ok "harfbuzz ($sdk/$arch) ✓"
-}
-
-slice_freetype2() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  local sentinel="$prefix/.ft_round2_${sdk}_${arch}"
-  [[ -f "$sentinel" ]] && return 0
-
-  # Ensure harfbuzz-config-version.cmake exists
-  mkdir -p "$prefix/lib/cmake/harfbuzz"
-  if [[ ! -f "$prefix/lib/cmake/harfbuzz/harfbuzz-config-version.cmake" ]]; then
-    cat > "$prefix/lib/cmake/harfbuzz/harfbuzz-config-version.cmake" << EOF
-set(PACKAGE_VERSION "${HARFBUZZ_VERSION}")
-if (PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)
-  set(PACKAGE_VERSION_COMPATIBLE FALSE)
-else ()
-  set(PACKAGE_VERSION_COMPATIBLE TRUE)
-  if (PACKAGE_VERSION VERSION_EQUAL PACKAGE_FIND_VERSION)
-    set(PACKAGE_VERSION_EXACT TRUE)
-  endif ()
-endif ()
-EOF
-  fi
-
-  log "freetype r2 ($sdk/$arch)..."
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  rm -rf "$BUILD_DIR/build/freetype-${sdk}-${arch}"
-  local bdir="$BUILD_DIR/build/freetype-r2-${sdk}-${arch}"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    -DCMAKE_OSX_ARCHITECTURES="$arch" \
-    -DCMAKE_OSX_SYSROOT="$(sdk_path "$sdk")" \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" \
-    -DCMAKE_SYSTEM_NAME="$CMAKE_SYSTEM" \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DFT_DISABLE_HARFBUZZ=OFF -DFT_REQUIRE_HARFBUZZ=ON \
-    -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON \
-    -DZLIB_LIBRARY="$prefix/lib/libz.a" -DZLIB_INCLUDE_DIR="$prefix/include" \
-    -DPNG_LIBRARY="$prefix/lib/libpng.a" -DPNG_PNG_INCLUDE_DIR="$prefix/include" \
-    -DHarfBuzz_INCLUDE_DIR="$prefix/include/harfbuzz" \
-    -DHarfBuzz_LIBRARY="$prefix/lib/libharfbuzz.a" \
-    -DHarfBuzz_FOUND=ON \
-    -DHarfBuzz_VERSION="${HARFBUZZ_VERSION}" \
-    -DPC_HarfBuzz_VERSION="${HARFBUZZ_VERSION}" \
-    -DPC_HarfBuzz_FOUND=1 \
-    -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_POLICY_DEFAULT_CMP0074=NEW \
-    -GNinja
-  ninja -j"$JOBS"; ninja install
-  touch "$sentinel"
-  popd >/dev/null
-  ok "freetype r2 ($sdk/$arch) ✓"
-}
-
-slice_fontconfig() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libfontconfig.a" ]] && return
-  log "fontconfig ($sdk/$arch)..."
-  local src="$BUILD_DIR/src/fontconfig-$FONTCONFIG_VERSION.tar.xz"
-  download "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/${FONTCONFIG_VERSION}/fontconfig-${FONTCONFIG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fontconfig-${sdk}-${arch}"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" apple_meson_setup "$dir" \
-    --prefix="$prefix" --buildtype=release --default-library=static \
-    -Dtests=disabled -Dtools=disabled -Ddoc=disabled \
-    --cross-file="$(write_ios_cross "$sdk" "$arch")" \
-    --native-file="$(write_native_file)"
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "fontconfig ($sdk/$arch) ✓"
-}
-
-slice_libass() {
-  local sdk="$1" arch="$2" prefix="$3" cf="$4"
-  [[ -f "$prefix/lib/libass.a" ]] && return
-  log "libass ($sdk/$arch)..."
-  local src="$BUILD_DIR/src/libass-$LIBASS_VERSION.tar.gz"
-  download "https://github.com/libass/libass/releases/download/${LIBASS_VERSION}/libass-${LIBASS_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make distclean 2>/dev/null || make clean 2>/dev/null || true
-  local host="aarch64-apple-darwin"
-  [[ "$arch" == "x86_64" ]] && host="x86_64-apple-darwin"
-
-  CFLAGS="$cf -O2" LDFLAGS="$cf -L$prefix/lib" PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
-  ./configure --prefix="$prefix" --host="$host" --enable-static --disable-shared \
-    --disable-require-system-font-provider --with-pic --enable-asm
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  ok "libass ($sdk/$arch) ✓"
-}
 
 slice_openssl() {
   local sdk="$1" arch="$2" prefix="$3" cf="$4"
@@ -633,7 +404,7 @@ assemble_xcframework() {
     # Export-filter hygiene (mirrors the macOS sanity check): the exports list
     # is `_mpv_*`, so with it applied we expect ~60 exported (T) symbols —
     # essentially just the public mpv_* C API. A blown-up count means the filter
-    # was dropped and this slice is leaking ffmpeg/libass internals that
+    # was dropped and this slice is leaking ffmpeg internals that
     # clash with other Flutter plugins linking the same symbols.
     if [[ "${VIS_HIDDEN:-1}" != "0" ]]; then
       local _total_syms

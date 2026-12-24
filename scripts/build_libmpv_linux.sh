@@ -69,10 +69,6 @@ esac
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 
-# ── Linux-only dependency versions (centralised ones live in _versions.sh) ────
-# shellcheck disable=SC2034  # read by the shared builds (_cross.sh, _apple.sh)
-LIBUNIBREAK_VERSION="8.0.1"
-
 BUILD_DIR="${BUILD_DIR:-$LIBMPV_SCRIPTS_ROOT/builds/work/Linux/$ARCH}"
 PREFIX="$BUILD_DIR/prefix"
 
@@ -131,138 +127,8 @@ check_toolchain() {
 #   meson     → --cross-file=$CROSS_MESON_FILE
 # The deps other targets build the same way (zlib, bzip2, xz, libxml2,
 # speexdsp, rubberband, libplacebo, libsmb2, FFmpeg, mpv) are the
-# cross_build_* of _cross.sh; the font stack and the audio stubs are here.
+# cross_build_* of _cross.sh; the audio stubs are here.
 # =============================================================================
-
-build_libpng() {
-  [[ -f "$PREFIX/lib/libpng.a" ]] && return
-  local src="$BUILD_DIR/src/libpng-$LIBPNG_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  ./configure $CROSS_AUTOTOOLS_HOST --prefix="$PREFIX" --enable-static --disable-shared
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  ok "libpng ✓"
-}
-
-build_freetype() {
-  [[ -f "$PREFIX/lib/libfreetype.a" && ! -f "$PREFIX/.ft_round2" ]] && return
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/freetype/freetype-${FREETYPE_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-
-  # Round 1: without HarfBuzz
-  if [[ ! -f "$PREFIX/lib/libfreetype.a" ]]; then
-    local bdir="$BUILD_DIR/build/freetype-r1"; mkdir -p "$bdir"
-    pushd "$bdir" >/dev/null
-    cmake "$dir" -DCMAKE_TOOLCHAIN_FILE="$CROSS_CMAKE_FILE" \
-      -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_BUILD_TYPE=Release \
-      -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_HARFBUZZ=ON \
-      -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON \
-      -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON \
-      -DZLIB_INCLUDE_DIR="$PREFIX/include" -DZLIB_LIBRARY="$PREFIX/lib/libz.a" \
-      -DPNG_PNG_INCLUDE_DIR="$PREFIX/include" -DPNG_LIBRARY="$PREFIX/lib/libpng.a" -GNinja
-    ninja -j"$JOBS"; ninja install
-    popd >/dev/null
-    ok "freetype r1 ✓"
-  fi
-}
-
-build_fribidi() {
-  [[ -f "$PREFIX/lib/libfribidi.a" ]] && return
-  local src="$BUILD_DIR/src/fribidi-$FRIBIDI_VERSION.tar.xz"
-  download "https://github.com/fribidi/fribidi/releases/download/v${FRIBIDI_VERSION}/fribidi-${FRIBIDI_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fribidi"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  meson setup "$dir" --cross-file "$CROSS_MESON_FILE" \
-    --prefix="$PREFIX" --libdir=lib --buildtype=release --default-library=static \
-    -Ddocs=false -Dtests=false
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "fribidi ✓"
-}
-
-build_harfbuzz() {
-  [[ -f "$PREFIX/lib/libharfbuzz.a" ]] && return
-  # The archive of the tag, as on Windows: the pin of _sources.sha256. Its
-  # tree is the one of the release tarball (compared for 14.2.0).
-  local src="$BUILD_DIR/src/harfbuzz-$HARFBUZZ_VERSION.tar.gz"
-  download "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/${HARFBUZZ_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/harfbuzz"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  meson setup "$dir" --cross-file "$CROSS_MESON_FILE" \
-    --prefix="$PREFIX" --libdir=lib --buildtype=release --default-library=static \
-    -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled -Dicu=disabled \
-    -Dtests=disabled -Ddocs=disabled
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "harfbuzz ✓"
-}
-
-build_freetype_round2() {
-  [[ -f "$PREFIX/.ft_round2" ]] && return
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/freetype-r2"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" -DCMAKE_TOOLCHAIN_FILE="$CROSS_CMAKE_FILE" \
-    -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DFT_DISABLE_HARFBUZZ=OFF -DFT_REQUIRE_HARFBUZZ=ON \
-    -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON \
-    -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON \
-    -DZLIB_INCLUDE_DIR="$PREFIX/include" -DZLIB_LIBRARY="$PREFIX/lib/libz.a" \
-    -DPNG_PNG_INCLUDE_DIR="$PREFIX/include" -DPNG_LIBRARY="$PREFIX/lib/libpng.a" \
-    -DHarfBuzz_DIR="$PREFIX/lib/cmake/harfbuzz" -GNinja
-  ninja -j"$JOBS"; ninja install
-  touch "$PREFIX/.ft_round2"
-  popd >/dev/null
-  ok "freetype r2 ✓"
-}
-
-build_fontconfig() {
-  [[ -f "$PREFIX/lib/libfontconfig.a" ]] && return
-  local src="$BUILD_DIR/src/fontconfig-$FONTCONFIG_VERSION.tar.xz"
-  download "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/${FONTCONFIG_VERSION}/fontconfig-${FONTCONFIG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fontconfig"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  meson setup "$dir" --cross-file "$CROSS_MESON_FILE" \
-    --prefix="$PREFIX" --libdir=lib --buildtype=release --default-library=static \
-    -Dtests=disabled -Dtools=disabled -Ddoc=disabled -Dcache-build=disabled
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "fontconfig ✓"
-}
-
-build_libass() {
-  [[ -f "$PREFIX/lib/libass.a" ]] && return
-  local src="$BUILD_DIR/src/libass-$LIBASS_VERSION.tar.gz"
-  download "https://github.com/libass/libass/releases/download/${LIBASS_VERSION}/libass-${LIBASS_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  ./configure $CROSS_AUTOTOOLS_HOST --prefix="$PREFIX" --enable-static --disable-shared \
-    --disable-require-system-font-provider --with-pic --enable-asm \
-    --enable-unibreak
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  ok "libass ✓"
-}
-
-build_libunibreak() {
-  [[ -f "$PREFIX/lib/libunibreak.a" ]] && return
-  local src="$BUILD_DIR/src/libunibreak-$LIBUNIBREAK_VERSION.tar.gz"
-  download "https://github.com/adah1972/libunibreak/releases/download/libunibreak_$(echo "$LIBUNIBREAK_VERSION" | tr . _)/libunibreak-${LIBUNIBREAK_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" > /dev/null
-  ./configure $CROSS_AUTOTOOLS_HOST --prefix="$PREFIX" --enable-static --disable-shared
-  make -j"$JOBS"; make install
-  popd > /dev/null
-  ok "libunibreak ✓"
-}
 
 # OpenSSL Configure honours the exported CC/AR/RANLIB (cross-toolchain
 # set by cross_setup) + CFLAGS/LDFLAGS. It needs an explicit Configure
@@ -477,7 +343,6 @@ finalize() {
   local licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp pipewire implib)
   patch_on libsmb2 && licenses+=(libsmb2)
   gpl_build && licenses+=(rubberband)
-  libass_stripped || licenses+=(expat libpng freetype fribidi harfbuzz fontconfig libunibreak libass)
   write_licenses "linux-$ARCH" "$BUILD_DIR/src" "${licenses[@]}"
 
   # Dynsym hygiene check. readelf -W --dyn-syms columns:
@@ -532,23 +397,6 @@ main() {
   CFLAGS="-Os -fPIC -D_FILE_OFFSET_BITS=64 $HARD_EXTRA" cross_build_bzip2
   CFLAGS="$CFLAGS -Os" cross_build_xz
   build_audio_stubs
-
-  # Font stack — built ONLY when libass is kept (strip_libass disabled in
-  # Settings ▸ Patches). By default libass is stripped from mpv, so the whole
-  # chain (expat, libpng, freetype ×2, fribidi, harfbuzz, fontconfig, unibreak,
-  # libass) is dead weight and skipped. mpv re-detects libass via pkg-config
-  # when these are present; see libass_stripped() in _audio_only.sh.
-  if ! libass_stripped; then
-    cross_build_expat
-    build_libpng
-    build_freetype
-    build_fribidi
-    build_harfbuzz
-    build_freetype_round2
-    build_fontconfig
-    build_libunibreak
-    build_libass
-  fi
 
   cross_build_speexdsp
   # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).

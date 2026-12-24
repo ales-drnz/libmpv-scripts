@@ -21,30 +21,13 @@ export MPV_VERSION="${MPV_VERSION:-0.42.0}"
 export LIBMPV_RELEASE="${LIBMPV_RELEASE:-r31}"
 export FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.3}"
 
-# ── Subtitle / font / text shaping (libass + pulls) ──────────────────────────
-# Built only when libass is kept (strip_libass and strip_mpv_dead both
-# disabled in Settings > Patches, see libass_stripped in _audio_only.sh).
-# By default patch_strip_libass.py removes libass and this chain is skipped.
-export LIBASS_VERSION="${LIBASS_VERSION:-0.17.5}"
-export FREETYPE_VERSION="${FREETYPE_VERSION:-2.15.0}"
-export FRIBIDI_VERSION="${FRIBIDI_VERSION:-1.0.18}"
-export HARFBUZZ_VERSION="${HARFBUZZ_VERSION:-15.2.0}"
-# Since 2.17 the dist tarballs are GitLab generic packages, no longer on the
-# freedesktop release mirror.
-export FONTCONFIG_VERSION="${FONTCONFIG_VERSION:-2.18.4}"
-
 # ── Compression / system libraries ───────────────────────────────────────────
 # xz stays on the post-backdoor clean line (5.8.x).
 export ZLIB_VERSION="${ZLIB_VERSION:-1.4}"
 export XZ_VERSION="${XZ_VERSION:-5.8.5}"
-export LIBEXPAT_VERSION="${LIBEXPAT_VERSION:-2.11.0}"
 # libxml2: only pulled in by ffmpeg's DASH and IMF demuxers.
 export LIBXML2_VERSION="${LIBXML2_VERSION:-2.15.4}"
-export LIBPNG_VERSION="${LIBPNG_VERSION:-1.6.59}"
 export BZIP2_VERSION="${BZIP2_VERSION:-1.0.8}"
-# libiconv: built only where the platform lacks a system iconv that
-# ffmpeg/libxml2 can link (Android, Windows).
-export LIBICONV_VERSION="${LIBICONV_VERSION:-1.19.1}"
 
 # ── Audio DSP ─────────────────────────────────────────────────────────────────
 # rubberband 4.0.0 backs ffmpeg's `arubberband` filter. Its source uses an
@@ -90,4 +73,3 @@ export LIBPLACEBO_VERSION="${LIBPLACEBO_VERSION:-7.387.0}"
 #
 # - Android NDK: build_libmpv_android.sh (NDK_VERSION).
 # - emsdk: build_libmpv_web.sh (EMSDK_VERSION).
-# - libunibreak: build_libmpv_linux.sh (Linux libass dep).

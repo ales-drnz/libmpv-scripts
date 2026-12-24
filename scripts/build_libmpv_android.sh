@@ -41,7 +41,7 @@
 #   SECTION_GC=0                     (disable section-based dead-stripping; default on)
 #
 # Requirements: cmake, ninja, nasm, python3, git, curl
-#            On macOS also: clang (Xcode CLT). libiconv is cross-compiled, not taken from the host.
+#            On macOS also: clang (Xcode CLT).
 # =============================================================================
 
 set -euo pipefail
@@ -382,26 +382,6 @@ build_abi() {
   # visibility and section flags of the other deps.
   CFLAGS="$CFLAGS -Oz -D_FILE_OFFSET_BITS=64" cross_build_bzip2
   CFLAGS="$CFLAGS -Oz" cross_build_xz
-  # Font chain — built ONLY when libass is kept (strip_libass disabled in
-  # Settings ▸ Patches). By default patch_strip_libass.py drops mpv's libass
-  # dependency, so the expat/libpng/freetype/fribidi/harfbuzz/freetype-r2/
-  # fontconfig/libass chain is unreferenced and skipped (libpng + expat are
-  # font-only here — ffmpeg uses zlib/lzma, libxml2 is built
-  # --without-{iconv,lzma,zlib}). libiconv belongs to the chain too: FFmpeg is
-  # configured --disable-iconv, mpv with iconv off and libxml2 without it, so
-  # in the default build nothing links it (no libiconv table is in the
-  # libmpv-r24 libraries, which built it and listed its license all the same).
-  if ! libass_stripped; then
-    android_iconv      "$abi" "$prefix"
-    CFLAGS="-O2 -fPIC" cross_build_expat
-    android_libpng     "$abi" "$prefix"
-    android_freetype   "$abi" "$prefix"
-    android_fribidi    "$abi" "$prefix"
-    android_harfbuzz   "$abi" "$prefix"
-    android_freetype2  "$abi" "$prefix"
-    android_fontconfig "$abi" "$prefix"
-    android_libass     "$abi" "$prefix"
-  fi
   CFLAGS="-O2 -fPIC" cross_build_speexdsp
   # librubberband (GPL-2.0+) only in the GPL build (gpl_build in _audio_only.sh).
   if gpl_build; then
@@ -458,7 +438,6 @@ build_abi() {
   local licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp llvm-runtimes)
   patch_on libsmb2 && licenses+=(libsmb2)
   gpl_build && licenses+=(rubberband)
-  libass_stripped || licenses+=(libiconv expat libpng freetype fribidi harfbuzz fontconfig libass)
   write_licenses "android-$abi" "$BUILD_DIR/src" "${licenses[@]}"
   ok "Output: $release_dir/$final_name"
 }
@@ -479,161 +458,6 @@ android_zlib() {
   make -j"$JOBS" AR="$(ndk_ar)" ARFLAGS="rc" RANLIB="$(ndk_ranlib)"; make install
   popd >/dev/null
   ok "zlib ($abi) ✓"
-}
-
-android_iconv() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libiconv.a" ]] && return
-  local src="$BUILD_DIR/src/libiconv-$LIBICONV_VERSION.tar.gz"
-  download "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-$LIBICONV_VERSION.tar.gz" "$src" \
-    "https://ftpmirror.gnu.org/libiconv/libiconv-$LIBICONV_VERSION.tar.gz" \
-    "https://mirrors.kernel.org/gnu/libiconv/libiconv-$LIBICONV_VERSION.tar.gz"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make distclean 2>/dev/null || true
-  ./configure --prefix="$prefix" --host="$(abi_to_triple "$abi")" --enable-static --disable-shared
-  make -j"$JOBS"; make install
-
-  mkdir -p "$prefix/lib/pkgconfig"
-  printf "prefix=%s\nexec_prefix=\${prefix}\nlibdir=\${exec_prefix}/lib\nincludedir=\${prefix}/include\n\nName: iconv\nDescription: Character set conversion library\nVersion: %s\nLibs: -L\${libdir} -liconv\nCflags: -I\${includedir}\n" "$prefix" "$LIBICONV_VERSION" > "$prefix/lib/pkgconfig/iconv.pc"
-  cp "$prefix/lib/pkgconfig/iconv.pc" "$prefix/lib/pkgconfig/libiconv.pc"
-
-  popd >/dev/null
-  ok "iconv ($abi) ✓"
-}
-
-android_libpng() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libpng.a" ]] && return
-  local src="$BUILD_DIR/src/libpng-$LIBPNG_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make clean 2>/dev/null || true
-  CC="$(ndk_cc "$abi")" AR="$(ndk_ar)" RANLIB="$(ndk_ranlib)" \
-  CFLAGS="-O2 -fPIC" CPPFLAGS="-I$prefix/include" LDFLAGS="-L$prefix/lib" \
-  ./configure --prefix="$prefix" --host="$(abi_to_triple "$abi")" \
-    --enable-static --disable-shared
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  ok "libpng ($abi) ✓"
-}
-
-android_freetype() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libfreetype.a" ]] && return
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  download "https://downloads.sourceforge.net/freetype/freetype-${FREETYPE_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/freetype-r1-android-$abi"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    $(cmake_android_flags "$abi") \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DFT_DISABLE_HARFBUZZ=ON \
-    -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON \
-    -DZLIB_INCLUDE_DIR="$prefix/include" -DZLIB_LIBRARY="$prefix/lib/libz.a" \
-    -DPNG_PNG_INCLUDE_DIR="$prefix/include" -DPNG_LIBRARY="$prefix/lib/libpng.a" \
-    -GNinja
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "freetype r1 ($abi) ✓"
-}
-
-android_fribidi() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libfribidi.a" ]] && return
-  local src="$BUILD_DIR/src/fribidi-$FRIBIDI_VERSION.tar.xz"
-  download "https://github.com/fribidi/fribidi/releases/download/v${FRIBIDI_VERSION}/fribidi-${FRIBIDI_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fribidi-android-$abi"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" meson setup "$dir" \
-    --prefix="$prefix" --buildtype=release --default-library=static \
-    -Ddocs=false -Dtests=false --cross-file="$(write_android_cross "$abi" "$prefix")"
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "fribidi ($abi) ✓"
-}
-
-android_harfbuzz() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libharfbuzz.a" ]] && return
-  # The archive of the tag, as on Windows: the pin of _sources.sha256. Its
-  # tree is the one of the release tarball (compared for 14.2.0).
-  local src="$BUILD_DIR/src/harfbuzz-$HARFBUZZ_VERSION.tar.gz"
-  download "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/${HARFBUZZ_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/harfbuzz-android-$abi"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" meson setup "$dir" \
-    --prefix="$prefix" --buildtype=release --default-library=static \
-    -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled -Dicu=disabled \
-    -Dtests=disabled -Ddocs=disabled --cross-file="$(write_android_cross "$abi" "$prefix")"
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "harfbuzz ($abi) ✓"
-}
-
-android_freetype2() {
-  local abi="$1" prefix="$2"
-  local sentinel="$prefix/.ft_r2_$abi"
-  [[ -f "$sentinel" ]] && return
-  local src="$BUILD_DIR/src/freetype-$FREETYPE_VERSION.tar.xz"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  rm -rf "$BUILD_DIR/build/freetype-r1-android-$abi"
-  local bdir="$BUILD_DIR/build/freetype-r2-android-$abi"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  cmake "$dir" \
-    $(cmake_android_flags "$abi") \
-    -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DFT_DISABLE_HARFBUZZ=OFF -DFT_REQUIRE_HARFBUZZ=ON \
-    -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON \
-    -DZLIB_INCLUDE_DIR="$prefix/include" -DZLIB_LIBRARY="$prefix/lib/libz.a" \
-    -DPNG_PNG_INCLUDE_DIR="$prefix/include" -DPNG_LIBRARY="$prefix/lib/libpng.a" \
-    -DHarfBuzz_DIR="$prefix/lib/cmake/harfbuzz" \
-    -GNinja
-  ninja -j"$JOBS"; ninja install
-  touch "$sentinel"
-  popd >/dev/null
-  ok "freetype r2 ($abi) ✓"
-}
-
-android_fontconfig() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libfontconfig.a" ]] && return
-  local src="$BUILD_DIR/src/fontconfig-$FONTCONFIG_VERSION.tar.xz"
-  download "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/${FONTCONFIG_VERSION}/fontconfig-${FONTCONFIG_VERSION}.tar.xz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  local bdir="$BUILD_DIR/build/fontconfig-android-$abi"; mkdir -p "$bdir"
-  pushd "$bdir" >/dev/null
-  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" meson setup "$dir" \
-    --prefix="$prefix" --buildtype=release --default-library=static \
-    -Dtests=disabled -Dtools=disabled -Ddoc=disabled \
-    --cross-file="$(write_android_cross "$abi" "$prefix")"
-  ninja -j"$JOBS"; ninja install
-  popd >/dev/null
-  ok "fontconfig ($abi) ✓"
-}
-
-android_libass() {
-  local abi="$1" prefix="$2"
-  [[ -f "$prefix/lib/libass.a" ]] && return
-  local src="$BUILD_DIR/src/libass-$LIBASS_VERSION.tar.gz"
-  download "https://github.com/libass/libass/releases/download/${LIBASS_VERSION}/libass-${LIBASS_VERSION}.tar.gz" "$src"
-  local dir; dir="$(extract "$src" "$BUILD_DIR/src")"
-  pushd "$dir" >/dev/null
-  make clean 2>/dev/null || true
-  CC="$(ndk_cc "$abi")" AR="$(ndk_ar)" RANLIB="$(ndk_ranlib)" \
-  CFLAGS="-O2 -fPIC" LDFLAGS="-L$prefix/lib" PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
-  ./configure --prefix="$prefix" --host="$(abi_to_triple "$abi")" \
-    --enable-static --disable-shared \
-    --disable-require-system-font-provider --with-pic
-  make -j"$JOBS"; make install
-  popd >/dev/null
-  ok "libass ($abi) ✓"
 }
 
 # rubberband's .pc on bionic: see the comment below. Runs after

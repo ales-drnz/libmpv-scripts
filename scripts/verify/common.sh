@@ -115,15 +115,9 @@ expected_version_for() {
   local pkg="$1" platform="$2"
   case "$pkg" in
     ffmpeg)         echo "$FFMPEG_VERSION" ;;
-    libass)         echo "$LIBASS_VERSION" ;;
-    freetype)       echo "$FREETYPE_VERSION" ;;
-    fribidi)        echo "$FRIBIDI_VERSION" ;;
-    harfbuzz)       echo "$HARFBUZZ_VERSION" ;;
-    fontconfig)     echo "$FONTCONFIG_VERSION" ;;
     zlib)           echo "$ZLIB_VERSION" ;;
     xz|liblzma)     echo "$XZ_VERSION" ;;
     libxml2)        echo "$LIBXML2_VERSION" ;;
-    libpng)         echo "$LIBPNG_VERSION" ;;
     rubberband)     if gpl_build; then echo "$RUBBERBAND_VERSION"; fi ;;
     libsmb2)        echo "$LIBSMB2_VERSION" ;;
     openssl)        echo "$OPENSSL_VERSION" ;;
@@ -162,24 +156,6 @@ detect_version_in_binary() {
       ;;
     libplacebo)
       found=$(grep -oE 'libplacebo (v|version )[0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-      ;;
-    libass)
-      found=$(grep -oE 'libass[ /-]v?[0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-      ;;
-    harfbuzz)
-      found=$(grep -oE '(libharfbuzz/|HarfBuzz )[0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-      ;;
-    freetype)
-      found=$(grep -oE 'FreeType [0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | awk '{print $2}')
-      ;;
-    fribidi)
-      found=$(grep -oE 'fribidi[ /-]v?[0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-      ;;
-    fontconfig)
-      found=$(grep -oE 'fontconfig[ /-]v?[0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-      ;;
-    libpng)
-      found=$(grep -oE 'libpng version [0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | awk '{print $3}')
       ;;
     zlib)
       found=$(grep -oE '(zlib|deflate) [0-9]+\.[0-9]+\.[0-9]+' <<<"$str" | head -1 | awk '{print $2}')
@@ -449,7 +425,7 @@ layer13_load_test() {
 # empirically against the shipped binaries so it survives strip + LTO:
 #
 #   strip_swscale       → "libswscale"          (av_log version banner row + lib)
-#   strip_libass        → "FreeType"/"HarfBuzz" (font stack; the bare "libass"
+#   libass, never in    → "FreeType"/"HarfBuzz" (its font libraries; the bare "libass"
 #                                                 token is NOT used — the
 #                                                 "libass-version" property name
 #                                                 persists even when stripped)
@@ -501,11 +477,9 @@ layer_feature_presence() {
   if swscale_stripped; then _feat_assert "libswscale (pixel scaler)" absent "$n"
   else                      _feat_assert "libswscale (pixel scaler)" present "$n"; fi
 
-  # libass + font stack — FreeType/HarfBuzz are 0× when stripped; they only
-  # enter the binary via the font chain that strip_libass removes.
+  # libass and its font libraries: no build has them (patch_strip_libass.py).
   n=$(grep -ciE 'freetype|harfbuzz' <<<"$str" || true)
-  if libass_stripped; then _feat_assert "libass + font stack" absent "$n"
-  else                     _feat_assert "libass + font stack" present "$n"; fi
+  _feat_assert "libass + font stack" absent "$n"
 
   # GPU/render/screenshot stack — the GPU VO names gpu-next/vo_gpu are 0× when
   # strip_mpv_dead removed video/out/*.
@@ -1006,8 +980,7 @@ check_binary() {
   phase versions
   printf "  ${DIM}version manifest (%s track):${NC}\n" "$platform"
   local ver_checked=0 ver_ok=0 ver_drift=0 ver_unknown=0
-  for pkg in ffmpeg libplacebo libass harfbuzz freetype fribidi fontconfig \
-             libpng zlib libxml2 xz rubberband libsmb2 openssl; do
+  for pkg in ffmpeg libplacebo zlib libxml2 xz rubberband libsmb2 openssl; do
     local expected actual
     expected="$(expected_version_for "$pkg" "$platform")"
     actual="$(detect_version_in_binary "$pkg" "$str_text")"

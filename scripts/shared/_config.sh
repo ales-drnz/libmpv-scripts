@@ -22,19 +22,6 @@ swscale_stripped() {
   patch_on strip_swscale && patch_on strip_mpv_dead
 }
 
-# libass_stripped — true when the libass subtitle/OSD stack must be removed.
-# libass can only be KEPT when BOTH strip_libass AND strip_mpv_dead are disabled:
-# the real sub/sd_ass.c + sub/ass_mp.c reference the subtitle decode/draw infra
-# (lavc_conv_*, sd_filter_sdh, mp_get_sub_bb_list / sub-bitmap draw_bmp) that
-# strip_mpv_dead removes — so stripping the dead mpv subsystems also forces
-# libass out (otherwise the final mpv link fails with those undefined refs).
-# Mirrors swscale_stripped()'s coupling to strip_mpv_dead. Every libass site
-# (patch application, font-stack build, link flags, HAVE_LIBASS audit, verify)
-# pivots on THIS predicate so the two sides never disagree.
-libass_stripped() {
-  patch_on strip_libass || patch_on strip_mpv_dead
-}
-
 # decoder_on <name> — true if <name> is in the (possibly user-overridden)
 # AUDIO_DECODERS list. Lets the config audit assert presence only for decoders
 # actually selected, so a trimmed selection never trips verify_ffmpeg_config.
@@ -154,7 +141,7 @@ EOF
 # Per-platform script appends audio-output backends and any platform-specific
 # overrides (cross-file, native-file, link args) after expanding
 # \$(mpv_common_args). \`auto_features=disabled\` flips every \`auto\` feature
-# off; the optional-deps patch makes libplacebo / libass not-required so
+# off; the optional-deps patch makes libplacebo and libass not-required so
 # unbuilt deps don't fail configure.
 # Two are set off by name. lua is a combo, not a feature, so auto_features
 # does not reach it: its `auto` takes any lua or luajit pkg-config finds,
@@ -401,15 +388,8 @@ verify_mpv_config() {
   assert_define "$cfg" "HAVE_LUA" "0"
   assert_define "$cfg" "HAVE_LIBCURL" "0"
   assert_define "$cfg" "HAVE_DVDA" "0"
-  # libass: adaptive. Stripped by default (audio-only: sid=no, vo=null) → HAVE
-  # is 0; when the user disables BOTH strip_libass AND strip_mpv_dead (see
-  # libass_stripped) the whole font stack is rebuilt and mpv re-detects libass
-  # via pkg-config → HAVE is 1.
-  if libass_stripped; then
-    assert_define "$cfg" "HAVE_LIBASS" "0"
-  else
-    assert_define "$cfg" "HAVE_LIBASS" "1"
-  fi
+  # No subtitles: patch_strip_libass.py is always applied.
+  assert_define "$cfg" "HAVE_LIBASS" "0"
   # License (see gpl_build): -Dgpl and -Drubberband move together.
   if gpl_build; then
     assert_define "$cfg" "HAVE_GPL"        "1"

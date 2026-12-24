@@ -149,8 +149,7 @@ check_toolchain() {
 
 # =============================================================================
 # The dependencies are the shared cross_build_* of _cross.sh, on the toolchain
-# of setup_toolchain (only what the audio-only Tizen libmpv links: libass is
-# stripped and the audio client stubs are not built). FFmpeg and mpv take
+# of setup_toolchain (the audio client stubs are not built). FFmpeg and mpv take
 # the Tizen arguments here.
 # =============================================================================
 
@@ -241,7 +240,6 @@ finalize() {
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 main() {
-  libass_stripped || die "the Tizen build has no font stack: keep strip_libass and strip_mpv_dead on"
   gpl_build && die "the Tizen build is LGPL only (no librubberband build here)"
   check_toolchain
   setup_sysroot

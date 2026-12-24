@@ -9,7 +9,7 @@
 
 # ── Dep-side LTO (default ON; disable with ENABLE_LTO_DEPS=0) ───────────────
 # Returns the additional CFLAGS/CXXFLAGS to enable ThinLTO on the static
-# dependency builds (zlib, libpng, freetype, harfbuzz, etc.). Combined with
+# dependency builds (zlib, xz, speexdsp, etc.). Combined with
 # the LTO already on for ffmpeg + mpv, the final linker can see the entire
 # bitcode universe and dead-strip / inline across `.a` boundaries.
 #
@@ -63,7 +63,7 @@ lto_deps_cflags() {
 # with explicit `__attribute__((visibility("default")))` (mpv's MPV_EXPORT)
 # remain exported. Combined with the per-platform exports list / version
 # script in build_mpv, the resulting libmpv.{dylib,so} dynamic symbol table
-# drops from ~8000 to ~60 — eliminating ffmpeg/libass/freetype symbol-clash
+# drops from ~8000 to ~60 — eliminating ffmpeg symbol-clash
 # risk in Flutter apps that load multiple plugins linking the same libs.
 #
 # DISABLE with VIS_HIDDEN=0 (e.g. for crash debugging where you want to see
@@ -95,8 +95,7 @@ section_gc_cflags() {
 # .eh_frame_hdr only serve crash-backtrace quality — not any audio feature.
 # Dropping them shrinks the shipped artifact (.eh_frame survives --strip-unneeded).
 # This MUST NOT go into the shared CFLAGS/CXXFLAGS or any meson cross-file, which
-# also compile the C++ deps (libplacebo / harfbuzz / libass, rubberband in the
-# GPL build) that need unwind tables for C++ exception correctness. Wire it
+# also compile the C++ deps (libplacebo, rubberband in the GPL build) that need unwind tables for C++ exception correctness. Wire it
 # ONLY via ffmpeg --extra-cflags and mpv -Dc_args (both C-only knobs).
 eh_frame_cflags() {
   [[ "${EH_FRAME_TRIM:-1}" == "0" ]] && return

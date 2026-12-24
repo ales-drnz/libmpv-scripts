@@ -44,62 +44,6 @@ func dependencyCatalog() []Dep {
 			URL:      "https://ffmpeg.org",
 		},
 
-		// Subtitles / Fonts
-		{
-			Name:     "libass",
-			EnvVar:   "LIBASS_VERSION",
-			Version:  "0.17.4",
-			License:  "ISC",
-			Category: "Subtitles / Fonts",
-			Purpose:  "Subtitle/ASS renderer (dead-stripped in audio-only)",
-			URL:      "https://github.com/libass/libass",
-		},
-		{
-			Name:     "FreeType",
-			EnvVar:   "FREETYPE_VERSION",
-			Version:  "2.14.3",
-			License:  "FTL / GPL-2.0",
-			Category: "Subtitles / Fonts",
-			Purpose:  "Font rasterizer (libass dep)",
-			URL:      "https://freetype.org",
-		},
-		{
-			Name:     "FriBidi",
-			EnvVar:   "FRIBIDI_VERSION",
-			Version:  "1.0.16",
-			License:  "LGPL-2.1+",
-			Category: "Subtitles / Fonts",
-			Purpose:  "Unicode bidirectional text (libass dep)",
-			URL:      "https://github.com/fribidi/fribidi",
-		},
-		{
-			Name:     "HarfBuzz",
-			EnvVar:   "HARFBUZZ_VERSION",
-			Version:  "14.2.0",
-			License:  "MIT",
-			Category: "Subtitles / Fonts",
-			Purpose:  "Text shaping engine (libass dep)",
-			URL:      "https://harfbuzz.github.io",
-		},
-		{
-			Name:     "fontconfig",
-			EnvVar:   "FONTCONFIG_VERSION",
-			Version:  "2.16.0",
-			License:  "MIT",
-			Category: "Subtitles / Fonts",
-			Purpose:  "Font discovery/config (libass dep)",
-			URL:      "https://www.freedesktop.org/wiki/Software/fontconfig/",
-		},
-		{
-			Name:     "expat",
-			EnvVar:   "LIBEXPAT_VERSION",
-			Version:  "2.8.1",
-			License:  "MIT",
-			Category: "Subtitles / Fonts",
-			Purpose:  "XML parser (fontconfig dep)",
-			URL:      "https://libexpat.github.io",
-		},
-
 		// Compression
 		{
 			Name:     "zlib",
@@ -125,7 +69,7 @@ func dependencyCatalog() []Dep {
 			Version:  "1.0.8",
 			License:  "bzip2",
 			Category: "Compression",
-			Purpose:  "bzip2 compression (freetype optional)",
+			Purpose:  "bzip2 compression",
 			URL:      "https://sourceware.org/bzip2/",
 		},
 
@@ -138,26 +82,6 @@ func dependencyCatalog() []Dep {
 			Category: "Text / XML / i18n",
 			Purpose:  "XML parser for ffmpeg DASH/IMF demuxers",
 			URL:      "https://gitlab.gnome.org/GNOME/libxml2",
-		},
-		{
-			Name:     "libiconv",
-			EnvVar:   "LIBICONV_VERSION",
-			Version:  "1.18",
-			License:  "LGPL-2.1+",
-			Category: "Text / XML / i18n",
-			Purpose:  "Charset conversion (Android/Windows, no system iconv)",
-			URL:      "https://www.gnu.org/software/libiconv/",
-		},
-
-		// Imaging
-		{
-			Name:     "libpng",
-			EnvVar:   "LIBPNG_VERSION",
-			Version:  "1.6.58",
-			License:  "Libpng",
-			Category: "Imaging",
-			Purpose:  "PNG image codec (cover art / freetype)",
-			URL:      "http://www.libpng.org/pub/png/libpng.html",
 		},
 
 		// Audio DSP

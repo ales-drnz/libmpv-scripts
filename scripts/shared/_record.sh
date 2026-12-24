@@ -151,8 +151,7 @@ PY
 # component with its name, version and SPDX license id, for an app to ship
 # as it is. The caller lists
 # what it links, by the settings of the build: rubberband only with gpl_build,
-# libsmb2 only with patch_on libsmb2, the font stack only without
-# libass_stripped, and the runtime libraries of the toolchain it links
+# libsmb2 only with patch_on libsmb2, and the runtime libraries of the toolchain it links
 # statically whose license asks for its notice in a binary (TOOLCHAIN below,
 # texts in scripts/shared/licenses); <component>=<tree> names a tree the build
 # extracted under another name (the mpv tree of each Apple arch). A component
@@ -182,8 +181,7 @@ write_licenses() {
   patch_on embed_cacert && [[ " $* " == *" openssl "* ]] && extra+=(mozilla-ca)
   rm -rf "$out"
   # The versions a platform script pins itself are not exported.
-  LIBPLACEBO_VERSION="${LIBPLACEBO_VERSION:-}" LIBUNIBREAK_VERSION="${LIBUNIBREAK_VERSION:-}" \
-  LIBEXPAT_VERSION="${EXPAT_VERSION:-$LIBEXPAT_VERSION}" \
+  LIBPLACEBO_VERSION="${LIBPLACEBO_VERSION:-}" \
     python3 - "$out" "$target" "$src" "$commit" "$@" ${extra[@]+"${extra[@]}"} <<'PY'
 import json, os, pathlib, re, shutil, sys
 
@@ -201,19 +199,16 @@ def v(name):
 
 # The SPDX id of each component, as linked here: mpv built with -Dgpl=false
 # (true in the GPL build), FFmpeg with --enable-version3 (and --enable-gpl),
-# libiconv and xz by their library, the static winpthreads and CRT of
+# xz by its library, the static winpthreads and CRT of
 # mingw-w64, the LLVM runtimes under their current license (code older than
 # its relicensing is under the legacy NCSA OR MIT, in the same texts).
 SPDX = {
     "mpv": "GPL-2.0-or-later" if gpl else "LGPL-2.1-or-later",
     "ffmpeg": "GPL-3.0-or-later" if gpl else "LGPL-3.0-or-later",
     "openssl": "Apache-2.0", "libxml2": "MIT", "zlib": "Zlib", "bzip2": "bzip2-1.0.6",
-    "xz": "0BSD", "libiconv": "LGPL-2.1-or-later", "speexdsp": "BSD-3-Clause",
+    "xz": "0BSD", "speexdsp": "BSD-3-Clause",
     "pipewire": "MIT", "libplacebo": "LGPL-2.1-or-later", "libsmb2": "LGPL-2.1-or-later",
-    "rubberband": "GPL-2.0-or-later", "expat": "MIT", "libpng": "libpng-2.0",
-    "freetype": "FTL OR GPL-2.0-or-later", "fribidi": "LGPL-2.1-or-later",
-    "harfbuzz": "MIT-Modern-Variant", "fontconfig": "HPND-sell-variant",
-    "libass": "ISC", "libunibreak": "Zlib", "mozilla-ca": "MPL-2.0",
+    "rubberband": "GPL-2.0-or-later", "mozilla-ca": "MPL-2.0",
     "winpthreads": "MIT AND BSD-3-Clause", "implib": "MIT",
     "mingw-w64-crt": "ZPL-2.1 AND ISC AND BSD-2-Clause AND dtoa AND SunPro AND MIT",
     "llvm-runtimes": "Apache-2.0 WITH LLVM-exception, legacy code NCSA OR MIT",
@@ -255,14 +250,9 @@ TOOLCHAIN = {
 }
 VERSION = {"mpv": "MPV_VERSION", "ffmpeg": "FFMPEG_VERSION", "libplacebo": "LIBPLACEBO_VERSION",
            "libsmb2": "LIBSMB2_VERSION", "pipewire": "PIPEWIRE_VERSION",
-           "speexdsp": "SPEEXDSP_VERSION", "harfbuzz": "HARFBUZZ_VERSION",
-           "freetype": "FREETYPE_VERSION", "openssl": "OPENSSL_VERSION",
+           "speexdsp": "SPEEXDSP_VERSION", "openssl": "OPENSSL_VERSION",
            "libxml2": "LIBXML2_VERSION", "zlib": "ZLIB_VERSION", "xz": "XZ_VERSION",
-           "bzip2": "BZIP2_VERSION", "libiconv": "LIBICONV_VERSION",
-           "rubberband": "RUBBERBAND_VERSION", "fribidi": "FRIBIDI_VERSION",
-           "fontconfig": "FONTCONFIG_VERSION", "libass": "LIBASS_VERSION",
-           "libpng": "LIBPNG_VERSION", "expat": "LIBEXPAT_VERSION",
-           "libunibreak": "LIBUNIBREAK_VERSION"}
+           "bzip2": "BZIP2_VERSION", "rubberband": "RUBBERBAND_VERSION"}
 
 def text_of(path):
     data = path.read_bytes()
@@ -289,12 +279,6 @@ def table(name):
     if name == "speexdsp":
         ver = re.escape(v("SPEEXDSP_VERSION"))
         return (f"speexdsp*-{v('SPEEXDSP_VERSION')}", rf"/(speexdsp|SpeexDSP)-{ver}\.tar", None)
-    if name == "harfbuzz":
-        ver = re.escape(v("HARFBUZZ_VERSION"))
-        return (f"harfbuzz-{v('HARFBUZZ_VERSION')}", rf"/harfbuzz(/archive/refs/tags/|-){ver}\.tar", None)
-    if name == "freetype":
-        return (f"freetype-{v('FREETYPE_VERSION')}", rf"/freetype-{re.escape(v('FREETYPE_VERSION'))}\.tar",
-                ["LICENSE.TXT", "docs/FTL.TXT", "docs/GPLv2.TXT"])
     var = VERSION.get(name)
     if not var:
         sys.exit(f"write_licenses: unknown component {name}")

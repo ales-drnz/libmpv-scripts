@@ -140,7 +140,7 @@ check_toolchain() {
 
 # =============================================================================
 # The dependencies are the shared cross_build_* of _cross.sh, on the toolchain
-# of setup_toolchain (as on Tizen: libass stripped, no audio client stubs).
+# of setup_toolchain (as on Tizen: no audio client stubs).
 # FFmpeg and mpv take the OHOS arguments here.
 # =============================================================================
 
@@ -230,7 +230,6 @@ finalize() {
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 main() {
-  libass_stripped || die "the OHOS build has no font stack: keep strip_libass and strip_mpv_dead on"
   gpl_build && die "the OHOS build is LGPL only (no librubberband build here)"
   check_toolchain
   setup_sdk

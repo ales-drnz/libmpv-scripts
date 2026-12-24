@@ -57,9 +57,6 @@ case "$ARCH" in
   *) die "Unsupported --arch=$ARCH (must be x86_64 or aarch64)" ;;
 esac
 
-# ── Windows-only dependency versions (centralised ones live in _versions.sh) ──
-EXPAT_VERSION="${EXPAT_VERSION:-${LIBEXPAT_VERSION}}"
-
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
 BUILD_DIR="${BUILD_DIR:-$LIBMPV_SCRIPTS_ROOT/builds/work/Windows/$ARCH}"
@@ -200,144 +197,6 @@ if [[ ! -f "$DIST/lib/liblzma.a" ]]; then
   ok "xz ✓"
 fi
 
-# ── libiconv — built ONLY when libass is kept ────────────────────────────────
-# Only fontconfig below uses it (-Diconv=enabled): FFmpeg is configured
-# --disable-iconv, mpv with iconv off and libxml2 without it, so in the
-# default build nothing links it (no libiconv table is in the libmpv-r24
-# DLLs, which built it and listed its license all the same).
-if ! libass_stripped && [[ ! -f "$DIST/lib/libiconv.a" ]]; then
-  log "Building libiconv $LIBICONV_VERSION..."
-  IC=$(fetch libiconv "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-${LIBICONV_VERSION}.tar.gz" \
-    "https://ftpmirror.gnu.org/libiconv/libiconv-${LIBICONV_VERSION}.tar.gz" \
-    "https://mirrors.kernel.org/gnu/libiconv/libiconv-${LIBICONV_VERSION}.tar.gz")
-  tar -xf "$IC" -C "$SRC"
-  pushd "$SRC/libiconv-$LIBICONV_VERSION"
-    CFLAGS="$CFLAGS_COMMON" ./configure "${AUTOCONF_COMMON[@]}" \
-      --enable-extra-encodings --disable-nls
-    make -j"$JOBS" install
-  popd
-  ok "libiconv ✓"
-fi
-
-# ── font stack — built ONLY when libass is kept ──────────────────────────────
-# By default libass is stripped from mpv (patch_strip_libass.py), so the entire
-# font chain it pulls in — expat, libpng, freetype (both passes), fribidi,
-# harfbuzz, fontconfig, libass — is unreferenced and skipped, and the font -l
-# flags are dropped from WIN_USR_LIBS below (a leftover -lass with no libass.a
-# would break the final link). Disabling strip_libass in Settings ▸ Patches
-# rebuilds this chain and re-adds the link flags. Gated as one block so the
-# inner `if [[ ! -f ]]` rebuild-skip guards are preserved.
-if ! libass_stripped; then
-# ── expat ─────────────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libexpat.a" ]]; then
-  log "Building expat $EXPAT_VERSION..."
-  EV="${EXPAT_VERSION//./_}"
-  EX=$(fetch expat "https://github.com/libexpat/libexpat/releases/download/R_${EV}/expat-${EXPAT_VERSION}.tar.bz2")
-  tar -xf "$EX" -C "$SRC"
-  pushd "$SRC/expat-$EXPAT_VERSION"
-    CFLAGS="$CFLAGS_COMMON" ./configure "${AUTOCONF_COMMON[@]}" --without-xmlwf
-    make -j"$JOBS" install
-  popd
-  ok "expat ✓"
-fi
-
-# ── libpng ────────────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libpng.a" ]]; then
-  log "Building libpng $LIBPNG_VERSION..."
-  PN=$(fetch libpng "https://downloads.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.xz")
-  tar -xf "$PN" -C "$SRC"
-  pushd "$SRC/libpng-$LIBPNG_VERSION"
-    CFLAGS="$CFLAGS_COMMON" CPPFLAGS="$CPPFLAGS_COMMON" LDFLAGS="$LDFLAGS_COMMON" \
-      ./configure "${AUTOCONF_COMMON[@]}"
-    make -j"$JOBS" install
-  popd
-  ok "libpng ✓"
-fi
-
-# ── freetype (first pass — without harfbuzz) ─────────────────────────────────
-if [[ ! -f "$DIST/lib/libfreetype.a" ]]; then
-  log "Building freetype $FREETYPE_VERSION (first pass)..."
-  FT=$(fetch freetype "https://downloads.sourceforge.net/freetype/freetype-${FREETYPE_VERSION}.tar.xz")
-  tar -xf "$FT" -C "$SRC"
-  pushd "$SRC/freetype-$FREETYPE_VERSION"
-    CFLAGS="$CFLAGS_COMMON" CPPFLAGS="$CPPFLAGS_COMMON" LDFLAGS="$LDFLAGS_COMMON" \
-      PKG_CONFIG_PATH="$PKG_CONFIG_PATH" \
-      ./configure "${AUTOCONF_COMMON[@]}" \
-        --with-zlib=yes --with-png=yes --with-harfbuzz=no --with-brotli=no
-    make -j"$JOBS" install
-  popd
-  ok "freetype r1 ✓"
-fi
-
-# ── fribidi ───────────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libfribidi.a" ]]; then
-  log "Building fribidi $FRIBIDI_VERSION..."
-  FB=$(fetch fribidi "https://github.com/fribidi/fribidi/releases/download/v${FRIBIDI_VERSION}/fribidi-${FRIBIDI_VERSION}.tar.xz")
-  tar -xf "$FB" -C "$SRC"
-  pushd "$SRC/fribidi-$FRIBIDI_VERSION"
-    CFLAGS="$CFLAGS_COMMON" ./configure "${AUTOCONF_COMMON[@]}" \
-      --disable-debug --disable-deprecated
-    make -j"$JOBS" install
-  popd
-  ok "fribidi ✓"
-fi
-
-# ── harfbuzz ──────────────────────────────────────────────────────────────────
-if [[ ! -f "$DIST/lib/libharfbuzz.a" ]]; then
-  log "Building harfbuzz $HARFBUZZ_VERSION..."
-  HB=$(fetch harfbuzz "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/${HARFBUZZ_VERSION}.tar.gz")
-  tar -xf "$HB" -C "$SRC"
-  pushd "$SRC/harfbuzz-$HARFBUZZ_VERSION"
-    rm -rf build
-    meson setup build \
-      --cross-file "$CROSS_MESON_FILE" \
-      --prefix="$DIST" --libdir=lib \
-      --buildtype=release --default-library=static \
-      -Dtests=disabled -Ddocs=disabled -Dglib=disabled \
-      -Dc_args="$CFLAGS_COMMON" -Dcpp_args="$CXXFLAGS_COMMON"
-    ninja -C build install
-  popd
-  ok "harfbuzz ✓"
-fi
-
-# ── freetype (second pass — with harfbuzz) ──────────────────────────────────
-log "Building freetype $FREETYPE_VERSION (second pass)..."
-pushd "$SRC/freetype-$FREETYPE_VERSION"
-  make clean || true
-  CFLAGS="$CFLAGS_COMMON" CPPFLAGS="$CPPFLAGS_COMMON" LDFLAGS="$LDFLAGS_COMMON" \
-    PKG_CONFIG_PATH="$PKG_CONFIG_PATH" \
-    ./configure "${AUTOCONF_COMMON[@]}" \
-      --with-zlib=yes --with-png=yes --with-harfbuzz=yes --with-brotli=no
-  make -j"$JOBS" install
-popd
-ok "freetype r2 ✓"
-
-# ── fontconfig ────────────────────────────────────────────────────────────────
-# Built via meson (NOT autotools). Reason: with `--default-library=static`
-# autotools still links fc-cache.exe / fc-list.exe / etc. binaries which pull
-# in freetype's harfbuzz dependency through LTO, and the link fails without
-# explicit `-lharfbuzz`. Meson exposes `-Dtools=disabled` + `-Dcache-build=disabled`
-# to skip those binaries entirely — we only need libfontconfig.a for the
-# final mpv link. Matches the Linux script's approach.
-if [[ ! -f "$DIST/lib/libfontconfig.a" ]]; then
-  log "Building fontconfig $FONTCONFIG_VERSION..."
-  FC=$(fetch fontconfig "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/${FONTCONFIG_VERSION}/fontconfig-${FONTCONFIG_VERSION}.tar.xz")
-  tar -xf "$FC" -C "$SRC"
-  pushd "$SRC/fontconfig-$FONTCONFIG_VERSION"
-    rm -rf build
-    meson setup build \
-      --cross-file "$CROSS_MESON_FILE" \
-      --prefix="$DIST" --libdir=lib \
-      --buildtype=release --default-library=static \
-      -Dtests=disabled -Dtools=disabled -Ddoc=disabled -Dcache-build=disabled \
-      -Dnls=disabled -Diconv=enabled \
-      -Dc_args="$CFLAGS_COMMON" -Dcpp_args="$CXXFLAGS_COMMON"
-    ninja -C build install
-  popd
-  ok "fontconfig ✓"
-fi
-fi  # ! libass_stripped
-
 # ── speexdsp ──────────────────────────────────────────────────────────────────
 # Patch (canonical MSYS2 fix): resample_neon.h uses int32_t / uint32_t
 # without including <stdint.h>. Compiles on Linux because stdint
@@ -408,21 +267,6 @@ if [[ ! -f "$DIST/lib/libplacebo.a" ]]; then
   popd
   ok "libplacebo ✓"
 fi
-
-# ── libass — built ONLY when libass is kept (see font-stack block above) ──────
-if ! libass_stripped; then
-if [[ ! -f "$DIST/lib/libass.a" ]]; then
-  log "Building libass $LIBASS_VERSION..."
-  LA=$(fetch libass "https://github.com/libass/libass/releases/download/${LIBASS_VERSION}/libass-${LIBASS_VERSION}.tar.gz")
-  tar -xf "$LA" -C "$SRC"
-  pushd "$SRC/libass-$LIBASS_VERSION"
-    CFLAGS="$CFLAGS_COMMON" ./configure "${AUTOCONF_COMMON[@]}" \
-      --disable-require-system-font-provider
-    make -j"$JOBS" install
-  popd
-  ok "libass ✓"
-fi
-fi  # ! libass_stripped
 
 # ── openssl ───────────────────────────────────────────────────────────────────
 # Both arches use OpenSSL's "mingw64" Configure target — for aarch64 the
@@ -627,29 +471,20 @@ pushd "$SRC/mpv-$MPV_VERSION"
   # depends on. `--start-group` lets ld revisit archives for circular refs.
   #
   # Layered order (left → right means consumer → provider):
-  #   font stack: libass → fontconfig → harfbuzz → freetype → fribidi (kept only
-  #               when strip_libass is disabled; private deps libpng + expat)
   #   media:      libplacebo, libsmb2, libxml2, libspeexdsp (and librubberband
   #               in the GPL build)
-  #   compression: zlib, bz2, lzma (and iconv with the font libs)
+  #   compression: zlib, bz2, lzma
   #   tls:        openssl (ssl + crypto)
   #   threading + winsock: winpthread, ws2_32 (libsmb2)
   #   Windows system libs: avrt, dwmapi, gdi32, …
-  # The font -l flags are added ONLY when libass is kept (strip_libass disabled);
-  # a leftover -lass with no libass.a would break the link. libswscale needs no
-  # entry here — when kept it comes in via mpv's own dependency('libswscale')
-  # pkg-config, like the other libav* archives. -Wl,--start-group lets ld revisit
-  # archives for circular refs, so the exact intra-group order is not critical.
-  _font_libs=""
-  if ! libass_stripped; then
-    _font_libs="-lass -lfontconfig -lharfbuzz -lfribidi -lfreetype -lpng16 -lexpat -liconv "
-  fi
+  # libswscale needs no entry here: when kept it comes in via mpv's own
+  # dependency('libswscale') pkg-config, like the other libav* archives.
   _rubberband_lib=""
   if gpl_build; then
     _rubberband_lib="-lrubberband "
   fi
   WIN_USR_LIBS="-Wl,--start-group \
-    ${_font_libs}-lplacebo ${_rubberband_lib}-lsmb2 -lxml2 -lspeexdsp \
+    -lplacebo ${_rubberband_lib}-lsmb2 -lxml2 -lspeexdsp \
     -lz -lbz2 -llzma \
     -lssl -lcrypto \
     -Wl,--end-group"
@@ -718,7 +553,6 @@ licenses=(mpv ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp winpthrea
 [[ "$CROSS_TOOLCHAIN_KIND" == "llvm" ]] && licenses+=(llvm-runtimes)
 patch_on libsmb2 && licenses+=(libsmb2)
 gpl_build && licenses+=(rubberband)
-libass_stripped || licenses+=(libiconv expat libpng freetype fribidi harfbuzz fontconfig libass)
 write_licenses "windows-$OUT_ARCH" "$SRC" "${licenses[@]}"
 
 log "=== Build libmpv for Windows COMPLETED! ==="

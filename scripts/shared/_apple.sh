@@ -328,6 +328,5 @@ apple_write_licenses() {
   local licenses=("mpv=$3" ffmpeg openssl libplacebo libxml2 zlib bzip2 xz speexdsp)
   patch_on libsmb2 && licenses+=(libsmb2)
   gpl_build && licenses+=(rubberband)
-  libass_stripped || licenses+=(expat libpng freetype fribidi harfbuzz fontconfig libass)
   write_licenses "$1" "$2" "${licenses[@]}"
 }
