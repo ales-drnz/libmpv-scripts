@@ -70,7 +70,7 @@ static int play(FILE *out, const char *path, const char *af, char *option)
     } else {
         m_command(h, (const char *[]){"loadfile", path, NULL});
         for (;;) {
-            event *e = m_wait(h, 120);
+            event *e = m_wait(h, 60);
             if (e->id == 0)
                 break;
             if (e->id == 7) {

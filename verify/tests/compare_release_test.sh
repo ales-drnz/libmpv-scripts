@@ -46,6 +46,11 @@ check 'a filter that varies, and is short' 1 'filter vibrato: was' '/vibrato/s/1
 check 'a filter gone' 1 'filter f3: gone' '/^filter f3\t/d'
 check 'no HTTPS' 1 'https: plays nothing' '/^https/s/9/0/'
 check 'an empty dump' 1 'too short' '20,$d'
+# No network on that machine: said, and no loss.
+sed -i '/^https/s/end:0:0 9/end:4:-13 0/' "$TMP/old"
+check 'HTTPS after a release without a network' 0 'HTTPS not compared' ''
+sed -i '/^https/s/end:0:0 9/end:4:-13 0/' "$TMP/same"
+check 'no network for either release' 0 'HTTPS not compared' ''
 # Silent in both: equal, and still nothing was tried.
 sed -i '/^filter f3\t/s/100/0/' "$TMP/old" "$TMP/same"
 check 'a filter silent in both' 1 'filter f3: plays nothing' ''

@@ -15,8 +15,8 @@
       writes the same lines on Android.
   compare_release.py compare <old.tsv> <new.tsv> [expected_changes.txt]
       fails when something of the old one is gone or different in the new one,
-      when a filter plays nothing, or when HTTPS does. What is new is listed
-      and is no failure.
+      when a filter plays nothing, or when HTTPS does and
+      played in the old release. What is new is listed and is no failure.
 
 A change that is meant goes in expected_changes.txt with its release and its
 reason: a line there covers that one release.
@@ -25,24 +25,29 @@ import ctypes as C
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import shutil
+import struct
 import sys
 import tempfile
+import wave
 
 MEDIA = ('.flac .mp3 .m4a .ogg .opus .wav .aac .ac3 .eac3 .dts .wma .ape .wv .mka .mkv .webm '
          '.aiff .aif .tta .mpc .dsf .dff .caf .thd .mp4 .spx .alac .mp2').split()
 LISTS = ('property-list', 'command-list', 'options', 'decoder-list', 'demuxer-lavf-list', 'protocol-list')
 FACETS = ('type', 'default-value', 'min', 'max', 'choices')
 HTTPS = 'https://raw.githubusercontent.com/ales-drnz/mpv_audio_kit/main/test/fixtures/sine_5s.flac'
-# The filters that play nothing with their defaults alone. Paths are relative
-# to the directory of the jobs: a drive letter would need escapes.
+# The filters that play nothing, or without an end, with their defaults alone.
+# Paths are relative to the directory of the jobs: a drive letter would need
+# escapes.
 GRAPHS = {
     'adecorrelate': 'adecorrelate=seed=1',
     'aeval': 'aeval=exprs=val(0)*0.5',
     'afir': 'amovie=short.wav[ir];[in][ir]afir',
     'amix': 'amix=inputs=1',
     'amovie': 'amovie=short.wav,apad=whole_len=48000[b];[in][b]amix=inputs=2',
+    'apad': 'apad=pad_dur=0.5',
     'arnndn': 'arnndn=m=model.rnnn',
     'asplit': 'asplit=1',
     'channelmap': 'channelmap=map=0',
@@ -53,6 +58,18 @@ GRAPHS = {
 # FFmpeg reads memory it never wrote in these, so two runs of one library
 # differ too: only the way they end and the bytes are compared.
 UNSTABLE = {'filter vibrato', 'filter adrc', 'filter apsyclip'}
+
+
+# One second for the filters. Not `length=1` on a longer file: mpv does not wake
+# its core for an end before the buffer of the output is full, and with a slow
+# filter on a busy machine the file then never starts, in every release.
+def one_second(path):
+    with wave.open(path, 'wb') as f:
+        f.setparams((2, 2, 48000, 0, 'NONE', ''))
+        for i in range(48000):
+            t = 2 * math.pi * i / 48000
+            f.writeframes(struct.pack('<hh', round(12000 * math.sin(440 * t)),
+                                      round(9000 * math.sin(660 * t) + 3000 * math.sin(5000 * t))))
 
 
 def jobs(fixtures, manifest, out):
@@ -71,10 +88,11 @@ def jobs(fixtures, manifest, out):
     shutil.copyfile(os.path.join(fixtures, 'sine_50ms.wav'), os.path.join(out, 'short.wav'))
     shutil.copyfile(os.path.join(fixtures, 'arnndn_model.rnnn'), os.path.join(out, 'model.rnnn'))
     src = 'sine_stereo_48k_5s.flac'
+    one_second(os.path.join(out, 'second.wav'))
     with open(manifest, encoding='utf8') as f:
         filters = json.load(f)['audioFilters']
     for name in filters:
-        lines.append(f'filter {name}\t{src}\tlavfi=[{GRAPHS.get(name, name)}]\tlength=1')
+        lines.append(f'filter {name}\tsecond.wav\tlavfi=[{GRAPHS.get(name, name)}]\t')
     for name, opt in (('speed', 'speed=1.5'), ('pitch', 'pitch=1.2'), ('gain', 'volume=50'), ('start', 'start=2')):
         lines.append(f'play {name}\t{src}\t\t{opt}')
     lines.append(f'https\t{HTTPS}\t\t')
@@ -135,7 +153,7 @@ class Mpv:
         self.lib.mpv_command(h, (C.c_char_p * 3)(b'loadfile', path.encode(), None))
         end = 'timeout'
         while True:
-            event = self.lib.mpv_wait_event(h, 120).contents
+            event = self.lib.mpv_wait_event(h, 60).contents
             if event.id == 0:
                 break
             if event.id == 7:
@@ -210,9 +228,12 @@ def compare(old, new, expected=None):
     def report(key, what):
         (meant if any(fnmatch.fnmatchcase(key, g) for g in globs) else bad).append(f'{key}: {what}')
 
+    # The published release opened that address when it came out: where it does
+    # not either, this machine has no network (Android 16 in a container).
+    offline = a.get('https', '').split()[1:2] == ['0']
     for key, was in a.items():
         now = b.get(key)
-        if key == 'version':
+        if key == 'version' or (key == 'https' and offline):
             continue
         if now is None:
             report(key, 'gone')
@@ -225,7 +246,9 @@ def compare(old, new, expected=None):
             report(key, f'was {was[:200]}, is {now[:200]}')
     added += [key for key in b if key not in a]
     filters = [key for key in b if key.startswith('filter ')]
-    for key in filters + ['https']:
+    if offline:
+        print('::warning::HTTPS not compared: neither release reaches the network here')
+    for key in filters + ([] if offline else ['https']):
         if b.get(key, 'missing 0 -').split()[1] == '0':
             report(key, f'plays nothing ({b.get(key, "missing")})')
     if len(filters) < 91 or len(a) < 600:
