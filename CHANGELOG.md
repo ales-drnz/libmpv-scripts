@@ -36,6 +36,8 @@
 - bzip2 is no longer built: nothing used it.
 - mpv is built inside its own source tree, so the paths in its messages are shorter.
 - The check of the kit runs with the Flutter that the kit pins, and is not green when the logs of a device are missing.
+- The check of the kit compares every library with the release before it on Linux, Windows, macOS and Android, on x86_64 and on ARM, and fails when a format, a filter, a protocol or an option is gone.
+- A release waits for tvOS, Tizen, webOS and OpenHarmony too.
 
 ## [0.5.1] - 23-12-2026
 ### All platforms
