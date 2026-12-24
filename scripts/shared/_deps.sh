@@ -243,11 +243,12 @@ cross_mpv_source() {
 }
 
 # cross_mpv_build <platform> <meson args...>: configure, check and build the
-# tree of cross_mpv_source in $(cross_bdir mpv). The meson args go in the
-# order given: mpv keeps them in its configuration string.
+# tree of cross_mpv_source, in its build directory: the library holds the path
+# of the source of each assert, which from there is "../audio/aframe.c". The
+# meson args go in the order given: mpv keeps them in its configuration string.
 cross_mpv_build() {
   local platform="$1"; shift
-  local bdir; bdir="$(cross_bdir mpv)"; mkdir -p "$bdir"
+  local bdir="$CROSS_MPV_DIR/build"; mkdir -p "$bdir"
   pushd "$bdir" >/dev/null
   meson setup "$CROSS_MPV_DIR" "$@"
   verify_mpv_config "$bdir" "$platform"

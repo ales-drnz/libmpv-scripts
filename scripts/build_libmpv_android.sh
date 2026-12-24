@@ -255,7 +255,7 @@ android_mpv() {
   # mp_property_waveform_data).
   cross_mpv_source
   local dir="$CROSS_MPV_DIR"
-  local bdir; bdir="$(cross_bdir mpv)"; mkdir -p "$bdir"
+  local bdir="$dir/build"; mkdir -p "$bdir" # the one of cross_mpv_build
   # audiotrack (toggleable): fixes of mpv's default Android output, see
   # patches/mpv/android/patch_audiotrack.py. ao_audiotrack.c is compiled on
   # Android only, so the patch is applied here rather than from

@@ -298,7 +298,7 @@ ios_mpv_patches() {
 slice_mpv() {
   local sdk="$1" arch="$2"
   SLICE_SDK="$sdk"
-  apple_build_mpv "$APPLE_OS" "mpv-${sdk}_${arch}" "mpv-${sdk}-${arch}" ios_mpv_patches \
+  apple_build_mpv "$APPLE_OS" "mpv-${sdk}_${arch}" ios_mpv_patches \
     --cross-file="$(write_ios_cross "$sdk" "$arch")" \
     --native-file="$(write_native_file)" \
     $(mpv_common_args) \

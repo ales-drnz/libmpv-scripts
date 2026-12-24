@@ -291,7 +291,7 @@ cleanup_build() {
     rm -rf "$build_dir"
     ok "BUILD_DIR removed (incl. download cache)"
   else
-    rm -rf "$build_dir/build" "$build_dir/prefix" "$build_dir/dist"
+    rm -rf "$build_dir/build" "$build_dir/prefix" "$build_dir/dist" "$build_dir"/src/mpv-*/build
     ok "BUILD_DIR cleaned — src/ download cache kept"
   fi
 }

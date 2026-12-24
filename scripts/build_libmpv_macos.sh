@@ -220,7 +220,7 @@ macos_mpv_patches() {
 # The mpv-only C flags go into the machine file (see apple_meson_options): a
 # command-line -Dc_args would drop -arch, and the x86_64 slice come out a stub.
 build_mpv() {
-  apple_build_mpv macos "mpv-$ARCH" "mpv-$ARCH" macos_mpv_patches \
+  apple_build_mpv macos "mpv-$ARCH" macos_mpv_patches \
     $(write_meson_native "$PREFIX" "$(apple_mpv_c_args)") \
     $(mpv_common_args) \
     -Dswift-build=disabled \

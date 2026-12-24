@@ -270,7 +270,7 @@ apple_mpv_export_filter() {
   fi
 }
 
-# apple_build_mpv <platform> <tree> <build dir> <patches> <meson args...>: mpv
+# apple_build_mpv <platform> <tree> <patches> <meson args...>: mpv
 # as a dylib in the prefix. <patches> <dir> applies the patches of the platform,
 # which touch meson.build and so come before the shared ones.
 #
@@ -280,7 +280,7 @@ apple_mpv_export_filter() {
 # every build: src/ survives cleanup_build, and the patches assume a pristine
 # tree.
 apple_build_mpv() {
-  local platform="$1" tree="$2" bdir="$CROSS_BUILD_DIR/build/$3" patches="$4"; shift 4
+  local platform="$1" tree="$2" patches="$3"; shift 3
   [[ -f "$CROSS_PREFIX_DIR/lib/libmpv.dylib" ]] && return
   log "Building mpv $MPV_VERSION${CROSS_LABEL:+ ($CROSS_LABEL)}..."
   local src="$CROSS_BUILD_DIR/src/mpv-$MPV_VERSION.tar.gz" dir="$CROSS_BUILD_DIR/src/$tree"
@@ -292,7 +292,8 @@ apple_build_mpv() {
   apple_mpv_export_filter "$dir" "$CROSS_PREFIX_DIR"
   apply_mpv_patches_common "$dir"
 
-  mkdir -p "$bdir"
+  # Inside the tree, as cross_mpv_build does.
+  local bdir="$dir/build"; mkdir -p "$bdir"
   pushd "$bdir" >/dev/null
   PKG_CONFIG_PATH="$CROSS_PREFIX_DIR/lib/pkgconfig" \
   apple_meson_setup "$dir" \
