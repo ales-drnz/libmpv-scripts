@@ -13,11 +13,11 @@
 
 ### Android
 **Changed**
-- Full LTO. The C dependencies have no unwind tables, so a crash report may miss a frame of theirs.
+- Full LTO. The C dependencies have no unwind tables, so a crash report may miss a frame of theirs. On arm64, decoding takes up to 2% more CPU.
 
 ### Linux
 **Changed**
-- The library is optimised as one unit, and its relocations compress better. It takes about 1 MB more memory once loaded.
+- The library is optimised as one unit, and its relocations compress better. It takes about 2 MB more memory once loaded where the kernel always uses huge pages, and 0.2 MB elsewhere.
 
 ### Android, HarmonyOS, Tizen and Windows arm64
 **Changed**
