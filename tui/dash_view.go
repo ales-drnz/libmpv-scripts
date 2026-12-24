@@ -159,7 +159,10 @@ func (it *item) took() string {
 // firstError is the first error line of a build that failed: the lines after
 // it are mostly its consequences.
 func (it *item) firstError() string {
-	if i := it.errorLine(); it.status == stFailed && i >= 0 {
+	if it.status != stFailed { // errorLine reads the whole log, and this runs at every line
+		return ""
+	}
+	if i := it.errorLine(); i >= 0 {
 		return "✗ " + strings.TrimSpace(strings.TrimPrefix(it.log[i], "✗"))
 	}
 	return ""

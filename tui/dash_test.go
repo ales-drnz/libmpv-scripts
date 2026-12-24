@@ -97,3 +97,20 @@ func TestTheTimeOfARun(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// The dashboard draws the running build again at every line of its log.
+func TestARunningBuildDoesNotReadItsWholeLog(t *testing.T) {
+	it := &item{status: stBuilding}
+	for range 12000 {
+		it.log = append(it.log, "[ 41%] CC libavcodec/some_long_file_name_of_a_decoder.o")
+	}
+	start := time.Now()
+	for range 100 {
+		if got := it.firstError(); got != "" {
+			t.Fatalf("a running build has the error %q", got)
+		}
+	}
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("100 lines took %v to draw", took)
+	}
+}
