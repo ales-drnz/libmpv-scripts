@@ -31,31 +31,45 @@ Everything lands in `builds/`: the libraries and `manifest.json` in `builds/rele
 
 Run `./build`. It has five tabs, opened with the keys 1 to 5. The arrows move, the keys of each tab are at the bottom, and `?` lists all of them. Whatever stops a build or deletes an image asks for a second press.
 
+In the recordings below, the key pressed is at the top right, and `▸▸` marks a build played faster than it ran.
+
 ### Build
 
 One row for each platform, with its architectures. Space selects one, `a` the whole platform and `A` everything your computer builds. Enter starts the builds from anywhere in the list.
 
 Each build then has a row with its step, its time and the size of the library it wrote. The end of the log is under them, and Enter opens all of it.
 
-<img src="../imgs/tui_build.png" width="100%" alt="A build, each target with its step, its time and the end of the log">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../imgs/tui_build.png">
+  <img src="../imgs/tui_build.gif" width="100%" alt="Builds in progress, with the step and the time of each: the log of one is opened, and a queued one is cancelled">
+</picture>
 
 ### Tools
 
 Write `manifest.json` for the built libraries (Manifest), check them (Verify), and refresh the bundled CA certificates (Update CA). Two options say whether to stop at the first build that fails, and whether to delete the work files of a platform once it is built.
 
-<img src="../imgs/tui_verify.png" width="100%" alt="Verify: one row for each library, with the checks of the selected one">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../imgs/tui_verify.png">
+  <img src="../imgs/tui_verify.gif" width="100%" alt="Verify runs on every library, then the checks and the log of one are opened">
+</picture>
 
 ### Docker
 
 See, build or delete the Docker images. The image a build needs is created the first time.
 
-<img src="../imgs/tui_docker.png" width="100%" alt="The Docker images of the toolchains, with their size">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../imgs/tui_docker.png">
+  <img src="../imgs/tui_docker.gif" width="100%" alt="The Docker images of the toolchains, with their size: one is deleted, with a second press of x">
+</picture>
 
 ### Settings
 
 Choose which audio decoders, audio filters and patches go into the build, and in the License tab whether to make the GPL build (see [Licences](licenses.md#the-gpl-build)). Fewer decoders and filters make a smaller library, but a format you remove won't play. Your choices are saved separately from the defaults, and you can reset them at any time.
 
-<img src="../imgs/tui_settings.png" width="100%" alt="The patches a build applies, one switch each">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../imgs/tui_settings.png">
+  <img src="../imgs/tui_settings.gif" width="100%" alt="The sections of the settings: a patch is switched off, and leaving asks whether to save">
+</picture>
 
 ### Dependencies
 

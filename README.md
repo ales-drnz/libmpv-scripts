@@ -14,7 +14,10 @@ cd libmpv-scripts
 
 On Windows use `build.cmd`. You need [Go](https://go.dev/dl/), and the toolchain of the targets you pick: [Docker](https://docs.docker.com/get-docker/), Xcode for Apple, the emsdk for the web.
 
-<img src="imgs/tui_targets.png" width="100%" alt="The Build tab of the menu: one row for each platform, with its architectures">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="imgs/tui_targets.png">
+  <img src="imgs/tui_targets.gif" width="100%" alt="The menu in use: three platforms chosen, their builds followed to the end, then the other four tabs">
+</picture>
 
 ---
 
