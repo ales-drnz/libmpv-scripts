@@ -1,3 +1,42 @@
+## [0.5.2] - 24-12-2026
+### All platforms
+**Fixed**
+- `audio-tap-frames` follows the output to the end of the last track, where it stood still on the last slice for up to 0.4 seconds. Patch `filter_label_tap`, V6.
+
+**Changed**
+- The libraries are 11 to 22% smaller, and the zip of the web 6%, with the same formats, filters, protocols and options.
+- OpenSSL keeps only what a TLS client or server can reach. It no longer reads `openssl.cnf` or `OPENSSL_CONF`, and a client key with a password fails at once instead of asking for it on the terminal.
+- The CA certificates of Mozilla are stored as DER instead of PEM: the same 118.
+- FFmpeg leaves out code that an audio build does not reach, and computes the Vorbis windows and the hdcd tables at first use.
+- libxml2 has only the parser that the DASH manifests need.
+- The libraries say `mpv v0.42.0+r32`.
+
+### Android
+**Changed**
+- Full LTO. The C dependencies have no unwind tables, so a crash report may miss a frame of theirs.
+
+### Linux
+**Changed**
+- The library is optimised as one unit, and its relocations compress better. It takes about 1 MB more memory once loaded.
+
+### Android, HarmonyOS, Tizen and Windows arm64
+**Changed**
+- The linker merges equal strings and equal functions.
+
+### Windows
+**Changed**
+- The LTO of x86_64 knows which functions the DLL exports, and drops the others.
+
+### Build
+- The TUI has five tabs on the keys 1 to 5, one row for each platform, and the steps and the log of the builds while they run.
+- In the TUI, stopping a build, quitting while one runs and deleting a Docker image ask for the key a second time.
+- Every screen of the TUI fits a terminal of 80x24.
+- The scripts of the platforms share the build of each dependency, of FFmpeg and of mpv, in `scripts/shared/`.
+- The subtitle libraries are gone, and with them the choice of the TUI to build with libass: no published library had them.
+- bzip2 is no longer built: nothing used it.
+- mpv is built inside its own source tree, so the paths in its messages are shorter.
+- The check of the kit runs with the Flutter that the kit pins, and is not green when the logs of a device are missing.
+
 ## [0.5.1] - 23-12-2026
 ### All platforms
 **Fixed**
