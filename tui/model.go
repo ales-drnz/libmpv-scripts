@@ -35,6 +35,9 @@ type item struct {
 	cnt       counters  // live info/warn/error tally from the log
 	cmd       *exec.Cmd // the running process, for cancel
 	cancelled bool
+	step      int   // the last of buildSteps it has reached, 0 for none
+	slice     int   // the slice of an Apple build, 0 when there is one
+	size      int64 // of the library it wrote
 }
 
 // cancel kills a running build's whole process group.
@@ -48,12 +51,15 @@ type screen int
 
 const (
 	scSelect screen = iota
+	scTools
+	scDocker
 	scDash
 	scLog
 	scSettings
 	scDeps
 	scVerify
 	scUpdateCacert
+	scQuit // not a screen: leaving the program
 )
 
 type tickMsg struct{}
@@ -67,27 +73,27 @@ type model struct {
 	width  int
 	height int
 
-	// select screen — 2D grid cursor (band → column → row), plus the top tab
-	// strip and the Build button as focus zones above and below the grid.
-	selBand     int
-	selCol      int
-	selRow      int
-	onBuild     bool
-	onTabs      bool // cursor is up in the Build/Settings/Dependencies strip
-	onAllBin    bool // cursor is on the top "All binaries" control (Compile tab)
-	onSkip      bool // cursor is on the "skip on failure" option (Tools tab)
-	onCleanWork bool // cursor is on the "clean work after build" option (Tools tab)
-	onBuildTabs bool // cursor is on the Compile/Tools sub-tab strip
-	onAbort     bool // cursor is on the dashboard's red Abort button
-	buildTab    int  // 0 = Compile, 1 = Tools
-	tabCur      int  // focused tab when onTabs
-	selected    map[int]bool
-	allBinaries bool // "All binaries" selected → everything is covered
+	// a line for the user until the next key, and the key that has to be
+	// pressed again (see again)
+	notice          string
+	armed, wasArmed string
+	keysOn          bool // the list of the keys is open
+
+	// Build tab
+	cur      int          // the target under the cursor, into targets
+	selected map[int]bool // by index into targets
+	emsdk    bool         // the compiler of the web is installed
+
+	// Tools tab
+	toolCur int
 
 	// dashboard
 	run     []*item // the chosen build queue, in order
 	queue   []int   // indices into run not yet started
 	running int     // index into run currently building, or -1
+	runCur  int     // the build under the cursor
+	follow  bool    // the cursor goes with the running build
+	runFrom screen  // the tab the run was started from
 	spinPos int
 
 	// log screen
@@ -102,11 +108,8 @@ type model struct {
 	settings   userSettings
 	setEnabled map[string]bool // catalog item name → on (staged edit state)
 	setTab     int             // 0 = decoders, 1 = filters, 2 = patches
-	onSetTabs  bool            // cursor is up in the Decoders/Filters/Patches strip
 	setRows    []setRow        // flattened (headers + items) for the active tab
 	setCur     int             // cursor into setRows
-	setScroll  int
-	setNotice  string // transient status line ("Reset to defaults", …)
 
 	// unsaved-changes dialog (shown when leaving Settings with edits)
 	confirmPending bool
@@ -135,8 +138,8 @@ type model struct {
 	ucResult  cacertResult
 	ucScroll  int
 
-	// Docker tab — multi-stage image management. dockerCursor walks the image
-	// rows + the "delete all" row; dockerState is the per-stage on-disk status
+	// Docker tab — multi-stage image management. dockerCursor walks the rows;
+	// dockerState is the per-stage on-disk status
 	// (refreshed on entering the tab and after an action); dockerBusy names the
 	// stage being deleted (or "all"), "" when idle.
 	dockerCursor   int
@@ -172,16 +175,13 @@ func initialModel(ctx *buildCtx) model {
 		running:    -1,
 		settings:   us,
 		setEnabled: us.enabledSet(),
+		emsdk:      hasEmsdk(),
+	}
+	if ctx != nil {
+		m.depVers = readPinnedVersions(ctx.scriptsRoot)
 	}
 	m.rebuildSetRows()
-	// The cursor starts on the first target this host builds: on Linux the ones
-	// before it need a Mac.
-	for i, t := range m.targets {
-		if t.Available() && !m.isAction(i) {
-			m.focusTarget(i)
-			break
-		}
-	}
+	m.cur = m.buildable()[0]
 	return m
 }
 
@@ -201,7 +201,10 @@ func tickCmd() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.resize(msg.Width, msg.Height)
+		m.width, m.height = msg.Width, msg.Height
+		if m.screen == scLog && m.logFollow {
+			m.logScroll = m.maxScroll(m.run[m.logIdx])
+		}
 		return m, nil
 
 	case tickMsg:
@@ -216,8 +219,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.applyVerifyEvent(msg.line)
 				return m, listen(m.sub)
 			}
-			it.log = append(it.log, msg.line)
-			it.cnt.add(classify(msg.line))
+			it.feed(msg.line)
 			if m.screen == scLog && m.run[m.logIdx] == it && m.logFollow {
 				m.logScroll = m.maxScroll(it)
 			}
@@ -234,6 +236,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				it.status = stCancelled
 			case msg.code == 0:
 				it.status = stDone
+				it.size = releaseSize(m.ctx, it)
 			default:
 				it.status = stFailed
 				failed = true
@@ -309,29 +312,34 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.cleanPending {
 		return m.keyCleanConfirm(k)
 	}
-	// Global section switches — available from the three "idle" top screens
-	// (not while a build dashboard / log is up, where these letters are used
-	// for navigation and 'b' has no meaning). Leaving Settings with staged
-	// edits routes through the confirm dialog instead of switching directly.
-	if m.screen == scSelect || m.screen == scSettings || m.screen == scDeps {
-		switch k {
-		case "s":
-			if m.screen != scSettings {
-				return m.gotoSettings(), nil
-			}
-		case "d":
-			if m.screen != scDeps {
-				return m.requestLeaveSettings(scDeps)
-			}
-		case "b":
-			if m.screen != scSelect {
-				return m.requestLeaveSettings(scSelect)
-			}
+	m.wasArmed, m.armed, m.notice = m.armed, "", ""
+	if m.keysOn {
+		m.keysOn = false
+		return m, nil
+	}
+	if k == "?" {
+		m.keysOn = true
+		return m, nil
+	}
+	if m.idle() {
+		if dest, ok := m.tabKey(k); ok {
+			return m.leaveTo(dest)
 		}
+	}
+	if k == "q" && m.screen != scLog {
+		if m.buildActive() && !m.again("q") {
+			m.notice = "Press q again to stop the builds and quit"
+			return m, nil
+		}
+		return m.leaveTo(scQuit)
 	}
 	switch m.screen {
 	case scSelect:
 		return m.keySelect(k)
+	case scTools:
+		return m.keyTools(k)
+	case scDocker:
+		return m.keyDocker(k)
 	case scDash:
 		return m.keyDash(k)
 	case scLog:
@@ -363,9 +371,16 @@ func (m model) View() string {
 	if m.cleanPending {
 		return m.viewCleanConfirm()
 	}
+	if m.keysOn {
+		return m.viewKeys()
+	}
 	switch m.screen {
 	case scSelect:
 		return m.viewSelect()
+	case scTools:
+		return m.viewTools()
+	case scDocker:
+		return m.viewDocker()
 	case scDash:
 		return m.viewDash()
 	case scLog:

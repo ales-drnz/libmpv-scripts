@@ -130,21 +130,27 @@ Building needs only this repo. Everything it produces lands in `builds/`: the li
 
 ### 2. The menu
 
-Run `./build`. Arrow keys move, Space selects, Enter confirms, Q quits. The keys for each screen are listed at the bottom. There are three screens, switched with B, S and D.
+Run `./build`. It has five tabs, opened with the keys 1 to 5. The arrows move, the keys of each tab are at the bottom, and `?` lists all of them. Whatever stops a build or deletes an image asks for a second press.
 
 #### 2.1 Build
 
-Three tabs:
+One row for each platform, with its architectures. Space selects one, `a` the whole platform and `A` everything your computer builds. Enter starts the builds from anywhere in the list.
 
-- **Compile**: pick platforms and architectures, then press Build. Each build shows its progress, time and warning count, and Enter opens its log.
-- **Tools**: write `manifest.json` for the built libraries (Manifest), check them (Verify), and refresh the bundled CA certificates (Update CA).
-- **Docker**: see, build or delete the Docker images. The image a build needs is created automatically the first time.
+Each build then has a row with its step, its time and the size of the library it wrote. The end of the log is under them, and Enter opens all of it.
 
-#### 2.2 Settings
+#### 2.2 Tools
+
+Write `manifest.json` for the built libraries (Manifest), check them (Verify), and refresh the bundled CA certificates (Update CA). Two options say whether to stop at the first build that fails, and whether to delete the work files of a platform once it is built.
+
+#### 2.3 Docker
+
+See, build or delete the Docker images. The image a build needs is created automatically the first time.
+
+#### 2.4 Settings
 
 Choose which audio decoders, audio filters and patches go into the build, and in the License tab whether to make the GPL build (see [Licenses](#licenses)). Fewer decoders and filters make a smaller library, but a format you remove won't play. Your choices are saved separately from the defaults, and you can reset them at any time.
 
-#### 2.3 Dependencies
+#### 2.5 Dependencies
 
 The main libraries of the build, with their version and license; the complete list for each target, with SPDX ids, is in its `THIRD_PARTY_LICENSES.txt`. Rubber Band is only in the GPL build.
 

@@ -161,9 +161,6 @@ func (us userSettings) settingsFromEnabled(enabled map[string]bool) userSettings
 	return res
 }
 
-// isDefaultSelection reports whether every section is at its defaults.
-func (us userSettings) isDefaultSelection() bool { return len(us.Sections) == 0 }
-
 const overrideRelPath = "scripts/shared/_user_overrides.sh"
 
 // writeOverride regenerates scripts/shared/_user_overrides.sh from the sections

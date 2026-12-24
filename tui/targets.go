@@ -206,11 +206,11 @@ func allTargets() []Target {
 
 		// ── Publish / validate ──
 		{Key: "manifest", Label: "Manifest", Group: "Tools", InMenu: true, kind: kNative, script: "scripts/write_manifest.sh",
-			Desc: "write builds/release/manifest.json (SHA-256 of every binary) for update_libmpv.sh"},
+			Desc: "write the checksums of the libraries to manifest.json"},
 		{Key: "update-cacert", Label: "Update CA", Group: "Tools", InMenu: true, kind: kSelf, selfArg: "_updatecacert",
-			Desc: "refresh the Mozilla CA bundle the embed_cacert patch compiles in"},
+			Desc: "refresh the CA certificates built into the libraries"},
 		{Key: "verify", Label: "Verify", Group: "Tools", InMenu: true, kind: kDocker, script: "scripts/verify_binaries.sh", image: "verify", ndk: true,
-			Desc: "deep static + runtime audit of every release binary"},
+			Desc: "check every library in builds/release"},
 
 		// ── Non-menu (CLI / internal) ──
 		// One image-build step per multi-stage target; expand() prepends only the

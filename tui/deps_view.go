@@ -13,39 +13,26 @@ import (
 )
 
 func (m model) keyDeps(k string) (tea.Model, tea.Cmd) {
-	if m.onTabs {
-		return m.keyHeaderTabs(k)
-	}
-	lines := m.depLines()
-	page := m.depViewHeight()
-	maxScroll := maxInt(0, len(lines)-page)
+	page := m.room(m.depsHead(), m.foot("", ""))
+	last := maxInt(0, len(m.depLines(m.w()))-page)
 	switch k {
-	case "esc", "q":
-		m.screen = scSelect
+	case "esc":
+		return m.leaveTo(scSelect)
 	case "up", "k":
-		if m.depScroll == 0 {
-			return m.enterHeaderTabs(), nil // at the top → up into the header strip
-		}
 		m.depScroll--
 	case "down", "j":
-		if m.depScroll < maxScroll {
-			m.depScroll++
-		}
+		m.depScroll++
 	case "pgup":
-		m.depScroll = maxInt(0, m.depScroll-page)
+		m.depScroll -= page
 	case "pgdown", " ":
-		m.depScroll = clampInt(m.depScroll+page, 0, maxScroll)
+		m.depScroll += page
 	case "home", "g":
 		m.depScroll = 0
 	case "end", "G":
-		m.depScroll = maxScroll
+		m.depScroll = last
 	}
+	m.depScroll = clampInt(m.depScroll, 0, last)
 	return m, nil
-}
-
-func (m model) depViewHeight() int {
-	// header(2) + intro(2) + rule + the free line at the bottom
-	return maxInt(4, m.height-6-lipgloss.Height(m.depsHelp()))
 }
 
 // depVersion resolves the version to display: the live pin from _versions.sh
@@ -60,8 +47,8 @@ func (m model) depVersion(d Dep) string {
 	return d.Version
 }
 
-// depLines renders the full (unwindowed) dependency listing as styled lines.
-func (m model) depLines() []string {
+// depLines is the whole list, for w columns.
+func (m model) depLines(w int) []string {
 	var lines []string
 	nameW, verW := 12, 12
 	for _, d := range dependencyCatalog() {
@@ -70,7 +57,7 @@ func (m model) depLines() []string {
 		}
 	}
 	lastCat := ""
-	purposeW := m.width - nameW - verW - 10 // -2 for the scrollbar gutter (bar + padding)
+	purposeW := w - nameW - verW - 23 // the license and the gaps
 	if purposeW < 12 {
 		purposeW = 12
 	}
@@ -92,38 +79,12 @@ func (m model) depLines() []string {
 	return lines
 }
 
-func (m model) viewDeps() string {
-	var b strings.Builder
-	hfocus := -1
-	if m.onTabs {
-		hfocus = m.tabCur
-	}
-	writeLine(&b, renderHeader(2, hfocus, m.width, false))
-	src := "built-in defaults"
-	if len(m.depVers) > 0 {
-		src = "live from scripts/shared/_versions.sh"
-	}
-	writeLine(&b, dimStyle.Render(fmt.Sprintf("%d pinned dependencies — %s", len(dependencyCatalog()), src)))
-	head := b.String() + "\n"
-
-	lines := m.depLines()
-	h := m.depViewHeight()
-	start := clampInt(m.depScroll, 0, maxInt(0, len(lines)-h))
-	return m.layout(head, scrollView(lines, h, start), hrule(m.width)+"\n"+m.depsHelp(), 0)
+func (m model) depsHead() string {
+	return m.head(heading("DEPENDENCIES", fmt.Sprintf("%d, with the version each build pins", len(dependencyCatalog()))))
 }
 
-func (m model) depsHelp() string {
-	if m.onTabs {
-		return helpBar(m.width,
-			[2]string{"←→", "switch section"},
-			[2]string{"↓/⏎", "list"},
-			[2]string{"esc", "back"},
-		)
-	}
-	return helpBar(m.width,
-		[2]string{"↑↓", "scroll"},
-		[2]string{"↑", "sections"},
-		[2]string{"b/s", "build/settings"},
-		[2]string{"esc", "back"},
-	)
+func (m model) viewDeps() string {
+	return m.layout(m.depsHead(), func(w int) string {
+		return strings.Join(m.depLines(w), "\n")
+	}, m.foot(dimStyle.Render("The versions are in scripts/shared/_versions.sh"), ""), m.depScroll)
 }

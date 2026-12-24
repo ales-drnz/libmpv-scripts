@@ -26,17 +26,17 @@ trap 'rm -rf "$work"' EXIT
 
 # screen of _preview, then the image's name.
 screens=(
-  "select-build targets"
+  "build targets"
   "dash build"
   "verify verify"
   "settings-patches settings"
   "deps dependencies"
-  "select-docker docker"
+  "docker docker"
 )
 cd "$ROOT"
 for pair in "${screens[@]}"; do
   read -r screen name <<<"$pair"
-  CLICOLOR_FORCE=1 "$work/tui" _preview "$screen" > "$work/$screen.ans"
+  CLICOLOR_FORCE=1 "$work/tui" _preview "$screen" 100x26 > "$work/$screen.ans"
   python3 "$ROOT/tools/screenshots/ansi2png.py" "$work/$screen.ans" "imgs/tui_$name.png" \
-    --font "$FONT" --bold "$FONT_BOLD" --fallback "$FONT_FALLBACK" --title libmpv-scripts
+    --font "$FONT" --bold "$FONT_BOLD" --fallback "$FONT_FALLBACK" --cols 100 --title libmpv-scripts
 done

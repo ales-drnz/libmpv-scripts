@@ -40,23 +40,18 @@ func (m *model) startUpdateCacert() {
 	}()
 }
 
+// ucViewHeight is the room of the output, under the result when there is one.
 func (m model) ucViewHeight() int {
-	h := m.height - 16 // title + result card (~9 rows) + 2 rules + help + margins
-	if h < 3 {
-		h = 3
-	}
-	return h
+	return maxInt(1, m.room(m.head(m.ucTitle()), m.foot("", ""))-lipgloss.Height(m.ucResultView()))
 }
 
 func (m model) keyUpdateCacert(k string) (tea.Model, tea.Cmd) {
 	page := m.ucViewHeight()
 	maxScroll := maxInt(0, len(m.ucLog)-page)
 	switch k {
-	case "q":
-		return m, tea.Quit
-	case "esc", "b":
+	case "esc":
 		if !m.ucRunning {
-			m.screen = scSelect
+			return m.leaveTo(scTools)
 		}
 	case "up", "k":
 		if m.ucScroll > 0 {
@@ -78,14 +73,6 @@ func (m model) keyUpdateCacert(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) ucHelp() string {
-	return helpBar(m.width,
-		[2]string{"↑↓", "scroll"},
-		[2]string{"esc", "back"},
-		[2]string{"q", "quit"},
-	)
-}
-
 // ucCard renders the bordered provenance panel shown once the refresh succeeds.
 func (m model) ucCard() string {
 	r := m.ucResult
@@ -105,7 +92,7 @@ func (m model) ucCard() string {
 	// The dest is an absolute path — bound it to the viewport so a long
 	// checkout path can't widen the card past the terminal and wrap (which
 	// shatters the rounded border). It's also shown in full in the log above.
-	destW := maxInt(12, m.width-24)
+	destW := maxInt(12, m.w()-24)
 	inner := strings.Join([]string{
 		okStyle.Render("✓ ") + textStyle.Render("Mozilla CA bundle updated"),
 		"",
@@ -122,44 +109,38 @@ func (m model) ucCard() string {
 		Render(inner)
 }
 
-// ucLogView renders the (windowed) raw script output.
-func (m model) ucLogView() string {
-	if len(m.ucLog) == 0 {
-		return faintStyle.Render("  (no output yet)")
+func (m model) ucTitle() string {
+	switch {
+	case m.ucRunning:
+		return heading("CA CERTIFICATES", "") + accentStyle.Render("   "+spinnerFrames[m.spinPos]+" downloading the bundle of Mozilla from curl.se")
+	case m.ucErr != nil:
+		return heading("CA CERTIFICATES", "") + failStyle.Render("   ✗ failed")
 	}
-	lines := make([]string, len(m.ucLog))
-	for i, l := range m.ucLog {
-		lines[i] = faintStyle.Render("  " + truncate(l, maxInt(1, m.width-2)))
+	return heading("CA CERTIFICATES", "") + okStyle.Render("   ✓ updated")
+}
+
+// ucResultView is what stands over the output once the script has ended.
+func (m model) ucResultView() string {
+	switch {
+	case m.ucRunning:
+		return ""
+	case m.ucErr != nil:
+		return warnStyle.Render(m.ucErr.Error()) + "\n"
 	}
-	h := m.ucViewHeight()
-	start := clampInt(m.ucScroll, 0, maxInt(0, len(lines)-h))
-	return scrollView(lines, h, start)
+	return m.ucCard() + "\n"
 }
 
 func (m model) viewUpdateCacert() string {
-	var b strings.Builder
-	writeLine(&b, titleStyle.Render("◆ libmpv"), dimStyle.Render("  Update CA bundle"))
-	head := b.String()
-	b.Reset()
-
-	if m.ucRunning {
-		writeLine(&b, spinnerFrames[m.spinPos], " ",
-			dimStyle.Render("downloading the latest Mozilla CA bundle from curl.se…"))
-		writeLine(&b, hrule(m.width))
-		writeLine(&b, m.ucLogView())
-		return m.layout(head, b.String(), hrule(m.width)+"\n"+m.ucHelp(), 0)
+	left := ""
+	if !m.ucRunning && m.ucErr == nil {
+		left = dimStyle.Render("The next build has the new certificates in it")
 	}
-
-	if m.ucErr != nil {
-		writeLine(&b, failStyle.Render("✗ update failed"))
-		writeLine(&b, warnStyle.Render("  "+m.ucErr.Error()))
-	} else {
-		writeLine(&b, m.ucCard())
-		writeLine(&b, "")
-		writeLine(&b, dimStyle.Render(
-			"  Rebuild the binaries to embed the new roots — the embed_cacert patch compiles this file in."))
-	}
-	writeLine(&b, hrule(m.width))
-	writeLine(&b, m.ucLogView())
-	return m.layout(head, b.String(), hrule(m.width)+"\n"+m.ucHelp(), 0)
+	return m.layout(m.head(m.ucTitle()), func(w int) string {
+		lines := make([]string, len(m.ucLog))
+		for i, l := range m.ucLog {
+			lines[i] = logLine(l, w-2, false)
+		}
+		h := m.ucViewHeight()
+		return m.ucResultView() + "\n" + scrollView(lines, h, clampInt(m.ucScroll, 0, maxInt(0, len(lines)-h)), w)
+	}, m.foot(left, ""), 0)
 }

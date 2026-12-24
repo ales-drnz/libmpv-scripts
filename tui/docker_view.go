@@ -2,21 +2,19 @@
 // All rights reserved.
 // Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
+// The Docker tab: the images of the toolchains, each with its state and size.
+// One is built like any target, on the screen of a run; deleting happens in
+// the background.
+
 package main
 
 import (
 	"fmt"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
-
-// The Docker tab (third build sub-tab, after Compile / Tools) manages the
-// multi-stage build images: it shows each one's on-disk status + size, builds a
-// missing one on demand, and deletes them individually or all at once — so you
-// only keep the toolchains you actually use. Building reuses the normal build
-// dashboard (the image build is a real, logged step); deleting runs in the
-// background and refreshes the status when done.
 
 // dockerActionDoneMsg signals a finished background delete so the model can
 // clear the busy flag and re-read the image status.
@@ -28,12 +26,9 @@ type dockerStateMsg struct {
 	state map[string]dockerImageStatus
 }
 
-// startDockerRefresh re-reads the daemon state + each image's presence/size in
-// the BACKGROUND (docker info + docker images are subprocesses; running them in
-// the key handler would stall the UI — the "microlag" on entering the tab), then
-// posts a dockerStateMsg. The cursor/list render immediately from cached state;
-// sizes fill in when the query returns. Called on entering the tab and after an
-// action.
+// startDockerRefresh reads the state of the daemon and of the images in the
+// background: they are subprocesses, and in the key handler they would stall
+// the screen. The last known state shows until the answer comes.
 func (m *model) startDockerRefresh() {
 	m.dockerChecking = true
 	sub := m.sub
@@ -43,33 +38,20 @@ func (m *model) startDockerRefresh() {
 	}()
 }
 
-// dockerRowKind identifies a navigable row in the Docker tab.
-type dockerRowKind int
+// dockerToggle reports whether the tab starts with the "Android in Docker"
+// option: only a Mac can build Android without Docker.
+func dockerToggle() bool { return hostOS == "darwin" }
 
-const (
-	drToggle    dockerRowKind = iota // "build Android in Docker" toggle (macOS only)
-	drImage                          // one build image
-	drDeleteAll                      // the "Delete all images" button
-)
-
-// dockerRow is one navigable row of the Docker tab.
-type dockerRow struct {
-	kind  dockerRowKind
-	image dockerImage // valid when kind == drImage
-}
-
-// dockerRowList is the ordered, navigable rows. The Android build-mode toggle is
-// first and only on macOS (where Android can build natively); off macOS Android
-// always uses Docker, so the toggle would be a no-op and is hidden.
-func dockerRowList() []dockerRow {
-	var rows []dockerRow
-	if hostOS == "darwin" {
-		rows = append(rows, dockerRow{kind: drToggle})
+// dockerRow is the image under the cursor, nil on the option.
+func (m model) dockerRow() *dockerImage {
+	i := m.dockerCursor
+	if dockerToggle() {
+		i--
 	}
-	for _, im := range dockerImages() {
-		rows = append(rows, dockerRow{kind: drImage, image: im})
+	if i < 0 {
+		return nil
 	}
-	return append(rows, dockerRow{kind: drDeleteAll})
+	return &dockerImages()[clampInt(i, 0, len(dockerImages())-1)]
 }
 
 // startDockerDelete removes the given stages in the background, then posts a
@@ -100,133 +82,101 @@ func (m model) presentStages() []string {
 }
 
 func (m model) keyDocker(k string) (tea.Model, tea.Cmd) {
-	rows := dockerRowList()
-	last := len(rows) - 1
-	if m.dockerCursor > last {
-		m.dockerCursor = last
+	last := len(dockerImages()) - 1
+	if dockerToggle() {
+		last++
 	}
+	im := m.dockerRow()
 	switch k {
-	case "q":
-		m.killAll()
-		return m, tea.Quit
 	case "up", "k":
-		if m.dockerCursor > 0 {
-			m.dockerCursor--
-		} else {
-			m.onBuildTabs = true // top → back to the Compile/Tools/Docker strip
-		}
+		m.dockerCursor = maxInt(0, m.dockerCursor-1)
 	case "down", "j":
-		if m.dockerCursor < last {
-			m.dockerCursor++
-		}
-	case "esc", "b":
-		m.onBuildTabs = true
+		m.dockerCursor = clampInt(m.dockerCursor+1, 0, last)
+	case "esc":
+		return m.leaveTo(scSelect)
 	case "enter", " ":
-		switch rows[m.dockerCursor].kind {
-		case drToggle:
-			m.settings.ForceAndroidDocker = !m.settings.ForceAndroidDocker
-			if m.ctx != nil {
-				_ = m.settings.save(m.ctx.scriptsRoot)
-			}
-		case drDeleteAll:
-			m.startDockerDelete(m.presentStages(), "all") // guarded if busy/empty
-		case drImage:
-			if m.dockerBusy != "" {
-				return m, nil
-			}
-			stage := rows[m.dockerCursor].image.stage
-			if m.dockerState[stage].present {
-				m.startDockerDelete([]string{stage}, stage)
-			} else {
-				m.startRun([]string{"docker-image-" + stage}) // build via the dashboard (logged)
-			}
+		switch {
+		case im == nil:
+			m.flip(&m.settings.ForceAndroidDocker)
+		case m.dockerBusy != "":
+		case m.dockerState[im.stage].present:
+			m.notice = "The " + im.label + " image is there: x deletes it"
+		default:
+			m.startRun([]string{"docker-image-" + im.stage})
+		}
+	case "x":
+		switch {
+		case im == nil || !m.dockerState[im.stage].present || m.dockerBusy != "":
+		case m.again("x"):
+			m.startDockerDelete([]string{im.stage}, im.stage)
+		default:
+			m.notice = "Press x again to delete the " + im.label + " image"
+		}
+	case "X":
+		switch n := len(m.presentStages()); {
+		case n == 0 || m.dockerBusy != "":
+		case m.again("X"):
+			m.startDockerDelete(m.presentStages(), "all")
+		default:
+			m.notice = fmt.Sprintf("Press X again to delete all the images (%d)", n)
 		}
 	}
 	return m, nil
 }
 
-// renderDockerTab renders the image-management list (called from viewSelect when
-// the Docker sub-tab is active).
-func (m model) renderDockerTab() string {
-	var out string
-	daemon := m.dockerDaemonUp // cached on tab-enter; never exec docker in render
-	// Only show the cursor when it's actually IN the list — not while the focus
-	// is still up on the sub-tab strip (or header), matching Compile/Tools where
-	// nothing in the content is highlighted until you descend.
-	inList := !m.onBuildTabs && !m.onTabs
-
-	// A status line only when there's something to say — otherwise the image
-	// list starts right after the sub-tab strip, exactly like Compile/Tools (no
-	// extra blank row that would read as a phantom step when entering the tab).
-	//
-	// The daemon probe is async (docker info is a subprocess), so on first entry
-	// we show a "checking…" spinner until the query returns — never the orange
-	// "not running" line, which used to flash and then vanish when the real
-	// state arrived. Once checked, we keep the last known state and refresh
-	// silently in the background.
-	switch {
-	case m.dockerChecking && !m.dockerChecked:
-		out += lipgloss.NewStyle().Foreground(cRun).Render(spinnerFrames[m.spinPos]+" checking Docker…") + "\n\n"
-	case !daemon:
-		out += warnStyle.Render("⚠ Docker daemon not running") + dimStyle.Render(" — start it to manage images") + "\n\n"
-	case m.dockerBusy == "all":
-		out += lipgloss.NewStyle().Foreground(cRun).Render(spinnerFrames[m.spinPos]+" deleting all images…") + "\n\n"
-	}
-
-	for i, row := range dockerRowList() {
-		focused := inList && i == m.dockerCursor
-		switch row.kind {
-
-		case drToggle: // macOS only: native ⇄ Docker for Android
-			box := boxOff
+func (m model) viewDocker() string {
+	running := lipgloss.NewStyle().Foreground(cRun)
+	body := func(w int) string {
+		var b strings.Builder
+		if dockerToggle() {
+			mark, ms := markOff, dimStyle
 			if m.settings.ForceAndroidDocker {
-				box = boxOn
+				mark, ms = markOn, okStyle
 			}
-			label := box + " Force Android build through Docker  (default: native macOS NDK, faster)"
-			switch {
-			case focused:
-				out += hiStyle.Render(padTrunc("▷ "+label, maxInt(1, m.width-2))) + "\n\n"
-			case m.settings.ForceAndroidDocker:
-				out += "  " + okStyle.Render(label) + "\n\n"
-			default:
-				out += "  " + dimStyle.Render(label) + "\n\n"
-			}
-
-		case drImage:
-			im := row.image
-			st := m.dockerState[im.stage]
-			glyph, gstyle, sizeTxt := "◌", faintStyle, "—"
-			if st.present {
-				glyph, gstyle, sizeTxt = "✓", okStyle, st.size
-			}
-			if m.dockerBusy == im.stage {
-				glyph, gstyle, sizeTxt = spinnerFrames[m.spinPos], lipgloss.NewStyle().Foreground(cRun), "deleting…"
-			}
-			label := padTrunc(im.label, 9)
-			sizeCell := padTrunc(sizeTxt, 10)
-			desc := truncate(im.desc, maxInt(8, m.width-28))
-			if focused {
-				// Same selection look as everywhere else: ▷ marker + full-width bar.
-				plain := "▷ " + glyph + " " + label + "  " + sizeCell + "  " + desc
-				out += hiStyle.Render(padTrunc(plain, maxInt(1, m.width-2))) + "\n"
-			} else {
-				out += "  " + gstyle.Render(glyph) + " " + textStyle.Render(label) + "  " +
-					gstyle.Render(sizeCell) + "  " + dimStyle.Render(desc) + "\n"
-			}
-
-		case drDeleteAll: // red button (boxed like Abort); faint when nothing to delete
-			present := len(m.presentStages())
-			allLabel := fmt.Sprintf("Delete all images  (%d present)", present)
-			out += "\n"
-			switch {
-			case present == 0:
-				out += buildBtnDisabledStyle.Render(allLabel) + "\n"
-			case focused:
-				out += abortBtnFocusStyle.Render(allLabel) + "\n"
-			default:
-				out += abortBtnStyle.Render(allLabel) + "\n"
-			}
+			writeLine(&b, line(w, m.dockerCursor == 0, []seg{{mark + " ", ms},
+				{"Build Android in Docker", textStyle}, {"  slower than the NDK of macOS", dimStyle}}, seg{}))
+			writeLine(&b)
 		}
+		title := fmt.Sprintf("%d of %d present", len(m.presentStages()), len(dockerImages()))
+		if !m.dockerChecked && !m.dockerDaemonUp {
+			title = ""
+		}
+		writeLine(&b, heading("IMAGES", title))
+		writeLine(&b)
+		cur := m.dockerRow()
+		for _, im := range dockerImages() {
+			st := m.dockerState[im.stage]
+			focused := cur != nil && cur.stage == im.stage
+			mark, ms, size, ns := markOff, faintStyle, "missing", textStyle
+			if st.present {
+				mark, ms, size = markOn, okStyle, st.size
+			}
+			if m.dockerBusy == im.stage || (m.dockerBusy == "all" && st.present) {
+				mark, ms, size = spinnerFrames[m.spinPos], running, "deleting"
+			}
+			if focused {
+				ns = brightStyle
+			}
+			writeLine(&b, line(w, focused, []seg{{mark + " ", ms}, {padTrunc(im.label, 10), ns},
+				{padTrunc(size, 10), ms}, {im.desc, dimStyle}}, seg{}))
+		}
+		return b.String()
 	}
-	return out
+
+	var left string
+	switch {
+	case m.notice != "":
+		left = warnStyle.Render(m.notice)
+	case m.dockerChecking && !m.dockerChecked:
+		left = running.Render(spinnerFrames[m.spinPos] + " Asking Docker")
+	case !m.dockerDaemonUp:
+		left = warnStyle.Render("Docker is not running: a build starts it")
+	}
+	button := pill("⏎ Build image", cOK, true)
+	if im := m.dockerRow(); im == nil {
+		button = pill("⏎ Switch", cAccent, true)
+	} else if m.dockerState[im.stage].present {
+		button = pill("x Delete", cFail, true)
+	}
+	return m.layout(m.head(""), body, m.foot(left, button), -1)
 }

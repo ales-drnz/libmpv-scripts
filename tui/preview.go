@@ -8,9 +8,13 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
 
 // preview renders one scene once to stdout, without a terminal: to see a
@@ -34,7 +38,11 @@ func preview(which, size string) error {
 	m := previewModel(w, h)
 	if ctx, err := newBuildCtx(); err == nil {
 		m.ctx = ctx
-		m.depVers = readPinnedVersions(ctx.scriptsRoot)
+	}
+	if os.Getenv("CLICOLOR_FORCE") == "1" {
+		// Every color as it is in the palette: without a terminal lipgloss
+		// takes 16 at most.
+		lipgloss.SetColorProfile(termenv.TrueColor)
 	}
 	scene(&m)
 	fmt.Println(m.View())
@@ -51,10 +59,26 @@ func previewModel(w, h int) model {
 		running:    -1,
 		settings:   defaultSettings(),
 		setEnabled: defaultSettings().enabledSet(),
+		depVers:    readPinnedVersions(".."),
+	}
+	if ctx, err := newBuildCtx(); err == nil {
+		m.depVers = readPinnedVersions(ctx.scriptsRoot)
 	}
 	m.rebuildSetRows()
 	m.setCur = m.firstSelectableRow()
+	m.cur = m.buildable()[0]
 	return m
+}
+
+// pick selects targets by key.
+func (m *model) pick(keys ...string) {
+	for i, t := range m.targets {
+		for _, k := range keys {
+			if t.Key == k {
+				m.selected[i] = true
+			}
+		}
+	}
 }
 
 // scenes are the states a preview can draw. screens_test.go draws each one at
@@ -63,26 +87,60 @@ var scenes map[string]func(m *model)
 
 func init() { // not an initialiser: some scenes start from another
 	scenes = map[string]func(m *model){
+		"build": func(m *model) {
+			m.pick("linux-x86_64", "windows-x86_64", "android-arm64-v8a")
+			m.focusKey("android-armeabi-v7a")
+		},
+		"build-none": func(m *model) {},
+		"build-all": func(m *model) {
+			for _, i := range m.buildable() {
+				m.selected[i] = true
+			}
+			m.focusKey("tizen-x86_64")
+		},
+		"build-windows": func(m *model) { hostOS = "windows" }, // on a Windows host
+		"build-mac":     func(m *model) { hostOS = "darwin"; m.pick("macos-arm64", "macos-x86_64") },
+		"build-not-here": func(m *model) {
+			m.focusKey("linux-aarch64")
+		},
+		"tools": func(m *model) { m.screen = scTools; m.toolCur = 4 },
+		"keys":  func(m *model) { m.keysOn = true },
 		"dash": func(m *model) {
-			for _, t := range expandPreview([]string{"macos", "linux-x86_64", "windows-x86_64", "android-arm64-v8a"}) {
+			for _, t := range expandPreview([]string{"android-arm64-v8a", "linux-x86_64", "windows-x86_64"}) {
 				m.run = append(m.run, &item{t: t})
 			}
-			for i, t := range m.targets { // mark the matching grid cells selected
-				if t.Key == "macos" || t.Key == "linux-x86_64" || t.Key == "windows-x86_64" || t.Key == "android-arm64-v8a" {
-					m.selected[i] = true
-				}
+			it := m.run[0]
+			it.feed("✓ mpv (arm64-v8a) ✓")
+			it.status, it.start, it.end, it.size = stDone, time.Now().Add(-760*time.Second), time.Now().Add(-328*time.Second), 7_213_056
+			it = m.run[1]
+			it.status, it.start = stBuilding, time.Now().Add(-328*time.Second)
+			for _, l := range []string{
+				"✓ libsmb2 ✓", "✓ libxml2 ✓", "▶ Building ffmpeg 9.0.3...",
+				"libavcodec/aacdec.c:112: warning: unused variable 'i'",
+			} {
+				it.feed(l)
 			}
-			if len(m.run) >= 4 {
-				m.run[0].status, m.run[0].start, m.run[0].end = stDone, time.Now().Add(-90*time.Second), time.Now().Add(-5*time.Second)
-				m.run[0].cnt = counters{info: 42, warn: 3}
-				m.run[1].status, m.run[1].start = stBuilding, time.Now().Add(-30*time.Second)
-				m.run[1].cnt = counters{info: 18, warn: 1, errs: 0}
-				m.running = 1
-				m.run[2].status = stQueued
-				m.run[3].status = stQueued
+			for _, f := range []string{"asfdec_f", "avio", "aviobuf", "dashdec", "demux", "flacdec", "hls", "http", "icecast", "id3v2", "isom", "matroskadec", "mov", "mp3dec", "network", "oggdec", "options", "rtsp", "tls", "wavdec"} {
+				it.feed("CC	libavformat/" + f + ".o")
 			}
+			m.running, m.runCur, m.follow = 1, 1, true
 			m.screen = scDash
-			m.focusFirstRunCell()
+		},
+		"dash-all": func(m *model) { // more builds than rows
+			for _, t := range expandPreview([]string{"docker-image-android", "android-arm64-v8a", "android-armeabi-v7a", "android-x86_64", "linux-x86_64", "windows-x86_64", "windows-arm64", "tizen-armv7l", "tizen-x86_64", "webos-armv7l", "ohos-arm64-v8a", "ohos-x86_64", "web"}) {
+				m.run = append(m.run, &item{t: t})
+			}
+			it := m.run[0]
+			it.status, it.start = stBuilding, time.Now().Add(-40*time.Second)
+			it.feed("#7 12.5 Get:42 http://archive.ubuntu.com/ubuntu focal/main amd64 gcc-10 amd64 10.5.0 [52.3 MB]")
+			m.running, m.screen = 0, scDash
+		},
+		"dash-apple": func(m *model) {
+			m.run = []*item{{t: expandPreview([]string{"ios"})[0], status: stBuilding, start: time.Now().Add(-90 * time.Minute)}}
+			m.run[0].feed("▶ ═══ Slice: iphoneos / arm64 ═══")
+			m.run[0].feed("▶ ═══ Slice: iphonesimulator / arm64 ═══")
+			m.run[0].feed("▶ Building libplacebo 7.387.0 (iphonesimulator)...")
+			m.running, m.screen = 0, scDash
 		},
 		"settings": func(m *model) {
 			m.screen = scSettings
@@ -98,16 +156,6 @@ func init() { // not an initialiser: some scenes start from another
 			m.setTab = 2
 			m.rebuildSetRows()
 			m.setCur = m.firstSelectableRow()
-		},
-		"settings-strip": func(m *model) {
-			m.screen = scSettings
-			m.onSetTabs = true
-			m.rebuildSetRows()
-		},
-		"settings-header": func(m *model) {
-			m.screen = scSettings
-			*m = m.enterHeaderTabs()
-			m.rebuildSetRows()
 		},
 		"confirm": func(m *model) {
 			m.screen = scSettings
@@ -132,13 +180,10 @@ func init() { // not an initialiser: some scenes start from another
 			m.cleanTotal = 6_300_000_000
 		},
 		"dash-failed": func(m *model) {
-			m.run = []*item{{t: Target{Key: "docker-image-linux", Label: "linux image"}, status: stDone}}
-			for _, t := range expandPreview([]string{"linux-x86_64", "android-arm64-v8a"}) {
+			for _, t := range expandPreview([]string{"docker-image-linux", "linux-x86_64", "android-arm64-v8a"}) {
 				m.run = append(m.run, &item{t: t, status: stSkipped})
 			}
-			for i, t := range m.targets {
-				m.selected[i] = t.Key == "linux-x86_64" || t.Key == "android-arm64-v8a"
-			}
+			m.run[0].status = stDone
 			it := m.run[1]
 			it.status, it.start, it.end = stFailed, time.Now().Add(-200*time.Second), time.Now()
 			for _, l := range []string{
@@ -147,17 +192,16 @@ func init() { // not an initialiser: some scenes start from another
 				"collect2: ld returned 1 exit status",
 				"ninja: build stopped: subcommand failed.",
 			} {
-				it.log = append(it.log, l)
-				it.cnt.add(classify(l))
+				it.feed(l)
 			}
+			m.runCur = 1
 			m.skipNote = true
 			m.screen = scDash
-			m.focusFirstRunCell()
 		},
 		"log": func(m *model) {
 			scenes["dash-failed"](m)
 			for i := 0; i < 100; i++ {
-				m.run[1].log = append(m.run[1].log, fmt.Sprintf("[%d/100] a line of the compiler that is much wider than the narrow terminals of the tests: -I/usr/include -O2 -fPIC -DNDEBUG", i+1))
+				m.run[1].feed(fmt.Sprintf("[%d/100] a line of the compiler that is much wider than the narrow terminals of the tests: -I/usr/include -O2 -fPIC -DNDEBUG", i+1))
 			}
 			m.openLog(1, "", scDash)
 		},
@@ -259,9 +303,9 @@ func init() { // not an initialiser: some scenes start from another
 			}
 			m.vCursor = 2
 		},
-		"select-docker": func(m *model) {
-			m.buildTab = 2
-			m.dockerDaemonUp = true
+		"docker": func(m *model) {
+			m.screen = scDocker
+			m.dockerDaemonUp, m.dockerChecked = true, true
 			m.dockerState = map[string]dockerImageStatus{
 				"linux":   {present: true, size: "1.21GB"},
 				"windows": {present: false},
@@ -269,50 +313,6 @@ func init() { // not an initialiser: some scenes start from another
 				"verify":  {present: false},
 			}
 			m.dockerCursor = 1 // focus Windows (missing → build)
-		},
-		"select-tabs": func(m *model) {
-			m.onTabs, m.tabCur = true, 1 // Settings tab focused
-			for i, t := range m.targets {
-				if t.Key == "macos" || t.Key == "linux-x86_64" || t.Key == "verify" {
-					m.selected[i] = true
-				}
-			}
-		},
-		"select-groupall": func(m *model) {
-			for i, t := range m.targets {
-				if t.Key == "windows" || t.Key == "linux-x86_64" {
-					m.selected[i] = true
-				}
-			}
-			m.focusKey("linux-x86_64")
-		},
-		"select-allbin": func(m *model) {
-			m.allBinaries = true
-			m.focusKey("windows-x86_64")
-		},
-		"select-tools": func(m *model) {
-			m.buildTab = 1
-			m.focusKey("verify")
-		},
-		"select-build": func(m *model) {
-			m.onBuild = true // cursor on the Build button
-			for i, t := range m.targets {
-				if t.Key == "macos" || t.Key == "linux-x86_64" {
-					m.selected[i] = true
-				}
-			}
-		},
-		"select-windows": func(m *model) {
-			hostOS = "windows"        // simulate a Windows host
-			m.focusKey("macos-arm64") // not on this host
-		},
-		"select": func(m *model) {
-			m.focusKey("linux-x86_64")
-			for i, t := range m.targets {
-				if t.Key == "macos" || t.Key == "linux-x86_64" || t.Key == "verify" {
-					m.selected[i] = true
-				}
-			}
 		},
 	}
 }
@@ -329,11 +329,11 @@ func expandPreview(keys []string) []Target {
 	return out
 }
 
-// focusKey puts the grid cursor on a target.
+// focusKey puts the cursor of the Build tab on a target.
 func (m *model) focusKey(key string) {
 	for i, t := range m.targets {
 		if t.Key == key {
-			m.focusTarget(i)
+			m.cur = i
 		}
 	}
 }

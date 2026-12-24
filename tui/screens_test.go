@@ -50,30 +50,18 @@ func TestEveryScreenFitsItsTerminal(t *testing.T) {
 	})
 }
 
-// TestTheCursorIsOnScreen moves through the whole selector, down and up, and
-// looks for the cursor after each key.
+// TestTheCursorIsOnScreen moves through every list, down and up, and looks for
+// the cursor after each key.
 func TestTheCursorIsOnScreen(t *testing.T) {
 	for _, sz := range screenSizes {
-		for tab, label := range buildTabLabels {
+		for _, scene := range []string{"build", "tools", "docker", "settings", "settings-filters", "dash-all"} {
 			m := previewModel(sz[0], sz[1])
-			m.buildTab, m.onBuildTabs = tab, true
+			scenes[scene](&m)
 			for _, key := range []tea.KeyType{tea.KeyDown, tea.KeyUp} {
-				for i := 0; i < 30; i++ {
-					next := pressKey(m, key)
-					if next.onTabs || next.onBuildTabs {
-						break
-					}
-					m = next
-					v := m.View()
-					found := strings.Contains(v, cursorMark)
-					if m.onBuild {
-						found = strings.Contains(v, "Build (0 selected)")
-					}
-					if tab == 2 && m.dockerCursor == len(dockerRowList())-1 {
-						found = strings.Contains(v, "Delete all images")
-					}
-					if !found {
-						t.Fatalf("%s at %dx%d: no cursor after %d presses of %v:\n%s", label, sz[0], sz[1], i+1, key, v)
+				for i := 0; i < 120; i++ {
+					m = pressKey(m, key)
+					if v := m.View(); strings.Count(v, cursorMark) != 1 {
+						t.Fatalf("%s at %dx%d: no cursor after %d presses of %v:\n%s", scene, sz[0], sz[1], i+1, key, v)
 					}
 				}
 			}
@@ -81,21 +69,26 @@ func TestTheCursorIsOnScreen(t *testing.T) {
 	}
 }
 
-// TestResizeKeepsTheCursorOnItsTarget: the number of columns follows the width,
-// so the place of a target in the grid changes with it.
-func TestResizeKeepsTheCursorOnItsTarget(t *testing.T) {
-	m := previewModel(80, 24)
-	for i := range m.targets {
-		m.buildTab = 0
-		if m.isAction(i) {
-			m.buildTab = 1
+// TestEveryTargetIsReached: the arrows reach every target this host builds.
+func TestEveryTargetIsReached(t *testing.T) {
+	host := hostOS
+	defer func() { hostOS = host }()
+	for _, hostOS = range []string{"linux", "windows", "darwin"} {
+		m := newTestModel()
+		seen := map[int]bool{}
+		for range osGroups {
+			for i := 0; i < 4; i++ {
+				m = pressKey(m, tea.KeyLeft)
+			}
+			for i := 0; i < 4; i++ {
+				seen[m.cur] = true
+				m = pressKey(m, tea.KeyRight)
+			}
+			m = pressKey(m, tea.KeyDown)
 		}
-		for _, w := range []int{80, 60, 200, 30, 120, 80} {
-			m.focusTarget(i)
-			mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
-			m = mm.(model)
-			if got, ok := m.focusedIdx(m.selBands()); !ok || got != i {
-				t.Fatalf("at %d columns the cursor left %s for %d", w, m.targets[i].Key, got)
+		for _, i := range m.buildable() {
+			if !seen[i] {
+				t.Errorf("on %s the arrows do not reach %s", hostOS, m.targets[i].Key)
 			}
 		}
 	}
@@ -107,33 +100,9 @@ func TestTheCursorStartsOnATargetOfThisHost(t *testing.T) {
 	host := hostOS
 	defer func() { hostOS = host }()
 	for _, hostOS = range []string{"linux", "windows", "darwin"} {
-		m := newTestModel()
-		idx, ok := m.focusedIdx(m.selBands())
-		if !ok || !m.targets[idx].Available() {
-			t.Errorf("on %s the cursor starts on %s", hostOS, m.targets[idx].Key)
+		if m := newTestModel(); !m.targets[m.cur].Available() {
+			t.Errorf("on %s the cursor starts on %s", hostOS, m.targets[m.cur].Key)
 		}
-	}
-}
-
-// TestTheWarningIsOfTheTabOnScreen: the Tools tab showed the warning of the
-// target left under the cursor in Compile.
-func TestTheWarningIsOfTheTabOnScreen(t *testing.T) {
-	host := hostOS
-	defer func() { hostOS = host }()
-	hostOS = "linux"
-	m := newTestModel()
-	for i, tg := range m.targets {
-		if tg.Key == "macos-arm64" {
-			m.focusTarget(i)
-		}
-	}
-	if m.focusedUnavailReason() == "" {
-		t.Fatal("no warning on macOS arm64 on a Linux host")
-	}
-	m.onBuildTabs = true
-	m = pressKey(m, tea.KeyRight)
-	if r := m.focusedUnavailReason(); r != "" {
-		t.Errorf("Tools shows %q", r)
 	}
 }
 
@@ -144,6 +113,12 @@ func TestAFailedBuildShowsItsError(t *testing.T) {
 	scenes["dash-failed"](&m)
 	if v := m.View(); !strings.Contains(v, "undefined reference to `foo'") {
 		t.Errorf("no error line:\n%s", v)
+	}
+	for i := 0; i < 50; i++ { // and it stays when the log goes on
+		m.run[1].feed("a line after it")
+	}
+	if v := m.View(); strings.Count(v, "undefined reference to `foo'") != 1 {
+		t.Errorf("the error is not over the end of the log, once:\n%s", v)
 	}
 }
 
@@ -168,10 +143,10 @@ func TestTheVerifyCountsAreInColumns(t *testing.T) {
 		cols := map[string]map[int]bool{"list": {}, "checks": {}}
 		part := "list"
 		for _, l := range strings.Split(m.View(), "\n") {
-			if strings.HasPrefix(l, "Checks — ") {
+			if strings.HasPrefix(l, " ── ") {
 				part = "checks"
 			}
-			if i := strings.LastIndex(l, " "+glyph); i > 24 && l[i-1] >= '0' && l[i-1] <= '9' && !strings.Contains(l, "binaries") {
+			if i := strings.LastIndex(l, " "+glyph); i > 24 && l[i-1] >= '0' && l[i-1] <= '9' && !strings.Contains(l, "libraries") {
 				cols[part][lipgloss.Width(l[:i])] = true
 			}
 		}

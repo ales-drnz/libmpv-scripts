@@ -28,7 +28,9 @@ var (
 	cRun     = lipgloss.Color("#7AA2F7") // running — blue
 	cCancel  = lipgloss.Color("#FF9E64") // orange
 	cBorder  = lipgloss.Color("#3B4261") // panel borders
-	cSel     = lipgloss.Color("#283457") // selection background
+	// The background of the row under the cursor: named for the terminals with
+	// fewer colors too, where the nearest one is a bright cyan.
+	cSel     = lipgloss.CompleteColor{TrueColor: "#283457", ANSI256: "237", ANSI: "0"}
 	cSelText = lipgloss.Color("#FFFFFF") // near-white on selection
 	cBg      = lipgloss.Color("#1A1B26") // app background (dark text on a filled pill)
 )
@@ -38,102 +40,40 @@ var (
 	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(cAccent)
 	dimStyle   = lipgloss.NewStyle().Foreground(cDim)
 	faintStyle = lipgloss.NewStyle().Foreground(cFaint)
-	helpStyle  = lipgloss.NewStyle().Foreground(cDim)
 	textStyle  = lipgloss.NewStyle().Foreground(cText)
 
-	rowStyle    = lipgloss.NewStyle().Padding(0, 1)
-	rowSelStyle = lipgloss.NewStyle().Padding(0, 1).
-			Background(cSel).Foreground(cSelText).Bold(true)
-
-	// hiStyle highlights the focused cell/row in the selectors.
-	hiStyle = lipgloss.NewStyle().Background(cSel).Foreground(cSelText).Bold(true)
+	accentStyle = lipgloss.NewStyle().Foreground(cAccent)
+	// brightStyle is the text of the row under the cursor, chipStyle the piece
+	// of it the keys act on.
+	brightStyle = lipgloss.NewStyle().Foreground(cSelText).Bold(true)
+	chipStyle   = lipgloss.NewStyle().Background(cAccent).Foreground(cBg).Bold(true)
 
 	// hdrStyle styles a section header inside a column.
 	hdrStyle = lipgloss.NewStyle().Bold(true).Foreground(cAccent2)
 
-	panelStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(cBorder).
-			Padding(0, 1)
-
-	logStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#A9B1D6"))
+	logStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8089B3"))
 
 	okStyle   = lipgloss.NewStyle().Foreground(cOK)
 	warnStyle = lipgloss.NewStyle().Foreground(cWarn)
 	failStyle = lipgloss.NewStyle().Foreground(cFail)
 )
 
-// ── Build button (green box) ─────────────────────────────────────────────────
-// A green-bordered box. When the selector cursor lands on it, the interior
-// fills with the button's OWN color (green), dark text for contrast, so the
-// highlight is green rather than the generic selection blue. (A full
-// edge-to-edge fill isn't possible while keeping rounded corners: giving the
-// border cells a background squares off the ╭╮╰╯ glyphs, so the rounded
-// outline keeps a thin dark halo around the green fill — that's the cost of
-// curved corners in a cell grid.) Faint when nothing is selected.
-var (
-	buildBtnStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).BorderForeground(cOK).
-			Foreground(cOK).Bold(true).Padding(0, 2)
-	buildBtnFocusStyle = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).BorderForeground(cOK).
-				Background(cOK).Foreground(cBg).Bold(true).Padding(0, 2)
-	buildBtnDisabledStyle = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).BorderForeground(cFaint).
-				Foreground(cFaint).Padding(0, 2)
-
-	// The dashboard's Abort button — the red counterpart of the green Build
-	// button: red outline normally, filled red (dark text) when focused.
-	abortBtnStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).BorderForeground(cFail).
-			Foreground(cFail).Bold(true).Padding(0, 2)
-	abortBtnFocusStyle = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).BorderForeground(cFail).
-				Background(cFail).Foreground(cBg).Bold(true).Padding(0, 2)
-)
-
 // spinnerFrames is a smooth Braille spinner.
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-// Checkbox glyphs — little squares (a tiny "frame", echoing the Build box)
-// instead of bracketed letters like [ ] / [x].
+// The marks of what can be selected or switched on.
 const (
-	boxOff     = "□" // unchecked
-	boxOn      = "■" // checked (and, rendered faint, a locked-on item)
-	boxPartial = "▣" // some-but-not-all (the "All" master toggle)
-	boxNA      = "·" // an unavailable target (not toggleable)
+	markOff  = "○"
+	markOn   = "●"
+	markPart = "◐" // some of a section
+	markNA   = "·" // not on this computer
 )
 
-// cursorMark stands before the row under the cursor. The layout looks for it to
-// keep that row on screen.
-const cursorMark = "▷"
+// cursorMark starts the row under the cursor. The layout looks for it to keep
+// that row on screen.
+const cursorMark = "▌"
 
-// ── Tab bar ──────────────────────────────────────────────────────────────────
-var (
-	tabActiveStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color("#1A1B26")).
-			Background(cAccent).
-			Padding(0, 2)
-	// subTabActiveStyle marks the active Settings sub-tab (Decoders/Filters/…)
-	// — red, at the same intensity as the cyan accent.
-	subTabActiveStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(lipgloss.Color("#1A1B26")).
-				Background(lipgloss.Color("#FF7D7D")).
-				Padding(0, 2)
-	tabInactiveStyle = lipgloss.NewStyle().
-				Foreground(cDim).
-				Padding(0, 2)
-	// tabFocusStyle marks the tab the selector cursor is on (distinct from the
-	// active section, which keeps the filled accent).
-	tabFocusStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(cSelText).
-			Background(cSel).
-			Padding(0, 2)
-	keyCapStyle = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
-)
+var keyCapStyle = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
 
 // hrule renders a full-width dim horizontal rule.
 func hrule(width int) string {
@@ -166,7 +106,7 @@ func scrollbar(total, height, offset int) []string {
 	col := make([]string, height)
 	for i := range col {
 		if i >= pos && i < pos+thumb {
-			col[i] = scrollThumbStyle.Render("█")
+			col[i] = scrollThumbStyle.Render("┃")
 		} else {
 			col[i] = scrollTrackStyle.Render("│")
 		}
@@ -174,85 +114,46 @@ func scrollbar(total, height, offset int) []string {
 	return col
 }
 
-// scrollView renders `lines` windowed to exactly `height` rows starting at
-// `offset`, each prefixed by a two-column gutter: the scrollbar (track + thumb)
-// in column 0 plus a column of padding, so the content/cursor never sits flush
-// against the bar. When the content fits, the gutter is blank (the layout never
-// shifts as the scrollbar appears/disappears). Content lines keep their own
-// indentation. `offset` should already be clamped to a valid range.
-func scrollView(lines []string, height, offset int) string {
+// scrollView shows `height` of the lines from `offset`, w columns wide with the
+// scrollbar in the last one. The lines are at most w-2 columns wide.
+func scrollView(lines []string, height, offset, w int) string {
 	bar := scrollbar(len(lines), height, offset)
 	rows := make([]string, height)
-	for i := 0; i < height; i++ {
-		cell := " "
+	for i := range rows {
+		if n := offset + i; n >= 0 && n < len(lines) {
+			rows[i] = lines[n]
+		}
 		if bar != nil {
-			cell = bar[i]
+			rows[i] += strings.Repeat(" ", maxInt(0, w-1-lipgloss.Width(rows[i]))) + bar[i]
 		}
-		line := ""
-		if idx := offset + i; idx >= 0 && idx < len(lines) {
-			line = lines[idx]
-		}
-		rows[i] = cell + " " + line // scrollbar + padding column
 	}
 	return strings.Join(rows, "\n")
 }
 
-// tabDef is one top-level section in the header strip.
-type tabDef struct {
-	label string
-	key   string
-}
-
-var topTabs = []tabDef{
-	{"Build", "b"},
-	{"Settings", "s"},
-	{"Dependencies", "d"},
-}
-
-// tabStrip joins the cells of a strip after a prefix. When they are wider than
-// the terminal the prefix goes first, then the padding of the cells.
-func tabStrip(width int, prefix string, cells []string) string {
-	strip := lipgloss.JoinHorizontal(lipgloss.Top, cells...)
-	if lipgloss.Width(prefix+strip) <= width {
-		return prefix + strip
+// renderHeader draws the name, the release of libmpv and the tabs, over a
+// rule. The tabs are dark when they cannot be switched.
+func renderHeader(active, width int, locked bool, release string) string {
+	brand := titleStyle.Render("◆ libmpv")
+	if release != "" {
+		release = faintStyle.Render(" " + release)
 	}
-	if lipgloss.Width(strip) <= width {
-		return strip
-	}
-	for i, c := range cells {
-		cells[i] = strings.Replace(strings.Replace(c, "  ", " ", 1), "  ", " ", 1)
-	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
-}
-
-// renderHeader draws the brand + the tab strip and a full-width rule beneath.
-// `active` is the current section; `focus` is the tab the selector cursor is
-// on (-1 when the cursor isn't in the tab strip). When `locked` is true the
-// non-active sections are darkened to signal they can't be opened right now
-// (e.g. while a build is running) and no focus ring is drawn.
-func renderHeader(active, focus, width int, locked bool) string {
-	brand := lipgloss.NewStyle().Bold(true).Foreground(cAccent).Render("◆ libmpv-scripts") +
-		lipgloss.NewStyle().Foreground(cFaint).Render(" "+version)
-
-	lockedStyle := lipgloss.NewStyle().Foreground(cFaint).Padding(0, 2)
-
-	cells := make([]string, len(topTabs))
-	for i, t := range topTabs {
-		label := fmt.Sprintf("[%s] %s", strings.ToUpper(t.key), t.label)
+	var strip string
+	for i, t := range tabs {
+		num, name := faintStyle, dimStyle
 		switch {
-		case locked && i != active:
-			cells[i] = lockedStyle.Render(label)
-		case locked && i == active:
-			cells[i] = tabActiveStyle.Render(label)
-		case i == focus:
-			cells[i] = tabFocusStyle.Render(label)
 		case i == active:
-			cells[i] = tabActiveStyle.Render(label)
-		default:
-			cells[i] = tabInactiveStyle.Render(label)
+			num, name = chipStyle, chipStyle
+		case locked:
+			name = faintStyle
+		}
+		strip += num.Render(fmt.Sprintf(" %d ", i+1)) + name.Render(t.label+" ")
+	}
+	for _, left := range []string{brand + release, brand} {
+		if lipgloss.Width(left)+1+lipgloss.Width(strip) <= width {
+			return ends(left, strip, width) + "\n" + hrule(width)
 		}
 	}
-	return tabStrip(width, brand+"   ", cells) + "\n" + hrule(width)
+	return strip + "\n" + hrule(width)
 }
 
 // ── Counter badges (warnings / infos / errors during a build) ────────────────
@@ -266,12 +167,12 @@ func badge(glyph string, n int, on lipgloss.Color) string {
 	return st.Render(fmt.Sprintf("%s %d", glyph, n))
 }
 
-// counterBar renders the info/warn/error triple used on the dashboard.
-func counterBar(info, warn, errs int) string {
+// counterBar shows how many notes, warnings and errors a build has printed.
+func counterBar(c counters) string {
 	return strings.Join([]string{
-		badge("ℹ", info, cInfo),
-		badge("⚠", warn, cWarn),
-		badge("✗", errs, cFail),
+		badge("ℹ", c.info, cInfo),
+		badge("⚠", c.warn, cWarn),
+		badge("✗", c.errs, cFail),
 	}, "  ")
 }
 
@@ -284,10 +185,16 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// keyHint renders a "[key] action" pair for the bottom help line — the key in
-// square brackets, no separator dots.
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// keyHint renders a key and what it does, for the bottom of the screen.
 func keyHint(key, action string) string {
-	return keyCapStyle.Render("["+key+"]") + " " + dimStyle.Render(action)
+	return keyCapStyle.Render(key) + " " + dimStyle.Render(action)
 }
 
 // helpBar joins key hints with plain spacing (no separator dots), on as many
@@ -314,14 +221,14 @@ func helpBar(width int, pairs ...[2]string) string {
 	return b.String()
 }
 
-// progressBar renders a compact [████░░░░] done/total bar of the given width.
+// progressBar renders a thin done/total bar of the given width.
 func progressBar(done, total, width int) string {
 	if total <= 0 || width <= 0 {
 		return ""
 	}
 	filled := int(float64(done) / float64(total) * float64(width))
 	filled = clampInt(filled, 0, width)
-	bar := lipgloss.NewStyle().Foreground(cOK).Render(strings.Repeat("█", filled)) +
-		lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("░", width-filled))
+	bar := lipgloss.NewStyle().Foreground(cOK).Render(strings.Repeat("━", filled)) +
+		lipgloss.NewStyle().Foreground(cBorder).Render(strings.Repeat("━", width-filled))
 	return bar
 }

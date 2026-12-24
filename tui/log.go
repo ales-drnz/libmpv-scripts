@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func (m model) keyLog(k string) (tea.Model, tea.Cmd) {
@@ -52,71 +51,56 @@ func (m model) keyLog(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) viewLog() string {
+func (m model) logHead() string {
 	it := m.run[m.logIdx]
-	lines := m.logLines(it)
-	var title string
 	if m.logFilter != "" {
-		title = titleStyle.Render(vShortName(m.logFilter)) + dimStyle.Render("   verify log — this binary only")
-	} else {
-		glyph, gstyle := m.glyph(it)
-		title = titleStyle.Render(it.t.fullLabel()) + "  " + gstyle.Render(glyph) +
-			"  " + dimStyle.Render(m.timeCell(it))
+		return m.head(titleStyle.Render(vShortName(m.logFilter)) + dimStyle.Render("   its part of the log of Verify"))
 	}
+	glyph, gs := m.glyphFor(it.status)
+	return m.head(gs.Render(glyph) + " " + titleStyle.Render(it.name()) + dimStyle.Render("   "+it.stateText()+"   "+it.took()))
+}
 
+func (m model) viewLog() string {
+	lines := m.logLines(m.run[m.logIdx])
 	h := m.logViewHeight()
 	start := clampInt(m.logScroll, 0, maxInt(0, len(lines)-h))
-	end := start + h
-	if end > len(lines) {
-		end = len(lines)
-	}
-	// Each row gets a one-column scrollbar gutter on the left (track + thumb when
-	// the log overflows the panel), so the length of the session is visible at a
-	// glance. Lines are truncated to the panel width minus that gutter.
-	bar := scrollbar(len(lines), h, start)
-	var body strings.Builder
-	for i := 0; i < h; i++ {
-		cell := " "
-		if bar != nil {
-			cell = bar[i]
-		}
-		line := ""
-		if idx := start + i; idx < len(lines) {
-			line = logStyle.Render(truncate(lines[idx], m.width-6))
-		}
-		writeParts(&body, cell, " ", line) // scrollbar + padding column
-		if i < h-1 {
-			body.WriteString("\n")
-		}
-	}
-
-	panel := panelStyle.Width(m.width - 2).Render(body.String())
-	pos := fmt.Sprintf("lines %d-%d/%d", start+1, end, len(lines))
+	pos := fmt.Sprintf("Lines %d to %d of %d", minInt(start+1, len(lines)), minInt(start+h, len(lines)), len(lines))
+	right := ""
 	if m.logFollow {
-		pos += "  following"
+		right = accentStyle.Render("following")
 	}
-	return m.layout(title, panel, dimStyle.Render(pos)+"\n"+m.logHelp(), 0)
+	return m.layout(m.logHead(), func(w int) string {
+		out := make([]string, len(lines))
+		for i := start; i < minInt(start+h, len(lines)); i++ { // the others are not drawn
+			out[i] = logLine(lines[i], w-2, false)
+		}
+		return scrollView(out, h, start, w)
+	}, m.foot(dimStyle.Render(pos), right), 0)
 }
 
-func (m model) logHelp() string {
-	return helpBar(m.width,
-		[2]string{"↑↓/PgUp/PgDn", "scroll"},
-		[2]string{"End", "follow"},
-		[2]string{"Esc", "back"},
-	)
+// logLine is a line of a log, colored by what it says. The last one of a
+// running build is bright.
+func logLine(l string, w int, last bool) string {
+	st := logStyle
+	switch classify(l) {
+	case clErr:
+		st = failStyle
+	case clWarn:
+		st = warnStyle
+	case clInfo:
+		st = accentStyle
+	default:
+		if last {
+			st = textStyle
+		}
+	}
+	return st.Render(truncate(plainLine(l), w))
 }
 
-func (m model) logViewHeight() int {
-	// title, two borders, position line, the free line at the bottom
-	return maxInt(3, m.height-5-lipgloss.Height(m.logHelp()))
-}
+func (m model) logViewHeight() int { return m.room(m.logHead(), m.foot("", "")) }
 
 func (m model) maxScroll(it *item) int {
-	max := len(m.logLines(it)) - m.logViewHeight()
-	if max < 0 {
-		return 0
-	}
-	return max
+	return maxInt(0, len(m.logLines(it))-m.logViewHeight())
 }
 
 // logLines returns the lines of it.log to show. When logFilter is set (the

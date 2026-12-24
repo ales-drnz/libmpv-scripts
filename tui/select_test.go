@@ -5,9 +5,8 @@
 package main
 
 import (
+	"slices"
 	"testing"
-
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // TestAvailabilityByHost locks the per-host feasibility matrix.
@@ -53,182 +52,96 @@ func TestAvailabilityByHost(t *testing.T) {
 	}
 }
 
-// focusCell parks the grid cursor on the cell with the given target key.
-func focusCell(m *model, key string) bool {
-	for bi, band := range m.selBands() {
-		for ci, c := range band {
-			for ri, idx := range c.items {
-				if m.targets[idx].Key == key {
-					m.onAllBin, m.onTabs, m.onBuild = false, false, false
-					m.selBand, m.selCol, m.selRow = bi, ci, ri
-					return true
-				}
-			}
-		}
-	}
-	return false
+// keysOf is what a build of the selection would run.
+func keysOf(m model) []string {
+	_, keys := m.selection()
+	return keys
 }
 
-// TestGroupAllCoversArches: selecting a group "all" makes its arches show
-// checked + covered (locked), while the "all" cell itself isn't covered.
-func TestGroupAllCoversArches(t *testing.T) {
+// TestAWholePlatformIsOneBuild: every architecture of an Apple platform
+// selected is its universal framework, not one build for each.
+func TestAWholePlatformIsOneBuild(t *testing.T) {
+	host := hostOS
+	defer func() { hostOS = host }()
+	hostOS = "darwin"
 	m := newTestModel()
-	wAll := targetIndex(m, "windows") // group "all" (aggregate)
-	wX := targetIndex(m, "windows-x86_64")
-	m.selected[wAll] = true
-
-	if !m.cellChecked(wX) {
-		t.Error("arch should render checked when its group-all is selected")
+	m.focusKey("macos-arm64")
+	m = press(m, " ")
+	if got := keysOf(m); !slices.Equal(got, []string{"macos-arm64"}) {
+		t.Errorf("one architecture builds %v", got)
 	}
-	if !m.cellCovered(wX) || !m.cellLocked(wX) {
-		t.Error("arch should be covered + locked when its group-all is selected")
+	m = press(m, "a")
+	if got := keysOf(m); !slices.Equal(got, []string{"macos"}) {
+		t.Errorf("both architectures build %v", got)
 	}
-	if m.cellCovered(wAll) {
-		t.Error("the group-all cell must not be covered by itself")
+	if m = press(m, "a"); len(keysOf(m)) != 0 {
+		t.Errorf("a again leaves %v", keysOf(m))
 	}
 }
 
-// TestToggleGroupAllClearsArches: turning a group "all" on drops any per-arch
-// selections in that group (they become covered).
-func TestToggleGroupAllClearsArches(t *testing.T) {
+// TestAllSelectsWhatThisHostBuilds: A leaves out what needs another computer,
+// and the web without its compiler.
+func TestAllSelectsWhatThisHostBuilds(t *testing.T) {
+	host, arch := hostOS, hostArch
+	defer func() { hostOS, hostArch = host, arch }()
+	hostOS, hostArch = "linux", "x86_64"
 	m := newTestModel()
-	wX := targetIndex(m, "windows-x86_64")
-	m.selected[wX] = true
-	if !focusCell(&m, "windows") {
-		t.Fatal("windows 'all' cell not found")
+	m.emsdk = false
+	want := []string{"android", "linux-x86_64", "windows", "tizen", "webos-armv7l", "ohos"}
+	if m = press(m, "A"); !slices.Equal(keysOf(m), want) {
+		t.Errorf("A builds %v, not %v", keysOf(m), want)
 	}
-	m.activateFocused(m.selBands())
-
-	if !m.selected[targetIndex(m, "windows")] {
-		t.Fatal("group-all should be selected after toggle")
+	if m = press(m, "A"); len(keysOf(m)) != 0 {
+		t.Errorf("A again leaves %v", keysOf(m))
 	}
-	if m.selected[wX] {
-		t.Error("the per-arch selection should be cleared when group-all turns on")
+	m.emsdk = true
+	if m = press(m, "A"); !slices.Contains(keysOf(m), "web") {
+		t.Errorf("with the emsdk A builds %v", keysOf(m))
+	}
+	m.focusKey("web")
+	m.selected, m.emsdk = map[int]bool{}, false
+	if m = press(m, " "); !slices.Equal(keysOf(m), []string{"web"}) {
+		t.Errorf("the web can still be selected: %v", keysOf(m))
 	}
 }
 
-// TestCoveredArchNotToggleable: a covered (locked) arch can't be independently
-// selected.
-func TestCoveredArchNotToggleable(t *testing.T) {
+// TestAnUnavailableTargetIsNotSelected: Space and a leave it out, and the
+// bottom of the screen says why.
+func TestAnUnavailableTargetIsNotSelected(t *testing.T) {
+	host, arch := hostOS, hostArch
+	defer func() { hostOS, hostArch = host, arch }()
+	hostOS, hostArch = "linux", "x86_64"
 	m := newTestModel()
-	m.selected[targetIndex(m, "windows")] = true // covers the arches
-	if !focusCell(&m, "windows-x86_64") {
-		t.Fatal("windows-x86_64 cell not found")
+	m.focusKey("linux-aarch64")
+	if m = press(m, " "); len(keysOf(m)) != 0 {
+		t.Errorf("Space selected %v", keysOf(m))
 	}
-	m.activateFocused(m.selBands())
-	if m.selected[targetIndex(m, "windows-x86_64")] {
-		t.Error("a covered arch must not become independently selected")
+	if m = press(m, "a"); !slices.Equal(keysOf(m), []string{"linux-x86_64"}) {
+		t.Errorf("a selected %v", keysOf(m))
 	}
-}
-
-// TestSelectedCountExcludesAllRow: the "(N selected)" count counts the covered
-// arches but not the aggregate "all" row itself.
-func TestSelectedCountExcludesAllRow(t *testing.T) {
-	m := newTestModel()
-	m.selected = map[int]bool{}
-	m.selected[targetIndex(m, "windows")] = true // group "all" (covers 2 arches)
-	if got := m.selectedCount(); got != 2 {
-		t.Errorf("windows-all should count its 2 arches (not the all row); got %d", got)
+	if !viewHas(m, "needs an aarch64 host") {
+		t.Errorf("no reason on screen:\n%s", m.View())
 	}
 }
 
-// TestSkipOptionNavAndToggle: on the Tools tab, the two build options sit ABOVE
-// the action cells (Skip → Clean-work → grid), and space toggles them.
-func TestSkipOptionNavAndToggle(t *testing.T) {
-	m := newTestModel()
-	m.buildTab = 1  // Tools tab
-	m.onSkip = true // options are the top of Tools (landed here from the strip)
+// TestEnterWithNothingSelected says so, and starts nothing.
+func TestEnterWithNothingSelected(t *testing.T) {
+	m := pressKey(newTestModel(), enterKey)
+	if m.screen != scSelect || !viewHas(m, "Nothing selected: Space") {
+		t.Errorf("screen %d:\n%s", m.screen, m.View())
+	}
+}
 
+// TestToolsOptions: Space and Enter switch an option.
+func TestToolsOptions(t *testing.T) {
+	m := press(newTestModel(), "2")
 	before := m.settings.SkipOnFailure
-	m = press(m, " ") // toggle skip
-	if m.settings.SkipOnFailure == before {
-		t.Error("space on the skip option should toggle SkipOnFailure")
+	if m = press(m, " "); m.settings.SkipOnFailure == before {
+		t.Error("Space did not switch the first option")
 	}
-	m = pressKey(m, tea.KeyDown) // skip → clean-work option
-	if !m.onCleanWork {
-		t.Fatal("down from skip should reach the clean-work option")
-	}
-	m = pressKey(m, tea.KeyDown) // clean-work → into the Tools grid
-	if m.onSkip || m.onCleanWork {
-		t.Fatal("down from clean-work should enter the Tools grid")
-	}
-	m = pressKey(m, tea.KeyUp) // grid top → clean-work option (above the grid)
-	if !m.onCleanWork {
-		t.Fatal("up from the Tools grid top should return to the clean-work option")
-	}
-}
-
-// TestBuildTabSwitch: ←→ on the build sub-tab strip switches Compile/Tools.
-func TestBuildTabSwitch(t *testing.T) {
-	m := newTestModel()
-	m.onBuildTabs = true
-	m.buildTab = 0
-	m = pressKey(m, tea.KeyRight)
-	if m.buildTab != 1 {
-		t.Errorf("right on the strip should switch to Tools; buildTab=%d", m.buildTab)
-	}
-	m = pressKey(m, tea.KeyLeft)
-	if m.buildTab != 0 {
-		t.Errorf("left should switch back to Compile; buildTab=%d", m.buildTab)
-	}
-	// down → into the active tab's content (Compile → All binaries)
-	m = pressKey(m, tea.KeyDown)
-	if m.onBuildTabs || !m.onAllBin {
-		t.Errorf("down from strip (Compile) should land on All binaries")
-	}
-}
-
-// TestPublishCellsAreActions: Manifest / Verify are one-shot actions (run on
-// activate), not toggleable build targets.
-func TestPublishCellsAreActions(t *testing.T) {
-	m := newTestModel()
-	if !m.isAction(targetIndex(m, "manifest")) {
-		t.Error("manifest should be an action")
-	}
-	if !m.isAction(targetIndex(m, "verify")) {
-		t.Error("verify should be an action")
-	}
-	if m.isAction(targetIndex(m, "macos-arm64")) {
-		t.Error("macos-arm64 is a build target, not an action")
-	}
-}
-
-// TestAllBinariesCoversAndResolves: "All binaries" covers every cell and
-// resolves the build to group-alls + publish (no per-arch duplicates).
-func TestAllBinariesCoversAndResolves(t *testing.T) {
-	m := newTestModel()
-	m.allBinaries = true
-	for i := range m.targets {
-		covered := m.cellCovered(i)
-		if m.targets[i].Group == "Tools" { // Manifest + Verify stay opt-in
-			if covered {
-				t.Errorf("%s (Publish) must NOT be covered by All binaries", m.targets[i].Key)
-			}
-			continue
-		}
-		if !covered {
-			t.Errorf("%s should be covered under All binaries", m.targets[i].Key)
-		}
-	}
-	keys := m.allBinaryKeys()
-	for _, k := range keys {
-		if k == "verify" || k == "manifest" {
-			t.Errorf("Publish step %q must not be in All-binaries build keys", k)
-		}
-	}
-	has := func(k string) bool {
-		for _, x := range keys {
-			if x == k {
-				return true
-			}
-		}
-		return false
-	}
-	// windows + linux are always available (Docker) on any host.
-	if !has("windows") || !has("linux") {
-		t.Errorf("expected windows + linux group-alls in build keys: %v", keys)
-	}
-	if has("windows-x86_64") {
-		t.Errorf("per-arch keys must not appear (covered by group-all): %v", keys)
+	m = pressKey(m, downKey)
+	before = m.settings.CleanWorkAfterBuild
+	if m = pressKey(m, enterKey); m.settings.CleanWorkAfterBuild == before {
+		t.Error("Enter did not switch the second option")
 	}
 }

@@ -113,8 +113,8 @@ func TestUpdateCacertModelWiring(t *testing.T) {
 	// once done, esc returns to the menu.
 	nm, _ = m.keyUpdateCacert("esc")
 	m = nm.(model)
-	if m.screen != scSelect {
-		t.Errorf("esc after done: screen=%v, want scSelect", m.screen)
+	if m.screen != scTools {
+		t.Errorf("esc after done: screen=%v, want scTools", m.screen)
 	}
 }
 

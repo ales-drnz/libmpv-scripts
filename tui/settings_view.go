@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 // setRow is one line in the settings list: either a non-selectable category
@@ -51,7 +50,7 @@ func (m *model) rebuildSetRows() {
 	// clears the tab so you can pick items one at a time.
 	m.setRows = append(m.setRows, setRow{
 		name: "@all", title: "All",
-		desc: "Enable or disable every item in this tab",
+		desc: "turn the whole section on or off",
 	})
 	// Group by category in first-seen order (robust to interleaving).
 	var order []string
@@ -144,7 +143,7 @@ func (m *model) toggleAllInTab(on bool) {
 
 func (m *model) resetSelection() {
 	m.setEnabled = defaultSettings().enabledSet()
-	m.setNotice = "all sections reset to defaults (confirm on exit)"
+	m.notice = "Every section is back to its defaults, not saved yet"
 }
 
 // isDirty reports whether the staged Settings edits differ from the persisted
@@ -176,52 +175,18 @@ func (m *model) cycleTab(dir int) {
 	m.setTab = (m.setTab + dir + n) % n
 	m.rebuildSetRows()
 	m.setCur = m.firstSelectableRow()
-	m.setScroll = 0
-	m.setNotice = ""
-}
-
-// keySetTabs handles navigation while the cursor is in the sub-tab strip
-// (Decoders/Filters/Behavior), one level below the header.
-func (m model) keySetTabs(k string) (tea.Model, tea.Cmd) {
-	switch k {
-	case "esc", "q":
-		return m.requestLeaveSettings(scSelect)
-	case "left", "h":
-		if m.setTab > 0 {
-			m.cycleTab(-1)
-		}
-	case "right", "l", "tab":
-		if m.setTab < totalSettingsTabs()-1 {
-			m.cycleTab(1)
-		}
-	case "up", "k":
-		return m.enterHeaderTabs(), nil // up → top header strip
-	case "down", "j", "enter", " ":
-		m.onSetTabs = false // down → into the list
-	}
-	return m, nil
 }
 
 func (m model) keySettings(k string) (tea.Model, tea.Cmd) {
-	if m.onTabs {
-		return m.keyHeaderTabs(k)
-	}
-	if m.onSetTabs {
-		return m.keySetTabs(k)
-	}
 	switch k {
-	case "esc", "q":
-		return m.requestLeaveSettings(scSelect)
-	case "tab", "right", "l":
+	case "esc":
+		return m.leaveTo(scSelect)
+	case "right", "l":
 		m.cycleTab(1)
-	case "shift+tab", "left", "h":
+	case "left", "h":
 		m.cycleTab(-1)
 	case "up", "k":
-		if m.setCur <= m.firstSelectableRow() {
-			m.onSetTabs = true // up from the first row → into the sub-tab strip
-		} else {
-			m.moveSetCur(-1)
-		}
+		m.moveSetCur(-1)
 	case "down", "j":
 		m.moveSetCur(1)
 	case "pgup":
@@ -239,30 +204,15 @@ func (m model) keySettings(k string) (tea.Model, tea.Cmd) {
 			m.moveSetCur(1)
 		}
 	case "a":
-		if m.setTab < numToggleSections() {
-			m.toggleAllInTab(true)
-			m.setNotice = "all enabled"
-		}
+		m.toggleAllInTab(true)
 	case "n":
-		if m.setTab < numToggleSections() {
-			m.toggleAllInTab(false)
-			m.setNotice = "all optional disabled"
-		}
+		m.toggleAllInTab(false)
 	case "r":
 		m.resetSelection()
 	case " ", "enter":
 		m.toggleCurrent()
 	}
-	m = m.clampSetScroll(m.settingsListHeight())
 	return m, nil
-}
-
-// settingsListHeight is the number of list rows visible at once (must match
-// the window math in viewSettings).
-func (m model) settingsListHeight() int {
-	// header(2) + subtabs(2) + the description(2) + rule + the free line at
-	// the bottom
-	return maxInt(4, m.height-8-lipgloss.Height(m.settingsHelp()))
 }
 
 func (m *model) toggleCurrent() {
@@ -277,7 +227,6 @@ func (m *model) toggleCurrent() {
 	case "@all":
 		on, total := m.countTab(m.setTab)
 		m.toggleAllInTab(on != total) // all on → turn off; otherwise → turn all on
-		m.setNotice = ""
 	default:
 		if r.required {
 			// Required rows aren't selectable, so this is unreachable in
@@ -285,104 +234,46 @@ func (m *model) toggleCurrent() {
 			return
 		}
 		m.setEnabled[r.name] = !m.setEnabled[r.name]
-		m.setNotice = ""
 	}
 }
 
 // ── render ───────────────────────────────────────────────────────────────────
 
 func (m model) viewSettings() string {
-	var b strings.Builder
-	hfocus := -1
-	if m.onTabs {
-		hfocus = m.tabCur
+	// The sections: the open one bright, with how much of it is on.
+	var strip string
+	for i, name := range settingsTabLabels() {
+		on, total := m.countTab(i)
+		ns, cs := dimStyle, faintStyle
+		if i == m.setTab {
+			ns, cs = titleStyle.Underline(true), accentStyle
+		}
+		strip += ns.Render(name) + cs.Render(fmt.Sprintf(" %d/%d", on, total)) + "   "
 	}
-	writeLine(&b, renderHeader(1, hfocus, m.width, false))
 
-	// sub-tab strip — same filled-accent styling as the header tabs, and
-	// focusable: the cursor moves up here from the list.
-	labels := settingsTabLabels()
-	cells := make([]string, len(labels))
-	for i, name := range labels {
-		label := name
-		if i < numToggleSections() {
-			on, total := m.countTab(i)
-			label = fmt.Sprintf("%s %d/%d", name, on, total)
+	body := func(w int) string {
+		var b strings.Builder
+		for i, r := range m.setRows {
+			switch {
+			case r.spacer:
+				writeLine(&b)
+			case r.isHeader():
+				writeLine(&b, "  "+hdrStyle.Render(r.header))
+			default:
+				writeLine(&b, m.settingRow(r, w, i == m.setCur))
+			}
 		}
-		switch {
-		case m.onSetTabs && i == m.setTab:
-			cells[i] = tabFocusStyle.Render(label)
-		case i == m.setTab:
-			cells[i] = subTabActiveStyle.Render(label) // active section → red
-		default:
-			cells[i] = tabInactiveStyle.Render(label)
-		}
+		return b.String()
 	}
-	dirty := ""
+
+	left, right := dimStyle.Render(m.setRows[m.setCur].desc), ""
+	if m.notice != "" {
+		left = warnStyle.Render(m.notice)
+	}
 	if m.isDirty() {
-		dirty = "  " + warnStyle.Render("● unsaved changes")
+		right = warnStyle.Render("● not saved")
 	}
-	writeLine(&b, tabStrip(maxInt(1, m.width-lipgloss.Width(dirty)), "", cells), dirty)
-	head := b.String() + "\n"
-
-	// list window
-	listH := m.settingsListHeight()
-	descW := m.width - 36 // -2 for the scrollbar gutter (bar + padding)
-	if descW < 10 {
-		descW = 10
-	}
-	// Single cursor: the list shows a focused row only when neither the header
-	// strip nor the sub-tab strip holds the cursor.
-	listFocused := !m.onTabs && !m.onSetTabs
-	lines := make([]string, len(m.setRows))
-	for i, r := range m.setRows {
-		switch {
-		case r.spacer:
-			lines[i] = ""
-		case r.isHeader():
-			lines[i] = hdrStyle.Render("  " + r.header)
-		default:
-			lines[i] = m.renderSetItem(r, listFocused && i == m.setCur, descW)
-		}
-	}
-	start := clampInt(m.setScroll, 0, maxInt(0, len(lines)-listH))
-
-	// footer: focused desc + notice + help
-	var foot string
-	if m.setNotice != "" {
-		foot = warnStyle.Render("• " + m.setNotice)
-	} else if m.setCur < len(m.setRows) && !m.setRows[m.setCur].isHeader() {
-		r := m.setRows[m.setCur]
-		foot = dimStyle.Render(r.desc)
-	}
-	return m.layout(head, scrollView(lines, listH, start),
-		"\n"+foot+"\n"+hrule(m.width)+"\n"+m.settingsHelp(), 0)
-}
-
-func (m model) settingsHelp() string {
-	if m.onTabs {
-		return helpBar(m.width,
-			[2]string{"←→", "switch section"},
-			[2]string{"↓/⏎", "sub-tabs"},
-			[2]string{"esc", "back"},
-		)
-	}
-	if m.onSetTabs {
-		return helpBar(m.width,
-			[2]string{"←→", "pick tab"},
-			[2]string{"↑", "sections"},
-			[2]string{"↓/⏎", "into list"},
-			[2]string{"esc", "exit"},
-		)
-	}
-	return helpBar(m.width,
-		[2]string{"↑↓", "move"},
-		[2]string{"↑", "tabs"},
-		[2]string{"space", "toggle"},
-		[2]string{"a/n", "all/none"},
-		[2]string{"r", "reset"},
-		[2]string{"esc", "exit"},
-	)
+	return m.layout(m.head(strings.TrimRight(strip, " ")), body, m.foot(left, right), -1)
 }
 
 // ── unsaved-changes dialog ───────────────────────────────────────────────────
@@ -402,11 +293,11 @@ func (m model) keyConfirm(k string) (tea.Model, tea.Cmd) {
 		case 0: // Save
 			m.persistSettings()
 			m.confirmPending = false
-			return m.navTo(m.confirmDest), nil
+			return m.navTo(m.confirmDest)
 		case 1: // Discard — drop staged edits, revert to persisted state
 			m.setEnabled = m.settings.enabledSet()
 			m.confirmPending = false
-			return m.navTo(m.confirmDest), nil
+			return m.navTo(m.confirmDest)
 		case 2: // Keep editing
 			m.confirmPending = false
 		}
@@ -415,101 +306,35 @@ func (m model) keyConfirm(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) viewConfirm() string {
-	title := lipgloss.NewStyle().Bold(true).Foreground(cWarn).Render("Unsaved changes")
-	body := textStyle.Render("You changed the build component selection.") + "\n" +
-		dimStyle.Render("Saving writes a personal, independent override —\n"+
-			"the curated defaults are never modified, and you can\n"+
-			"reset to them anytime.")
-
-	btns := make([]string, len(confirmButtons))
-	for i, label := range confirmButtons {
-		st := lipgloss.NewStyle().Foreground(cDim).Padding(0, 2).
-			Border(lipgloss.RoundedBorder()).BorderForeground(cBorder)
-		if i == m.confirmCur {
-			st = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#1A1B26")).
-				Background(cAccent).Padding(0, 2).
-				Border(lipgloss.RoundedBorder()).BorderForeground(cAccent)
-		}
-		btns[i] = st.Render(label)
-	}
-	row := lipgloss.JoinHorizontal(lipgloss.Center, btns...)
-
-	help := helpBar(m.width,
-		[2]string{"←→", "choose"},
-		[2]string{"⏎", "confirm"},
-		[2]string{"esc", "keep editing"},
-	)
-	content := lipgloss.JoinVertical(lipgloss.Center, title, "", body, "", row, "", help)
-
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(cWarn).
-		Padding(1, 3).
-		Render(content)
-
-	if m.width <= 0 || m.height <= 0 {
-		return box
-	}
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
+	return m.dialog("Changes not saved", cWarn,
+		textStyle.Render("You changed what goes into a build.")+"\n"+
+			dimStyle.Render("Saving writes your own choices beside the defaults,\nwhich stay as they are: r brings them back."),
+		confirmButtons, m.confirmCur,
+		[2]string{"←→", "choose"}, [2]string{"⏎", "confirm"}, [2]string{"esc", "keep editing"})
 }
 
-func (m model) renderSetItem(r setRow, focused bool, descW int) string {
-	titleW := 24
-
-	// Required entries are locked: rendered fully opaque (faint) and never
-	// focusable, so they read as "always on, not editable".
-	if r.required {
-		line := "  " + faintStyle.Render(boxOn+" "+padTrunc(r.title, titleW)+" "+
-			truncate(r.desc, descW)+"  · locked, always on")
-		return line
-	}
-
+func (m model) settingRow(r setRow, w int, cursor bool) string {
+	mark, ms := markOff, dimStyle
 	on := m.setEnabled[r.name]
-	box := boxOff
-	boxStyle := dimStyle
-	switch {
-	case r.name == "@all":
-		onN, total := m.countTab(m.setTab)
-		switch {
-		case total > 0 && onN == total:
-			box, boxStyle = boxOn, okStyle
-		case onN == 0:
-			box, boxStyle = boxOff, dimStyle
-		default:
-			box, boxStyle = boxPartial, warnStyle // partial selection
+	if r.name == "@all" {
+		n, total := m.countTab(m.setTab)
+		on = n == total
+		if n > 0 && !on {
+			mark, ms = markPart, warnStyle
 		}
-	case on:
-		box, boxStyle = boxOn, okStyle
 	}
-
-	tag := ""
-	if r.appleOnly {
-		tag += " apple"
+	if on || r.required {
+		mark, ms = markOn, okStyle
 	}
-
-	if focused {
-		// Show the same columns as a normal row (box · title · description ·
-		// tag) but inside the highlight bar, so the selector never hides the
-		// description.
-		content := "▷ " + box + " " + padTrunc(r.title, titleW) + " " +
-			truncate(r.desc, descW) + tag
-		return hiStyle.Render(padTrunc(content, maxInt(1, m.width-2)))
+	ns, note := textStyle, ""
+	switch {
+	case r.required:
+		ms, ns, note = faintStyle, faintStyle, "always on"
+	case cursor:
+		ns = brightStyle
+	case r.appleOnly:
+		note = "Apple"
 	}
-	return "  " + boxStyle.Render(box) + " " +
-		textStyle.Render(padTrunc(r.title, titleW)) + " " +
-		dimStyle.Render(truncate(r.desc, descW)) + faintStyle.Render(tag)
-}
-
-// clampSetScroll keeps the cursor row inside the visible window.
-func (m model) clampSetScroll(listH int) model {
-	if m.setCur < m.setScroll {
-		m.setScroll = m.setCur
-	}
-	if m.setCur >= m.setScroll+listH {
-		m.setScroll = m.setCur - listH + 1
-	}
-	if m.setScroll < 0 {
-		m.setScroll = 0
-	}
-	return m
+	desc := truncate(r.desc, maxInt(1, w-32-len(note))) // the mark, the title and the note
+	return line(w, cursor, []seg{{mark + " ", ms}, {padTrunc(r.title, 24) + " ", ns}, {desc, dimStyle}}, seg{note, faintStyle})
 }

@@ -39,22 +39,24 @@ func TestTizenTargets(t *testing.T) {
 	}
 }
 
-// Every group of the menu has a column in the select grid, and no band is
-// wider than three columns (an 80-column terminal).
-func TestEveryMenuGroupHasAColumn(t *testing.T) {
+// Every target of the menu has its place: an architecture in the Build tab, an
+// action in Tools. The one of a whole platform stands for its architectures.
+func TestEveryMenuTargetHasAPlace(t *testing.T) {
 	m := newTestModel()
-	shown := map[string]bool{}
-	for _, band := range m.selBands() {
-		if len(band) > 3 {
-			t.Errorf("a band of %d columns", len(band))
-		}
-		for _, c := range band {
-			shown[c.group] = len(c.items) > 0
+	shown := map[int]bool{}
+	for _, p := range m.platforms() {
+		for _, i := range p.archs {
+			shown[i] = true
 		}
 	}
-	for _, tg := range m.targets {
-		if !shown[tg.Group] {
-			t.Errorf("group %s of %s has no column", tg.Group, tg.Key)
+	for _, r := range m.toolRows() {
+		if r.on == nil {
+			shown[r.target] = true
+		}
+	}
+	for i, tg := range m.targets {
+		if !shown[i] && !tg.isWhole() {
+			t.Errorf("%s has no place", tg.Key)
 		}
 	}
 }

@@ -289,6 +289,9 @@ func (m model) overall(b *binVerify, alive bool) (string, lipgloss.Style) {
 // (VERIFY_EMIT) for the verify item only — the catalog Target is untouched
 // because expand returns Target values that we copy before mutating.
 func (m *model) startVerify() {
+	if m.ctx == nil {
+		return
+	}
 	tg, err := m.ctx.expand([]string{"verify"})
 	if err != nil {
 		return
@@ -314,15 +317,12 @@ func (m *model) startVerify() {
 
 	m.skipNote = false
 	m.screen = scVerify
-	m.onBuild, m.onTabs, m.onAllBin, m.onSkip, m.onCleanWork, m.onBuildTabs = false, false, false, false, false, false
+
 	m.startNext()
 }
 
 func (m model) keyVerify(k string) (tea.Model, tea.Cmd) {
 	switch k {
-	case "q":
-		m.killAll()
-		return m, tea.Quit
 	case "up", "k":
 		if m.vCursor > 0 {
 			m.vCursor--
@@ -336,7 +336,7 @@ func (m model) keyVerify(k string) (tea.Model, tea.Cmd) {
 		// full log. Otherwise open the verifier's log scoped to the focused
 		// binary's section — so you read just that platform, not the whole run.
 		var prep *item
-		for _, it := range m.auxItems() {
+		for _, it := range m.prepItems() {
 			if it.status == stBuilding {
 				prep = it
 				break
@@ -351,14 +351,17 @@ func (m model) keyVerify(k string) (tea.Model, tea.Cmd) {
 			}
 			m.openLog(m.indexOf(it), filter, scVerify)
 		}
-	case "c":
-		if it := m.byKey("verify"); it != nil && it.status == stBuilding {
-			it.cancelled = true
-			cancel(it)
+	case "x":
+		switch {
+		case !m.buildActive():
+		case m.again("x"):
+			m.abortAll()
+		default:
+			m.notice = "Press x again to stop the check"
 		}
-	case "b", "esc":
+	case "esc":
 		if !m.buildActive() {
-			m.screen = scSelect
+			return m.leaveTo(scTools)
 		}
 	}
 	return m, nil
@@ -368,8 +371,6 @@ func (m model) keyVerify(k string) (tea.Model, tea.Cmd) {
 
 func (m model) viewVerify() string {
 	var b strings.Builder
-	writeLine(&b, titleStyle.Render("◆ libmpv"), dimStyle.Render("  binary verification"))
-
 	// ── Summary bar ──
 	doneBins := 0
 	var p, w, f, na int
@@ -384,45 +385,37 @@ func (m model) viewVerify() string {
 		p, w, f, na = m.vPassed, m.vWarned, m.vFailed, m.vNA
 	}
 	total := len(m.vbins)
-	bar := progressBar(doneBins, maxInt(total, 1), clampInt(m.width/4, 8, 26))
-	totals := okStyle.Render(fmt.Sprintf("✓ %d passed", p)) + "   " +
-		warnStyle.Render(fmt.Sprintf("⚠ %d warned", w)) + "   " +
-		failStyle.Render(fmt.Sprintf("✗ %d failed", f))
-	if na > 0 {
-		totals += "   " + faintStyle.Render(fmt.Sprintf("∅ %d n/a", na))
-	}
-	writeLine(&b, bar, "  ", dimStyle.Render(fmt.Sprintf("%d/%d binaries", doneBins, total)), "   ", totals)
+	bar := progressBar(doneBins, maxInt(total, 1), clampInt(m.w()/4, 8, 26))
+	writeLine(&b, bar, "  ", dimStyle.Render(fmt.Sprintf("%d of %d libraries", doneBins, total)), "  ", renderSegs(tally(p, w, f, na)))
 	if m.vXaudit != "" {
 		gl, gs := "✓", okStyle
 		if m.vXaudit == "fail" {
 			gl, gs = "✗", failStyle
 		}
-		writeLine(&b, truncate(gs.Render(gl+" cross-platform API: ")+dimStyle.Render(m.vXauditMsg), m.width))
+		writeLine(&b, truncate(gs.Render(gl+" ")+dimStyle.Render(m.vXauditMsg), m.w()))
 	}
-	writeLine(&b, hrule(m.width))
-	head := b.String()
+	head := m.head(strings.TrimRight(b.String(), "\n"))
 	b.Reset()
 
 	// ── Environment-prep banner (docker daemon / image steps) ──
-	for _, it := range m.auxItems() {
+	for _, it := range m.prepItems() {
 		msg := dockerStepMsg(it.t.Key)
 		switch it.status {
 		case stBuilding:
 			writeLine(&b,
 				lipgloss.NewStyle().Foreground(cRun).Render(spinnerFrames[m.spinPos]+" "+msg),
-				dimStyle.Render("  "+m.timeCell(it)),
+				dimStyle.Render("  "+it.took()+"   Enter shows its log"),
 			)
-			writeLine(&b, dimStyle.Render("  press Enter to watch"))
 		case stQueued:
-			writeLine(&b, dimStyle.Render("◌ "+msg+" (queued)"))
+			writeLine(&b, dimStyle.Render("· "+msg+" (queued)"))
 		case stFailed:
-			writeLine(&b, failStyle.Render("✗ "+msg+" failed — press Enter for the log"))
+			writeLine(&b, failStyle.Render("✗ "+msg+" failed: Enter shows the log"))
 		}
 	}
 
 	if len(m.vbins) == 0 {
 		b.WriteByte('\n')
-		writeLine(&b, dimStyle.Render("waiting for the verifier to start…"))
+		writeLine(&b, dimStyle.Render("waiting for the check to start"))
 		return m.verifyFrame(head, b.String())
 	}
 
@@ -442,32 +435,36 @@ func (m model) viewVerify() string {
 	nameW = clampInt(nameW, 12, 26)
 	interrupted := false
 	var list []string
+	most := maxInt(3, (m.room(head, m.foot("", ""))-2)/2)
+	rowW := m.w()
+	if len(m.vbins) > most { // the scrollbar
+		rowW -= 2
+	}
 	for i, bv := range m.vbins {
 		gl, gs := m.overall(bv, verifyAlive)
 		if !bv.done && !verifyAlive {
 			interrupted = true
 		}
 		cp, cw, cf, cna := bv.counts()
-		t := tally(cp, cw, cf, cna)
-		marker, name := "  ", textStyle.Render(padTrunc(vShortName(bv.name), nameW))
+		ns := textStyle
 		if i == m.vCursor {
-			acc := lipgloss.NewStyle().Foreground(cAccent).Bold(true)
-			marker, name = acc.Render("▸ "), acc.Render(padTrunc(vShortName(bv.name), nameW))
+			ns = brightStyle
 		}
-		row := marker + gs.Render(gl) + " " + name + "  " + dimStyle.Render(padTrunc(bv.platform, 9)) + "  " + t
-		list = append(list, truncate(row, m.width))
+		counts := tally(cp, cw, cf, cna)
+		segs := append([]seg{{gl + " ", gs}, {padTrunc(vShortName(bv.name), nameW) + "  ", ns}, {padTrunc(bv.platform, 9) + "  ", dimStyle}}, counts...)
+		list = append(list, line(rowW, i == m.vCursor, segs, seg{}))
 	}
 	// A release has 16 binaries: the list takes at most half of the screen and
 	// scrolls around the cursor, so the checks of the binary have room too.
-	if h := maxInt(3, (m.height-8)/2); len(list) > h {
-		b.WriteString(scrollView(list, h, clampInt(m.vCursor-h/2, 0, len(list)-h)) + "\n")
+	if len(list) > most {
+		b.WriteString(scrollView(list, most, clampInt(m.vCursor-most/2, 0, len(list)-most), m.w()) + "\n")
 	} else {
 		b.WriteString(strings.Join(list, "\n") + "\n")
 	}
 	if interrupted {
 		writeLine(&b,
-			lipgloss.NewStyle().Foreground(cCancel).Render("⊘ the verifier stopped before finishing"),
-			dimStyle.Render(" — press Enter for the log"),
+			lipgloss.NewStyle().Foreground(cCancel).Render("⊘ the check stopped before its end"),
+			dimStyle.Render(": Enter shows the log"),
 		)
 	}
 
@@ -477,7 +474,7 @@ func (m model) viewVerify() string {
 	// currently running shows a spinner (so a slow phase never looks frozen).
 	bv := m.vbins[clampInt(m.vCursor, 0, len(m.vbins)-1)]
 	b.WriteByte('\n')
-	writeLine(&b, hdrStyle.Render("Checks — "+vShortName(bv.name)), dimStyle.Render("   (Enter for the full log)"))
+	writeLine(&b, divider(vShortName(bv.name), "", m.w()))
 
 	byPhase := map[string][]vcheck{}
 	for _, c := range bv.checks {
@@ -523,24 +520,24 @@ func (m model) viewVerify() string {
 		if bv.cur == id && verifyAlive {
 			hg, hs = spinnerFrames[m.spinPos], lipgloss.NewStyle().Foreground(cRun)
 		}
-		lines = append(lines, hs.Render(hg)+" "+textStyle.Render(padTrunc(phaseLabel(id), 24))+"  "+tally(pp, pw, pf, 0))
+		lines = append(lines, hs.Render(hg)+" "+textStyle.Render(padTrunc(phaseLabel(id), 24))+"  "+renderSegs(tally(pp, pw, pf, 0)))
 		for _, c := range checks { // expand problems, and N/A so its reason shows
 			if c.status == "fail" || c.status == "warn" || c.status == "na" {
 				gl, gs := m.vGlyph(statusFromStr(c.status))
-				lines = append(lines, "     "+gs.Render(gl)+" "+truncate(c.msg, maxInt(1, m.width-7)))
+				lines = append(lines, "     "+gs.Render(gl)+" "+truncate(c.msg, maxInt(1, m.w()-7)))
 			}
 		}
 		if len(checks) == 0 && bv.cur == id && verifyAlive {
-			lines = append(lines, "     "+dimStyle.Render("running…"))
+			lines = append(lines, "     "+dimStyle.Render("running"))
 		}
 	}
 	if len(lines) == 0 {
-		lines = append(lines, dimStyle.Render("waiting…"))
+		lines = append(lines, dimStyle.Render("waiting"))
 	}
 
 	// Room for the head, the rule, the help, the free line at the bottom and
 	// the line that says how many are left.
-	limit := maxInt(1, m.height-strings.Count(head+b.String(), "\n")-lipgloss.Height(m.verifyHelp())-3)
+	limit := maxInt(1, m.room(head, m.foot("", ""))-strings.Count(b.String(), "\n")-1)
 	if len(lines) == limit+1 {
 		limit++ // the last one fits in place of that line
 	}
@@ -557,33 +554,38 @@ func (m model) viewVerify() string {
 
 // tally is the counts of a row, one column for each kind, so that they line up
 // from row to row. A kind with none is blank.
-func tally(pass, warn, fail, na int) string {
-	var b strings.Builder
+func tally(pass, warn, fail, na int) []seg {
+	var out []seg
 	for _, c := range []struct {
 		n     int
 		glyph string
 		style lipgloss.Style
 	}{{pass, "✓", okStyle}, {warn, "⚠", warnStyle}, {fail, "✗", failStyle}, {na, "∅", faintStyle}} {
-		if c.n == 0 {
-			b.WriteString("      ")
-		} else {
-			b.WriteString(c.style.Render(fmt.Sprintf("%2d %s", c.n, c.glyph)) + "  ")
+		text := "      "
+		if c.n > 0 {
+			text = fmt.Sprintf("%2d %s  ", c.n, c.glyph)
 		}
+		out = append(out, seg{text, c.style})
 	}
-	return strings.TrimRight(b.String(), " ")
+	return out
 }
 
-// verifyFrame appends the rule + help bar shared by every state of the screen.
+func renderSegs(segs []seg) string {
+	var b strings.Builder
+	for _, s := range segs {
+		b.WriteString(s.style.Render(s.text))
+	}
+	return b.String()
+}
+
+// verifyFrame puts the report between the head and the keys.
 func (m model) verifyFrame(head, body string) string {
-	return m.layout(head, body, hrule(m.width)+"\n"+m.verifyHelp(), 0)
-}
-
-func (m model) verifyHelp() string {
-	return helpBar(m.width,
-		[2]string{"↑↓", "binary"},
-		[2]string{"⏎", "raw log"},
-		[2]string{"c", "cancel"},
-		[2]string{"esc", "back"},
-		[2]string{"q", "quit"},
-	)
+	left, right := "", pill("x Stop", cFail, true)
+	if !m.buildActive() {
+		left, right = dimStyle.Render("Enter opens the log of the library"), pill("esc Back", cAccent, true)
+	}
+	if m.notice != "" {
+		left = warnStyle.Render(m.notice)
+	}
+	return m.layout(head, func(int) string { return body }, m.foot(left, right), 0)
 }

@@ -11,7 +11,6 @@ import (
 	"sort"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 // When a build starts and the builds/work/ tree still holds cached intermediates
@@ -31,7 +30,7 @@ type cleanScanMsg struct {
 	total   int64
 }
 
-var cleanButtons = []string{"Clean & build", "Build (keep cache)", "Cancel"}
+var cleanButtons = []string{"Clean and build", "Build", "Cancel"}
 
 // workCacheDir is the build scratch tree (builds/work/), all regenerable.
 func workCacheDir(ctx *buildCtx) string {
@@ -171,8 +170,6 @@ func (m model) keyCleanConfirm(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) viewCleanConfirm() string {
-	title := lipgloss.NewStyle().Bold(true).Foreground(cWarn).Render("Clean the work area?")
-
 	// Show the dir relative to the scripts root when possible.
 	disp := m.cleanDir
 	if m.ctx != nil {
@@ -180,58 +177,24 @@ func (m model) viewCleanConfirm() string {
 			disp = rel
 		}
 	}
-
-	var body string
-	body = textStyle.Render("Cached build files from previous runs are still here:") + "\n" +
-		lipgloss.NewStyle().Foreground(cAccent).Render(disp+string(os.PathSeparator)) + "\n"
-	if m.cleanScanning {
-		body += "\n" + dimStyle.Render(spinnerFrames[m.spinPos]+" measuring…")
-	} else if len(m.cleanEntries) == 0 {
+	body := textStyle.Render("The files of the last builds are still in ") + accentStyle.Render(disp+string(os.PathSeparator)) + "\n"
+	switch {
+	case m.cleanScanning:
+		body += "\n" + dimStyle.Render(spinnerFrames[m.spinPos]+" measuring")
+	case len(m.cleanEntries) == 0:
 		body += "\n" + dimStyle.Render("(empty)")
-	} else {
+	default:
 		// The largest first (scanWorkCache), as many as the terminal has room for.
-		show := clampInt(m.height-21, 1, len(m.cleanEntries))
+		show := clampInt(m.height-15, 1, len(m.cleanEntries))
 		for _, e := range m.cleanEntries[:show] {
-			body += "\n" + failStyle.Render("− "+padTrunc(e.name, 14)) + dimStyle.Render(humanSize(e.size))
+			body += "\n" + textStyle.Render(padTrunc(e.name, 14)) + dimStyle.Render(humanSize(e.size))
 		}
 		if left := len(m.cleanEntries) - show; left > 0 {
-			body += "\n" + dimStyle.Render(fmt.Sprintf("… and %d smaller", left))
+			body += "\n" + dimStyle.Render(fmt.Sprintf("and %d smaller", left))
 		}
-		body += "\n\n" + failStyle.Render("Deletes "+humanSize(m.cleanTotal)) +
-			dimStyle.Render(" — a fresh build re-downloads and recompiles everything.")
+		body += "\n\n" + warnStyle.Render("Cleaning deletes "+humanSize(m.cleanTotal)) +
+			dimStyle.Render(": the build starts from the downloads.")
 	}
-
-	btns := make([]string, len(cleanButtons))
-	for i, label := range cleanButtons {
-		st := lipgloss.NewStyle().Foreground(cDim).Padding(0, 2).
-			Border(lipgloss.RoundedBorder()).BorderForeground(cBorder)
-		if i == m.cleanCur {
-			st = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#1A1B26")).
-				Background(cAccent).Padding(0, 2).
-				Border(lipgloss.RoundedBorder()).BorderForeground(cAccent)
-		}
-		btns[i] = st.Render(label)
-	}
-	row := lipgloss.JoinHorizontal(lipgloss.Center, btns...)
-
-	help := helpBar(m.width,
-		[2]string{"←→", "choose"},
-		[2]string{"⏎", "confirm"},
-		[2]string{"esc", "cancel"},
-	)
-	if w := m.width - 8; w > 0 && lipgloss.Width(body) > w { // borders and padding
-		body = lipgloss.NewStyle().Width(w).Render(body)
-	}
-	content := lipgloss.JoinVertical(lipgloss.Left, title, "", body, "", row, "", help)
-
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(cWarn).
-		Padding(clampInt(m.height-23, 0, 1), clampInt((m.width-57)/2, 1, 3)).
-		Render(content)
-
-	if m.width <= 0 || m.height <= 0 {
-		return box
-	}
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
+	return m.dialog("Clean the work folder first?", cWarn, body, cleanButtons, m.cleanCur,
+		[2]string{"←→", "choose"}, [2]string{"⏎", "confirm"}, [2]string{"esc", "cancel"})
 }

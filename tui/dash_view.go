@@ -2,7 +2,8 @@
 // All rights reserved.
 // Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
-// How the dashboard of a run is drawn.
+// How a run is drawn: a row for each build, and the end of the log of the one
+// under the cursor.
 
 package main
 
@@ -14,166 +15,167 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// viewDash is the build screen: the SAME target grid as the selector, but in
-// "running" mode — selected targets show their live status glyph, unselected
-// ones stay opaque, and the Settings/Dependencies sections are darkened (you
-// can't change settings mid-build). A readout line under the grid shows the
-// focused build's notifications; Enter opens its log.
+const (
+	runNameW  = 21 // "macOS all (universal)"
+	runStateW = 21 // "2: libplacebo, 4 of 9"
+	runTimeW  = 10
+)
+
 func (m model) viewDash() string {
-	var b strings.Builder
-	locked := m.buildActive()
-	writeLine(&b, renderHeader(0, -1, m.width, locked))
+	active := m.buildActive()
 
-	// progress summary: bar + done count + total ℹ/⚠/✗ across all builds
-	done, total := m.progress()
-	var ti, tw, te int
-	for _, it := range m.run {
-		ti += it.cnt.info
-		tw += it.cnt.warn
-		te += it.cnt.errs
+	left, right := dimStyle.Render("The logs are in builds/logs"), pill("x Stop all", cFail, true)
+	if !active {
+		left, right = dimStyle.Render("The libraries go to builds/release, the logs to builds/logs"), pill("esc Back", cAccent, true)
 	}
-	bar := progressBar(done, total, clampInt(m.width/3, 8, 40))
-	writeLine(&b,
-		bar,
-		"  ",
-		dimStyle.Render(fmt.Sprintf("%d/%d done", done, total)),
-		dimStyle.Render("   "),
-		counterBar(ti, tw, te),
-	)
-
-	// aux run items that have no grid cell (e.g. the docker daemon-start / image
-	// build steps prepended by expand()) — set off from the progress bar by a
-	// blank line so they don't read as glued to it.
-	if aux := m.auxItems(); len(aux) > 0 {
-		b.WriteString("\n")
-		for _, it := range aux {
-			glyph, gstyle := m.glyph(it)
-			label := it.t.fullLabel()
-			if strings.HasPrefix(it.t.Key, "docker-") {
-				label = dockerStepMsg(it.t.Key)
-			}
-			// While an image is building, surface the live build step (the last
-			// captured output line) on this same row — replaced each frame — so
-			// it's real progress, not a static "first run" message.
-			if it.status == stBuilding && strings.HasPrefix(it.t.Key, "docker-image-") {
-				if cur := dockerProgressLine(lastLogLine(it)); cur != "" {
-					stage := strings.TrimPrefix(it.t.Key, "docker-image-")
-					label = stage + " image  ·  " + cur
-				}
-			}
-			text := label + "  " + m.timeCell(it)
-			writeLine(&b, gstyle.Render(glyph), " ", dimStyle.Render(truncate(text, maxInt(8, m.width-2))))
-		}
-	}
-
-	// Build-outcome notice sits BELOW the prep/docker steps (not glued to the
-	// progress bar), separated by a blank line.
 	if m.skipNote {
-		b.WriteByte('\n')
-		writeLine(&b,
-			warnStyle.Render("⚠ a build failed — remaining builds were auto-skipped"),
-			dimStyle.Render("  (toggle in Tools)"),
-		)
+		left = warnStyle.Render("A build failed: the ones left were skipped (see Tools)")
 	}
-	head := b.String() + "\n"
-	b.Reset()
-
-	// the grid, run-mode cells
-	cell := func(idx int, focused bool) string {
-		t := m.targets[idx]
-		items := m.cellRunItems(idx)
-		inRun := len(items) > 0
-		glyph, gstyle := "·", faintStyle
-		if inRun {
-			glyph, gstyle = m.glyphFor(combinedStatus(items))
-		}
-		if focused {
-			return hiStyle.Render(padTrunc("▷ "+glyph+" "+t.Label, dashRowW))
-		}
-		ls := faintStyle
-		if inRun {
-			ls = textStyle
-		}
-		return "  " + gstyle.Render(glyph) + " " + ls.Render(padTrunc(t.Label, dashRowW-4))
+	if m.notice != "" {
+		left = warnStyle.Render(m.notice)
 	}
-	b.WriteString(m.renderDashBoxes(cell))
+	head, foot := m.head(""), m.foot(left, right)
+	room := m.room(head, foot)
 
-	// focused-build readout — the notifications "on the side", for the cell
-	// under the cursor.
-	bands := m.dashBands()
-	readout := dimStyle.Render("move the cursor over a build to see its status")
-	if idx, ok := m.focusedIdx(bands); ok {
-		if items := m.cellRunItems(idx); len(items) > 0 {
-			st := combinedStatus(items)
-			glyph, gstyle := m.glyphFor(st)
-			var ci, cw, ce int
-			for _, it := range items {
-				ci += it.cnt.info
-				cw += it.cnt.warn
-				ce += it.cnt.errs
+	body := func(w int) string {
+		if len(m.run) == 0 {
+			return ""
+		}
+		out := []string{m.runTitle(w)}
+		if room > 12 {
+			out = append(out, "")
+		}
+		var rows []string
+		for i, it := range m.run {
+			rows = append(rows, m.runRow(it, w, i == m.runCur))
+		}
+		if h := maxInt(3, room-8); len(rows) > h { // the log keeps some lines
+			for i, it := range m.run {
+				rows[i] = m.runRow(it, w-2, i == m.runCur)
 			}
-			readout = gstyle.Render(glyph+" "+m.targets[idx].fullLabel()) +
-				dimStyle.Render("    "+statusWord(st)) +
-				dimStyle.Render("    "+m.combinedTimeCell(items)) +
-				dimStyle.Render("    ") + counterBar(ci, cw, ce)
+			rows = strings.Split(scrollView(rows, h, clampInt(m.runCur-h/2, 0, len(rows)-h), w), "\n")
 		}
-	}
-	if e := m.shownError(bands); e != "" {
-		readout += "\n" + failStyle.Render(e)
-	}
-
-	// Red Abort button (counterpart of the green Build button): cancels every
-	// running + queued build. Shown only while a build is in flight.
-	if m.buildActive() {
-		label := "✕ Abort all builds"
-		if m.onAbort {
-			b.WriteByte('\n')
-			writeLine(&b, abortBtnFocusStyle.Render(label))
-		} else {
-			b.WriteByte('\n')
-			writeLine(&b, abortBtnStyle.Render(label))
+		out = append(out, rows...)
+		if room > 12 {
+			out = append(out, "")
 		}
+		it := m.run[clampInt(m.runCur, 0, len(m.run)-1)]
+		out = append(out, divider(it.name(), counterBar(it.cnt), w))
+		if e, seen := it.firstError(), maxInt(0, len(it.log)-(room-len(out))); e != "" && it.errorLine() < seen {
+			out = append(out, failStyle.Render(truncate(e, w)))
+		}
+		tail := it.log[maxInt(0, len(it.log)-maxInt(1, room-len(out))):]
+		if len(tail) == 0 {
+			out = append(out, faintStyle.Render("no output yet"))
+		}
+		for i, l := range tail {
+			out = append(out, logLine(l, w, active && i == len(tail)-1))
+		}
+		return strings.Join(out, "\n")
 	}
-
-	enterHint := [2]string{"⏎", "view log"}
-	if m.onAbort {
-		enterHint = [2]string{"⏎", "abort all"}
-	}
-	body := b.String()
-	focus := cursorLine(body)
-	if m.onAbort {
-		focus = lipgloss.Height(body)
-	}
-	return m.layout(head, body, readout+"\n"+hrule(m.width)+"\n"+helpBar(m.width,
-		[2]string{"↑↓←→", "move"},
-		enterHint,
-		[2]string{"c", "cancel"},
-		[2]string{"q", "quit"},
-	), focus)
+	return m.layout(head, body, foot, -1)
 }
 
-// shownError is the first error line of the failed build under the cursor, or
-// else of the first that failed: the lines after it are mostly its consequences.
-func (m model) shownError(bands [][]selColumn) string {
-	var items []*item
-	if idx, ok := m.focusedIdx(bands); ok {
-		items = m.cellRunItems(idx)
-	}
-	for _, it := range append(items, m.run...) {
-		if it.status != stFailed {
-			continue
+// runTitle says how the run is going, how much is done and since when.
+func (m model) runTitle(w int) string {
+	done, failed, stopped := 0, 0, 0
+	var from, to time.Time
+	for _, it := range m.run {
+		switch it.status {
+		case stDone:
+			done++
+		case stFailed:
+			failed++
+		case stCancelled, stSkipped:
+			stopped++
 		}
-		for _, l := range it.log {
-			if classify(l) == clErr {
-				return "✗ " + it.t.fullLabel() + ": " + strings.TrimSpace(l)
+		if !it.start.IsZero() && (from.IsZero() || it.start.Before(from)) {
+			from = it.start
+		}
+		if it.end.After(to) {
+			to = it.end
+		}
+	}
+	word, c := "DONE", cOK
+	switch {
+	case m.buildActive():
+		word, c, to = "BUILDING", cRun, time.Now()
+	case failed > 0:
+		word, c = "FAILED", cFail
+	case stopped > 0:
+		word, c = "STOPPED", cCancel
+	}
+	took := ""
+	if !from.IsZero() && to.After(from) {
+		took = formatDur(to.Sub(from))
+	}
+	return ends(lipgloss.NewStyle().Bold(true).Foreground(c).Render(word)+
+		dimStyle.Render(fmt.Sprintf("   %d of %d done", done, len(m.run))), textStyle.Render(took), w)
+}
+
+func (m model) runRow(it *item, w int, cursor bool) string {
+	glyph, gs := m.glyphFor(it.status)
+	name := textStyle
+	switch {
+	case cursor:
+		name = brightStyle
+	case it.status == stQueued || it.status == stSkipped:
+		name = dimStyle
+	}
+	segs := []seg{{glyph + " ", gs}, {padTrunc(it.name(), runNameW) + "  ", name}}
+	if bar := clampInt(w-3-(2+runNameW+2)-(2+runStateW)-runTimeW, 0, 40); bar >= 4 {
+		segs = append(append(segs, it.stepBar(bar, gs.GetForeground())...), seg{"  ", textStyle})
+	}
+	segs = append(segs, seg{padTrunc(it.stateText(), runStateW), gs})
+	return line(w, cursor, segs, seg{it.took(), dimStyle})
+}
+
+// name is the name of a build in the list of a run.
+func (it *item) name() string {
+	switch {
+	case it.t.Key == "docker-start":
+		return "Docker"
+	case it.t.kind == kImage:
+		for _, im := range dockerImages() {
+			if im.stage == it.t.image {
+				return im.label + " image"
 			}
 		}
+	}
+	return it.t.fullLabel()
+}
+
+// took is how long a build has been running, or took.
+func (it *item) took() string {
+	switch {
+	case it.start.IsZero():
+		return ""
+	case it.status == stBuilding:
+		return formatDur(time.Since(it.start))
+	}
+	return formatDur(it.end.Sub(it.start))
+}
+
+// firstError is the first error line of a build that failed: the lines after
+// it are mostly its consequences.
+func (it *item) firstError() string {
+	if i := it.errorLine(); it.status == stFailed && i >= 0 {
+		return "✗ " + strings.TrimSpace(strings.TrimPrefix(it.log[i], "✗"))
 	}
 	return ""
 }
 
-// lastLogLine returns the most recent non-empty line of an item's captured
-// output (used to surface a docker build's current step live).
+// errorLine is the index of the first error in the log, -1 for none.
+func (it *item) errorLine() int {
+	for i, l := range it.log {
+		if classify(l) == clErr {
+			return i
+		}
+	}
+	return -1
+}
+
+// lastLogLine returns the most recent non-empty line of an item's output.
 func lastLogLine(it *item) string {
 	for i := len(it.log) - 1; i >= 0; i-- {
 		if s := strings.TrimSpace(it.log[i]); s != "" {
@@ -181,90 +183,6 @@ func lastLogLine(it *item) string {
 		}
 	}
 	return ""
-}
-
-// dashGroupStatus folds the run state of every build cell in an OS column into
-// one status (false when none of the column's cells are part of this run).
-func (m model) dashGroupStatus(c selColumn) (status, bool) {
-	var items []*item
-	for _, idx := range c.items {
-		items = append(items, m.cellRunItems(idx)...)
-	}
-	if len(items) == 0 {
-		return 0, false
-	}
-	return combinedStatus(items), true
-}
-
-// renderDashBoxes lays out the dashboard grid with each OS group wrapped in a
-// rounded box — the same look as the Build button — with the OS name as the box
-// title and its per-arch build rows inside. The border (and title) are tinted by
-// the group's combined status: running (blue), done (green), failed (red), so
-// progress reads per-OS at a glance and each arch flips to a green ✓ on its own.
-// Groups not part of the current run get a faint idle border.
-func (m model) renderDashBoxes(cell func(idx int, focused bool) string) string {
-	bands := m.selBands()
-	var b strings.Builder
-	for bi := 0; bi < m.compileBands() && bi < len(bands); bi++ {
-		band := bands[bi]
-		blocks := make([]string, 0, len(band))
-		for ci, c := range band {
-			var inner strings.Builder
-			for ri, idx := range c.items {
-				focused := bi == m.selBand && ci == m.selCol && ri == m.selRow
-				inner.WriteString(cell(idx, focused))
-				if ri < len(c.items)-1 {
-					inner.WriteString("\n")
-				}
-			}
-			var border lipgloss.TerminalColor = cBorder
-			title := faintStyle.Render(c.group)
-			if st, ok := m.dashGroupStatus(c); ok {
-				_, gs := m.glyphFor(st)
-				border = gs.GetForeground()
-				title = lipgloss.NewStyle().Bold(true).Foreground(border).Render(c.group)
-			}
-			box := lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).BorderForeground(border).
-				Padding(0, 1).Render(title + "\n" + inner.String())
-			if ci < len(band)-1 {
-				box = lipgloss.NewStyle().MarginRight(1).Render(box)
-			}
-			blocks = append(blocks, box)
-		}
-		writeLine(&b, lipgloss.JoinHorizontal(lipgloss.Top, blocks...))
-	}
-	return b.String()
-}
-
-// combinedTimeCell summarises elapsed time across a cell's builds.
-func (m model) combinedTimeCell(items []*item) string {
-	for _, it := range items {
-		if it.status == stBuilding {
-			return formatDur(time.Since(it.start)) + " …"
-		}
-	}
-	allQueued := true
-	var total time.Duration
-	any := false
-	for _, it := range items {
-		if it.status == stQueued {
-			continue
-		}
-		allQueued = false
-		if !it.start.IsZero() && !it.end.IsZero() {
-			total += it.end.Sub(it.start)
-			any = true
-		}
-	}
-	switch {
-	case allQueued:
-		return "queued"
-	case any:
-		return formatDur(total)
-	default:
-		return ""
-	}
 }
 
 func statusWord(st status) string {
@@ -284,36 +202,19 @@ func statusWord(st status) string {
 	}
 }
 
-// ── view helpers ─────────────────────────────────────────────────────────────
-
-func (m model) glyph(it *item) (string, lipgloss.Style) { return m.glyphFor(it.status) }
-
 func (m model) glyphFor(st status) (string, lipgloss.Style) {
 	switch st {
 	case stBuilding:
 		return spinnerFrames[m.spinPos], lipgloss.NewStyle().Foreground(cRun)
 	case stDone:
-		return "✓", lipgloss.NewStyle().Foreground(cOK)
+		return "✓", okStyle
 	case stFailed:
-		return "✗", lipgloss.NewStyle().Foreground(cFail)
+		return "✗", failStyle
 	case stCancelled:
 		return "⊘", lipgloss.NewStyle().Foreground(cCancel)
 	case stSkipped:
 		return "↷", faintStyle
 	default:
-		return "◌", dimStyle
-	}
-}
-
-func (m model) timeCell(it *item) string {
-	switch it.status {
-	case stBuilding:
-		return formatDur(time.Since(it.start)) + " …"
-	case stQueued:
-		return "queued"
-	case stSkipped:
-		return "skipped"
-	default:
-		return formatDur(it.end.Sub(it.start))
+		return "·", faintStyle
 	}
 }

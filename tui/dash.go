@@ -2,7 +2,7 @@
 // All rights reserved.
 // Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
-// A run: its queue, its keys, and the state of the cells it fills.
+// A run: its queue and its keys.
 
 package main
 
@@ -12,21 +12,13 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// begin builds the run queue from the current selection and starts it. No-op
-// when nothing is selected. expand() resolves order, de-dups, and prepends
-// the Docker image build when a Docker target needs it.
+// begin builds the run queue from the selection and starts it. expand()
+// resolves order, de-dups, and prepends the Docker image build when a Docker
+// target needs it.
 func (m *model) begin() {
-	var keys []string
-	if m.allBinaries {
-		keys = m.allBinaryKeys()
-	} else {
-		for i, t := range m.targets {
-			if m.selected[i] && t.Available() {
-				keys = append(keys, t.Key)
-			}
-		}
-	}
+	_, keys := m.selection()
 	if len(keys) == 0 {
+		m.notice = "Nothing selected: Space selects a target"
 		return
 	}
 	// Offer to wipe the cached work tree before a fresh build.
@@ -38,104 +30,73 @@ func (m *model) begin() {
 }
 
 // startRun expands the given keys into a build queue and switches to the
-// dashboard. Shared by the Build button and the one-shot action targets
-// (Manifest / Verify).
+// dashboard.
 func (m *model) startRun(keys []string) {
-	if len(keys) == 0 {
+	if len(keys) == 0 || m.ctx == nil {
 		return
 	}
 	m.ctx.androidForceDocker = m.settings.ForceAndroidDocker // honor the Docker-tab toggle
 	tg, err := m.ctx.expand(keys)
 	if err != nil {
+		m.notice = err.Error()
 		return
 	}
-	m.run = nil
-	for _, t := range tg {
+	m.run, m.queue = nil, nil
+	for i, t := range tg {
 		m.run = append(m.run, &item{t: t, status: stQueued})
-	}
-	m.queue = make([]int, len(m.run))
-	for i := range m.run {
-		m.queue[i] = i
+		m.queue = append(m.queue, i)
 	}
 	m.skipNote = false
+	m.runFrom = m.screen
 	m.screen = scDash
-	m.onBuild = false
-	m.onTabs = false
-	m.onAllBin = false
-	m.onSkip = false
-	m.onCleanWork = false
-	m.onBuildTabs = false
-	m.focusFirstRunCell()
+	m.runCur, m.follow = 0, true
 	m.startNext()
 }
 
 func (m model) keyDash(k string) (tea.Model, tea.Cmd) {
-	bands := m.dashBands()
-	m.clampGridCursor(bands) // selBand/selCol may be stale from another tab/screen
-	if !m.buildActive() {
-		m.onAbort = false // the Abort button only exists while building
+	if len(m.run) == 0 {
+		return m.leaveTo(scSelect)
 	}
+	it := m.run[m.runCur]
 	switch k {
-	case "q":
-		m.killAll()
-		return m, tea.Quit
 	case "up", "k":
-		if m.onAbort {
-			m.onAbort = false // back up into the grid
-		} else {
-			m.gridUp(bands)
-		}
+		m.runCur = maxInt(0, m.runCur-1)
+		m.follow = m.runCur == m.running
 	case "down", "j":
-		// At the bottom of the grid, drop onto the Abort button (while building).
-		col := bands[m.selBand][m.selCol]
-		if !m.onAbort && m.buildActive() && m.selBand == len(bands)-1 && m.selRow >= len(col.items)-1 {
-			m.onAbort = true
-		} else {
-			m.gridDown(bands)
-		}
-	case "left", "h":
-		if !m.onAbort {
-			m.navLeft(bands)
-		}
-	case "right", "l":
-		if !m.onAbort {
-			m.navRight(bands)
-		}
+		m.runCur = clampInt(m.runCur+1, 0, len(m.run)-1)
+		m.follow = m.runCur == m.running
 	case "enter", " ":
-		if m.onAbort {
-			m.abortAll()
-			return m, nil
-		}
-		if idx, ok := m.focusedIdx(bands); ok {
-			if ri := m.primaryRunIndex(m.cellRunItems(idx)); ri >= 0 {
-				m.openLog(ri, "", scDash)
-			}
-		}
+		m.openLog(m.runCur, "", scDash)
 	case "c":
-		// Cancel all if the Abort button is focused, else just the focused build.
-		if m.onAbort {
-			m.abortAll()
-			return m, nil
-		}
-		if idx, ok := m.focusedIdx(bands); ok {
-			for _, it := range m.cellRunItems(idx) {
-				if it.status == stBuilding {
-					it.cancelled = true
-					cancel(it)
+		name := it.name()
+		switch {
+		case it.status != stQueued && it.status != stBuilding:
+		case !m.again("c"):
+			m.notice = "Press c again to cancel " + name
+		case it.status == stBuilding:
+			it.cancelled = true
+			cancel(it)
+		default:
+			it.status = stCancelled
+			for q, i := range m.queue {
+				if i == m.runCur {
+					m.queue = append(append([]int{}, m.queue[:q]...), m.queue[q+1:]...)
+					break
 				}
 			}
 		}
-	case "b", "esc":
-		if !m.buildActive() { // builds finished → back to the selector
-			m.screen = scSelect
-		}
-	case "s":
+	case "x":
 		if !m.buildActive() {
-			return m.gotoSettings(), nil
+			break
 		}
-	case "d":
+		if m.again("x") {
+			m.abortAll()
+		} else {
+			m.notice = "Press x again to stop every build"
+		}
+	case "esc":
 		if !m.buildActive() {
-			return m.gotoDeps(), nil
+			return m.leaveTo(m.runFrom)
 		}
 	}
 	return m, nil
@@ -153,6 +114,9 @@ func (m *model) startNext() tea.Cmd {
 	it.status = stBuilding
 	it.start = time.Now()
 	m.running = idx
+	if m.follow {
+		m.runCur = idx
+	}
 	it.cmd = start(it, m.ctx, m.sub)
 	return nil
 }
@@ -166,9 +130,8 @@ func (m *model) killAll() {
 	}
 }
 
-// abortAll stops everything: it kills the running build(s) and drops the queue
-// so nothing else starts, marking still-queued items cancelled. Drives the
-// dashboard's red Abort button.
+// abortAll stops everything: it kills the running build and drops the queue
+// so nothing else starts, marking still-queued items cancelled.
 func (m *model) abortAll() {
 	m.killAll()
 	for _, it := range m.run {
@@ -180,20 +143,8 @@ func (m *model) abortAll() {
 	m.queue = nil
 }
 
-// dashBands is the grid shown on the build dashboard: only the compile OS
-// sections. The Tools actions (Manifest / Verify) run on their own screens and
-// are never part of a compile run, so they aren't shown here.
-func (m model) dashBands() [][]selColumn {
-	b := m.selBands()
-	hi := m.compileBands() // the Tools band after them is excluded from the dashboard
-	if hi > len(b) {
-		hi = len(b)
-	}
-	return b[:hi]
-}
-
 // buildActive reports whether a build is in progress (something building or
-// still queued). While true the top sections are locked.
+// still queued). While true the tabs are locked.
 func (m model) buildActive() bool {
 	if m.running != -1 || len(m.queue) > 0 {
 		return true
@@ -206,65 +157,12 @@ func (m model) buildActive() bool {
 	return false
 }
 
-// aggregateLeaves resolves a (possibly aggregate) target to its concrete leaf
-// keys.
-func aggregateLeaves(t Target) []string {
-	if t.kind != kAggregate {
-		return []string{t.Key}
-	}
-	var out []string
-	for _, mk := range t.members {
-		if mt, ok := targetByKey(mk); ok {
-			out = append(out, aggregateLeaves(mt)...)
-		}
-	}
-	return out
-}
-
-// cellRunItems returns the run items a grid cell represents, but only for cells
-// that are part of this build — directly chosen or covered by a selected
-// "all" / "All binaries". Cells outside the selection stay opaque.
-func (m model) cellRunItems(idx int) []*item {
-	items := m.runItemsForTarget(m.targets[idx])
-	if len(items) == 0 {
-		return nil
-	}
-	// Action cells (Manifest / Verify) show whenever they're in the run;
-	// build cells show when selected or covered.
-	if m.isAction(idx) || m.cellChecked(idx) {
-		return items
-	}
-	return nil
-}
-
-// runItemsForTarget returns the run-queue items a grid cell maps to (itself or
-// its aggregate members). Empty when the target isn't part of the run.
-func (m model) runItemsForTarget(t Target) []*item {
-	leaves := aggregateLeaves(t)
+// prepItems are the steps of a run that only prepare it: starting Docker and
+// building its image.
+func (m model) prepItems() []*item {
 	var out []*item
 	for _, it := range m.run {
-		for _, k := range leaves {
-			if it.t.Key == k {
-				out = append(out, it)
-				break
-			}
-		}
-	}
-	return out
-}
-
-// auxItems are run-queue items not represented by any grid cell (e.g. the
-// docker build-environment image).
-func (m model) auxItems() []*item {
-	covered := map[string]bool{}
-	for _, t := range m.targets {
-		for _, k := range aggregateLeaves(t) {
-			covered[k] = true
-		}
-	}
-	var out []*item
-	for _, it := range m.run {
-		if !covered[it.t.Key] {
+		if it.t.Group == "Docker" {
 			out = append(out, it)
 		}
 	}
@@ -278,76 +176,4 @@ func (m model) indexOf(target *item) int {
 		}
 	}
 	return -1
-}
-
-// primaryRunIndex picks the run item to open a log for from a cell's members:
-// the building one, else the last.
-func (m model) primaryRunIndex(items []*item) int {
-	best := -1
-	for _, it := range items {
-		if it.status == stBuilding {
-			return m.indexOf(it)
-		}
-		best = m.indexOf(it)
-	}
-	return best
-}
-
-// combinedStatus folds several builds' statuses into one for an aggregate cell.
-func combinedStatus(items []*item) status {
-	has := map[status]bool{}
-	for _, it := range items {
-		has[it.status] = true
-	}
-	switch {
-	case has[stBuilding]:
-		return stBuilding
-	case has[stQueued]:
-		return stQueued
-	case has[stFailed]:
-		return stFailed
-	case has[stCancelled]:
-		return stCancelled
-	case has[stSkipped]:
-		return stSkipped
-	default:
-		return stDone
-	}
-}
-
-// focusFirstRunCell parks the cursor on the first grid cell that's part of the
-// run, so the build screen opens with a meaningful selection.
-func (m *model) focusFirstRunCell() {
-	bands := m.selBands()
-	for bi, band := range bands {
-		for ci, c := range band {
-			for ri, idx := range c.items {
-				if len(m.cellRunItems(idx)) > 0 {
-					m.selBand, m.selCol, m.selRow = bi, ci, ri
-					return
-				}
-			}
-		}
-	}
-}
-
-func (m model) progress() (done, total int) {
-	// Count only real build/action items. The docker daemon-start / image-build
-	// steps that expand() prepends are env prep, shown separately in the aux
-	// banner — counting them would inflate the "N/M done" total.
-	aux := map[*item]bool{}
-	for _, it := range m.auxItems() {
-		aux[it] = true
-	}
-	for _, it := range m.run {
-		if aux[it] {
-			continue
-		}
-		total++
-		switch it.status {
-		case stDone, stFailed, stCancelled, stSkipped:
-			done++
-		}
-	}
-	return
 }
