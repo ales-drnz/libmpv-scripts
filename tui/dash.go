@@ -71,7 +71,7 @@ func (m model) keyDash(k string) (tea.Model, tea.Cmd) {
 		name := it.name()
 		switch {
 		case it.status != stQueued && it.status != stBuilding:
-		case !m.again("c"):
+		case !m.again("c " + it.t.Key):
 			m.notice = "Press c again to cancel " + name
 		case it.status == stBuilding:
 			it.cancelled = true

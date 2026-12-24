@@ -154,6 +154,19 @@ func TestStoppingAsksTwice(t *testing.T) {
 	}
 }
 
+// TestTheSecondCIsForTheSameBuild: a build that ends between the two presses
+// moves the cursor to the next one, which nobody asked to cancel.
+func TestTheSecondCIsForTheSameBuild(t *testing.T) {
+	m := running()
+	m.queue = []int{2}
+	m = press(m, "c")
+	m.run[1].status, m.runCur = stDone, 2
+	m = press(m, "c")
+	if m.run[2].status == stCancelled || !viewHas(m, "Press c again") {
+		t.Errorf("the second c cancelled another build\n%s", m.View())
+	}
+}
+
 // TestDeletingAnImageAsksTwice: Enter on an image deleted it at once.
 func TestDeletingAnImageAsksTwice(t *testing.T) {
 	m := previewModel(80, 24)
