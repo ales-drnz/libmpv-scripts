@@ -1,18 +1,18 @@
 ## [0.5.3] - 25-12-2026
 
 **Changed**
-- The libraries say `mpv v0.42.0+r33`, on the mpv, the FFmpeg and the other libraries of r32.
+- The libraries say `mpv v0.42.0+r33`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r32.
 
 **Fixed**
-- The end of a file is heard when the next entry has a `start` or does not open, where up to 0.35 seconds were lost. Patch `entry_tail`.
-- A file cut with `end` or `length` before the output is full starts at once, where it could wait up to a quarter of a second. Patch `end_wakeup`.
-- The waveform and the loudness of a file reach its last samples. Patch `bulk_analysis`.
-- Audio past the length a file declares is in its waveform and its loudness. Over HTTP this needs the whole file in the cache, played from its start. Patch `bulk_analysis`.
-- The waveform of a live stream rolls when it is turned on while the stream plays. Patch `bulk_analysis`.
-- A compressed HTTP reply with invalid data ends with an error, where the file never finished opening. Patch `http_read_errors`, V10.
-- HTTP 408 and 425 count as a server that fails for now, like 503, not as a wrong file. Patches `open_errors`, V3, and `open_error`, V5.
-- An `https` address whose host ends with a dot opens. Patch `open_errors`, V3.
-- `adrc` and `apsyclip` read no memory past their last block, and `vibrato` starts from silence. Patch `filter_bounds`, V2.
+- The end of a file is heard when the next entry has a `start` or does not open, where up to 0.35 seconds were lost.
+- A file cut with `end` or `length` after a fraction of a second starts up to a quarter of a second sooner.
+- The waveform and the loudness of a file reach its last samples.
+- They also cover a file longer than it declares, over HTTP when it plays from its start and fits in the cache.
+- The waveform of a stream of unknown length rolls when it is turned on during playback.
+- A compressed HTTP reply with invalid data ends with an error, where the file never finished opening.
+- HTTP 408 and 425 count as a server that fails for now, like 503, and not as a wrong file.
+- An `https` address whose host ends with a dot opens.
+- `adrc` and `apsyclip` read no memory past their last block, and `vibrato` starts from silence.
 
 ## [0.5.2] - 24-12-2026
 
