@@ -34,6 +34,13 @@ the error the filter already gives for other bad input:
     and the filter read a whole block of it. The missing samples are
     silence, and the output keeps the length of the input.
 
+V2 adds two more (libmpv-r33):
+
+  - af_adrc.c: the last block of a stream comes short, as in crossfeed, and
+    the filter copied a whole block of it. The missing samples are silence.
+  - af_vibrato.c: the delay line came from av_malloc, so the first 5 ms of
+    the output were what the memory held.
+
 Fixes of earlier versions of this patch that are upstream are no longer
 here. From FFmpeg 8.1.3: the range checks of af_aecho.c are written so
 that NaN fails them, and af_pan.c refuses an input channel id from
@@ -58,7 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_FILTER_BOUNDS_V1'
+MARKER = 'MAK_FILTER_BOUNDS_V2'
 
 
 EDITS = {
@@ -216,6 +223,18 @@ EDITS = {
         '            s->expr = expr;\n'
         '        }\n'
         '    }\n',
+    ), (
+        '    memcpy(in_buffer, src, sizeof(*in_buffer) * s->overlap);\n',
+        '    /* ' + MARKER + ': the last block of a stream comes short;\n'
+        '     * what it lacks is silence. */\n'
+        '    const int nb_in = FFMIN(in->nb_samples, s->overlap);\n'
+        '    memcpy(in_buffer, src, sizeof(*in_buffer) * nb_in);\n'
+        '    memset(in_buffer + nb_in, 0, sizeof(*in_buffer) * (s->overlap - nb_in));\n',
+    )],
+    'libavfilter/af_vibrato.c': [(
+        '        s->buf[c] = av_malloc_array(s->buf_size, sizeof(*s->buf[c]));\n',
+        '        /* ' + MARKER + ': the delay line starts silent. */\n'
+        '        s->buf[c] = av_calloc(s->buf_size, sizeof(*s->buf[c]));\n',
     )],
     'libavfilter/af_crossfeed.c': [(
         '        double *msrc = s->mid;\n'

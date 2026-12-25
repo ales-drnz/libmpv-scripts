@@ -25,7 +25,7 @@ tree() { mkdir -p "$T/$1/libavfilter"; for f in $FILES; do cp "$REF/libavfilter/
 
 tree ok
 python3 -B "$P" "$T/ok" > "$T/ok.log" 2>&1; check $? "pristine: the patch applies"
-n=$(grep -l MAK_FILTER_BOUNDS_V1 "$T"/ok/libavfilter/*.c | wc -l)
+n=$(grep -l MAK_FILTER_BOUNDS_V2 "$T"/ok/libavfilter/*.c | wc -l)
 [[ "$n" == 8 ]]; check $? "pristine: all 8 files carry the marker ($n)"
 cp -a "$T/ok" "$T/ok.before"
 python3 -B "$P" "$T/ok" > "$T/ok2.log" 2>&1; check $? "pristine: a second run succeeds"

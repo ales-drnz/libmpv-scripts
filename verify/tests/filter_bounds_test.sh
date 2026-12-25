@@ -75,7 +75,7 @@ else
   python3 "$ROOT/patches/ffmpeg/patch_ffmpeg_graph_filters.py" "$SRC"
 fi
 
-FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,chorus,compand,crossfeed,dynaudnorm,mcompand,pan"
+FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,chorus,compand,crossfeed,dynaudnorm,mcompand,pan,vibrato"
 if [[ -n "$SWEEP" ]]; then
   # shellcheck source=/dev/null
   source "$ROOT/scripts/shared/_audio_only.sh"

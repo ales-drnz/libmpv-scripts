@@ -11,6 +11,8 @@
 //   finite    it configures and every output sample is finite;
 //   cmd-refused  it configures, the first command fails, output is finite;
 //   cmds-ok   every command succeeds and output is finite;
+//   silent-start  it configures, output is finite and the first 200 samples
+//             of each channel, 4 ms, are zero: a delay line starts empty;
 //   safe      anything but a sanitizer report: refused, finite or not.
 // An out of bounds access aborts the case with an ASan report, and a leak
 // ends it with a LeakSanitizer report at exit.
@@ -36,7 +38,7 @@
 #include <libavutil/mem.h>
 #include <libavutil/samplefmt.h>
 
-enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK, SAFE };
+enum expect { REFUSED, FINITE, CMD_REFUSED, CMDS_OK, SILENT_START, SAFE };
 
 struct testcase {
     const char *name, *filter, *args;
@@ -81,6 +83,10 @@ static const struct testcase cases[] = {
     // A block size past what is left at the end: the last block comes short.
     {"crossfeed-short-last-block", "crossfeed", "block_size=32768", FINITE},
     {"anlmdn-short-last-block", "anlmdn", "", FINITE},
+    // At 44.1 kHz, since the tone at 48 kHz is a whole number of blocks.
+    {"adrc-short-last-block", "graph", "[in]aresample=44100,adrc=transfer=p*0.8[out]", FINITE},
+    // The delay line starts empty, not with what the memory held.
+    {"vibrato-start", "vibrato", "", SILENT_START},
     // Values that must keep working.
     {"compand-valid", "compand", "attacks=0.3|0.3:decays=0.8|0.8:points=-90/-90|-70/-70|-30/-9|0/-3", FINITE},
     {"aiir-valid", "aiir", "zeros=0.5+0i 0.5-0i:poles=0.2+0.1i 0.2-0.1i", FINITE},
@@ -103,6 +109,7 @@ static const struct testcase cases[] = {
 #define SECONDS 2
 
 static int nonfinite;
+static int seen, loud_start; // per channel samples out, those not zero in the first 200
 
 static void check_frame(const AVFrame *f)
 {
@@ -120,8 +127,11 @@ static void check_frame(const AVFrame *f)
             }
             if (!isfinite(v))
                 nonfinite++;
+            if (seen + (planar ? i : i / f->ch_layout.nb_channels) < 200 && v != 0)
+                loud_start++;
         }
     }
+    seen += f->nb_samples;
 }
 
 static int drain(AVFilterContext *sink, AVFrame *out)
@@ -253,6 +263,14 @@ static int run(const struct testcase *c)
             printf("command refused (%s), output finite\n", av_err2str(cmd_ret));
             status = 0;
         }
+        break;
+    case SILENT_START:
+        if (loud_start) {
+            printf("%d of the first samples are not zero\n", loud_start);
+            break;
+        }
+        printf("silent start, output finite\n");
+        status = nonfinite != 0;
         break;
     case CMDS_OK:
         if (cmd_ret < 0) {
