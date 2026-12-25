@@ -64,6 +64,8 @@
 #             declares 30 hours, huge.flac 2^36 - 1 samples, 16 days
 #   under.flac  3 s of the sine, the first second at -40 dBFS and the rest at
 #             -20, in a FLAC that declares 1 s (analysis_end_test)
+#   tail.flac   3 s of the sine, the last 0.4 s at -20 dBFS and the rest at
+#               -40, in a FLAC that declares the first 2.6 s
 #   under.mp3   VBR MP3 without a Xing header, 30 s: quiet white noise, a
 #             quiet sine, then 3 s of sine at half scale. lavf estimates
 #             14 s from the bitrate of its first frames
@@ -235,6 +237,11 @@ if [[ ! -f "$d/under.flac" ]]; then
   ff -f lavfi -i "aevalsrc=if(lt(t\\,1)\\,$(amp -40)\\,$(amp -20))*$SIN|if(lt(t\\,1)\\,$(amp -40)\\,$(amp -20))*$SIN:s=48000:d=3" \
      -c:a flac -sample_fmt s16 "$d/step3.flac"
   python3 -B "$HOSTILE" declare "$d/step3.flac" 48000 "$d/under.flac"
+fi
+if [[ ! -f "$d/tail.flac" ]]; then
+  ff -f lavfi -i "sine=frequency=1000:sample_rate=48000:duration=3,volume='if(lt(t,2.6),0.08,0.8)':eval=frame" \
+    -ac 2 -c:a flac "$d/tailstep.flac"
+  python3 -B "$HOSTILE" declare "$d/tailstep.flac" 124800 "$d/tail.flac"
 fi
 [[ -f "$d/under.mp3" ]] || ff -f lavfi -i "anoisesrc=color=white:amplitude=0.045:sample_rate=44100:duration=3" \
   -f lavfi -i "aevalsrc=0.00625*sin(2*PI*440*t):s=44100:d=24" -f lavfi -i "aevalsrc=0.5*sin(2*PI*1000*t):s=44100:d=3" \

@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V4 ─── bulk-analysis scan engine.
+/* MAK_WAVEFORM_PATCH_V5 ─── bulk-analysis scan engine.
  *
  * The decode engine: on mak_scan_start() it spawns a detached coordinator that
  * probes + classifies the source and either BULK-decodes a complete seekable
@@ -376,21 +376,30 @@ static MP_THREAD_VOID coordinator_main(void *p)
      * demuxer seeks by that length. */
     int nworkers = fanout_ok && exact_seek && !measured ? MAK_WAVEFORM_WORKERS
                                                         : 1;
-    /* Not for a source each pass downloads. */
-    bool find_end = fanout_ok && !measured;
+    /* One worker reads the file from its start to its end, as the pass from
+     * the cache does (mak_feed.c), and folds into the same envelope, whose
+     * axis grows when the file is longer than it declares: the lengths
+     * estimated from a bitrate (MP3, raw AAC) are all read this way. */
+    bool sequential = nworkers == 1;
+    int64_t slack = (int64_t)(MAK_SCAN_OVER_SLACK_SECS * sample_rate);
 
     /* Fixed bin count, clamped down for tracks shorter than the
      * target resolution. Allocate the global min/max/energy arrays. */
     bins = MAK_WAVEFORM_BINS;
     if ((int64_t)bins > total_samples) bins = (int)total_samples;
     if (bins < 1) goto fail;
-    bins_min = av_calloc(bins, sizeof(float));
-    bins_max = av_calloc(bins, sizeof(float));
-    bins_sq  = av_calloc(bins, sizeof(double));
-    bins_n   = av_calloc(bins, sizeof(uint32_t));
-    bins_filled = av_calloc(bins, sizeof(uint8_t));
-    if (!bins_min || !bins_max || !bins_sq || !bins_n || !bins_filled)
-        goto fail;
+    if (sequential) {
+        if (!mak_waveform_arm_fed(my_gen, duration_us / 1e6, sample_rate, true))
+            goto fail;
+    } else {
+        bins_min = av_calloc(bins, sizeof(float));
+        bins_max = av_calloc(bins, sizeof(float));
+        bins_sq  = av_calloc(bins, sizeof(double));
+        bins_n   = av_calloc(bins, sizeof(uint32_t));
+        bins_filled = av_calloc(bins, sizeof(uint8_t));
+        if (!bins_min || !bins_max || !bins_sq || !bins_n || !bins_filled)
+            goto fail;
+    }
 
     /* Spawn the workers (nworkers: all for local/SMB/file, 1 for remote
      * http(s)). Each worker covers a disjoint sample range and a disjoint bin
@@ -426,22 +435,27 @@ static MP_THREAD_VOID coordinator_main(void *p)
             .sample_start  = ss,
             .sample_end    = se,
             .need_start    = ss < bin_first ? ss : bin_first,
-            .wave_end      = w + 1 == nworkers ? total_samples : bin_next,
+            .wave_end      = sequential ? INT64_MAX
+                           : w + 1 == nworkers ? total_samples + slack
+                                               : bin_next,
             .time_base_num = st->time_base.num,
             .time_base_den = st->time_base.den,
             .start_samples = start_samples,
-            .find_end      = find_end && w + 1 == nworkers,
+            .sequential    = sequential,
+            .find_end      = !sequential && w + 1 == nworkers,
             .total_bins    = bins,
             .bin_start     = bs,
             .bin_end       = be,
-            .out_min       = bins_min + bs,
-            .out_max       = bins_max + bs,
-            .out_sq        = bins_sq + bs,
-            .out_n         = bins_n + bs,
-            .bins_filled   = av_calloc(be - bs > 0 ? be - bs : 1, 1),
             .status        = -1,
         };
-        if (!chunks[w].bins_filled) goto fail;
+        if (!sequential) {
+            chunks[w].out_min = bins_min + bs;
+            chunks[w].out_max = bins_max + bs;
+            chunks[w].out_sq  = bins_sq + bs;
+            chunks[w].out_n   = bins_n + bs;
+            chunks[w].bins_filled = av_calloc(be - bs > 0 ? be - bs : 1, 1);
+            if (!chunks[w].bins_filled) goto fail;
+        }
 
         if (mp_thread_create(&threads[w],
                              mak_scan_worker_thread, &chunks[w]) != 0) goto fail;
@@ -499,9 +513,12 @@ static MP_THREAD_VOID coordinator_main(void *p)
             if (!wdone) all_done = false;
         }
 
-        mak_waveform_publish_partial(my_gen, bins, duration_us, spawned,
-                                     bin_start, cnt, bins_min, bins_max,
-                                     bins_sq, bins_n, filled_ptrs, coverage);
+        /* A sequential worker folds into the visible envelope itself. */
+        if (!sequential)
+            mak_waveform_publish_partial(my_gen, bins, duration_us, spawned,
+                                         bin_start, cnt, bins_min, bins_max,
+                                         bins_sq, bins_n, filled_ptrs,
+                                         coverage);
 
         if (all_done) break;
         mp_sleep_ns(MAK_WAVE_PUBLISH_INTERVAL_NS);
@@ -519,8 +536,7 @@ static MP_THREAD_VOID coordinator_main(void *p)
     /* The audio goes on past the declared length: nothing of this pass is
      * published, the next one has the whole of it on its axis. */
     int64_t audio_end = chunks[spawned - 1].audio_end;
-    if (audio_end > total_samples +
-                    (int64_t)(MAK_SCAN_OVER_SLACK_SECS * sample_rate)) {
+    if (audio_end > total_samples + slack) {
         rescan_secs = mak_scan_axis_secs(audio_end, sample_rate);
         if (rescan_secs <= MAK_WAVEFORM_FED_MAX_SECS) {
             mak_waveform_drop_partial(my_gen);
@@ -564,9 +580,11 @@ static MP_THREAD_VOID coordinator_main(void *p)
     /* Commit the final envelope through the product (installs under its lock,
      * only if we are still the current generation; takes ownership of the
      * arrays on success). */
-    bool committed = mak_waveform_commit(my_gen, bins, duration_us,
-                                         bins_min, bins_max, bins_sq, bins_n,
-                                         bins_filled, valid_bins);
+    bool committed = sequential
+        ? mak_waveform_fed_complete(my_gen)
+        : mak_waveform_commit(my_gen, bins, duration_us,
+                              bins_min, bins_max, bins_sq, bins_n,
+                              bins_filled, valid_bins);
     if (committed) {
         bins_min    = NULL;  /* ownership moved into g_wave */
         bins_max    = NULL;
@@ -584,6 +602,7 @@ fail:
     spawned = 0;
     /* Drop any partial envelope the live publish loop attached, then mark
      * FAILED (the partial is g_wave-owned, so the product frees it). */
+    mak_waveform_fed_abandon(my_gen);
     mak_waveform_drop_partial(my_gen);
     mak_waveform_mark_failed(my_gen);
 

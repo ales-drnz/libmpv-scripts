@@ -1,4 +1,4 @@
-/* MAK_LOUDNESS_PATCH_V3 ─── offline loudness scan (EBU R128 / BS.1770).
+/* MAK_LOUDNESS_PATCH_V4 ─── offline loudness scan (EBU R128 / BS.1770).
  * See mak_loudness.h for the architecture and the merge math. */
 #include <math.h>
 #include <stdatomic.h>
@@ -190,6 +190,9 @@ struct mak_loud_worker {
     int      buf_capacity;       /* in samples-per-channel */
     bool     failed;
     bool     format_changed;     /* failed on a frame of another format */
+    bool     open_end;           /* goes on past grid_end */
+    bool     outgrown;           /* failed past MAK_LOUD_MAX_SECS */
+    int      cap_subblocks;      /* allocated */
 };
 
 static double channel_weight(enum AVChannel ch)
@@ -258,8 +261,8 @@ enum mak_loud_miss mak_loud_worker_miss(const struct mak_loud_worker *w)
 {
     if (!w || !w->failed)
         return MAK_LOUD_MISS_NONE;
-    return w->format_changed ? MAK_LOUD_MISS_UNAVAILABLE
-                             : MAK_LOUD_MISS_FAILED;
+    return w->format_changed || w->outgrown ? MAK_LOUD_MISS_UNAVAILABLE
+                                            : MAK_LOUD_MISS_FAILED;
 }
 
 struct mak_loud_worker *mak_loud_worker_create(
@@ -290,6 +293,7 @@ struct mak_loud_worker *mak_loud_worker_create(
 
     w->first_subblock = first_k;
     w->n_subblocks    = (int)(end_k - first_k);
+    w->cap_subblocks  = w->n_subblocks;
     w->grid_start     = first_k * w->hop;
     w->grid_end       = end_k * w->hop;
     if (total_samples > 0 && w->grid_end > total_samples)
@@ -333,6 +337,43 @@ fail:
     return NULL;
 }
 
+void mak_loud_worker_open_end(struct mak_loud_worker *w)
+{
+    if (w)
+        w->open_end = true;
+}
+
+/* Makes room for the sub-blocks up to the one of sample [last], past the
+ * declared total. */
+static bool grow_grid(struct mak_loud_worker *w, int64_t last)
+{
+    int64_t need = last / w->hop - w->first_subblock + 1;
+    if (need <= w->n_subblocks)
+        return true;
+    if (last / w->rate >= MAK_LOUD_MAX_SECS) {
+        w->outgrown = true;
+        return false;
+    }
+    if (need > w->cap_subblocks) {
+        int cap = (int)need + (int)(need / 2) + 64;
+        double *sums = av_realloc_array(w->sums, cap, sizeof(double));
+        if (!sums)
+            return false;
+        w->sums = sums;
+        int64_t *counts = av_realloc_array(w->counts, cap, sizeof(int64_t));
+        if (!counts)
+            return false;
+        w->counts = counts;
+        w->cap_subblocks = cap;
+    }
+    for (int k = w->n_subblocks; k < need; k++) {
+        w->sums[k] = 0;
+        w->counts[k] = 0;
+    }
+    w->n_subblocks = (int)need;
+    return true;
+}
+
 int64_t mak_loud_worker_decode_end(const struct mak_loud_worker *w)
 {
     return w ? w->grid_end : 0;
@@ -369,11 +410,19 @@ int mak_loud_worker_feed(struct mak_loud_worker *w,
                                 frame->nb_samples);
     if (converted < 0) { w->failed = true; return -1; }
 
+    int64_t last = abs_sample_pos + converted - 1;
+    if (w->open_end && converted > 0 && last >= w->grid_end &&
+        !grow_grid(w, last)) {
+        w->failed = true;
+        return -1;
+    }
+
     const int ch = w->channels;
     mak_scrub_samples(w->buf, (size_t)converted * ch);
     for (int i = 0; i < converted; i++) {
         int64_t pos = abs_sample_pos + i;
-        bool in_grid = pos >= w->grid_start && pos < w->grid_end;
+        bool in_grid = pos >= w->grid_start &&
+                       (pos < w->grid_end || w->open_end);
         int64_t local = in_grid ? (pos / w->hop - w->first_subblock) : -1;
         if (local >= w->n_subblocks) { in_grid = false; local = -1; }
 

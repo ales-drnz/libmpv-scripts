@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V4 ─── waveform product (min/max amplitude envelope).
+/* MAK_WAVEFORM_PATCH_V5 ─── waveform product (min/max amplitude envelope).
  *
  * Owns the visible waveform STATE (`g_wave`) and everything that mutates or
  * reads it: the generation/lifecycle, the three bin arrays, the reader, the
@@ -123,11 +123,14 @@ int  mak_waveform_cancel_running(void);
 void mak_waveform_arm_progressive(int gen, double duration_secs);
 void mak_waveform_arm_rolling(int gen);
 
-/* Arm a PROGRESSIVE envelope that the cache-fed engine (mak_feed.c) grows
+/* Arm a PROGRESSIVE envelope that an engine which reads the source from its
+ * start to its end (mak_feed.c, or the single worker of mak_scan.c) grows
  * through mak_waveform_fold_fed, at the bulk resolution, with the af-tap
- * fold off. [rate] is the source sample rate. Returns false when [gen] is
+ * fold off. [rate] is the source sample rate. With [grows] the declared
+ * length may be short of the audio, which is all in the result: the axis
+ * then becomes the audio's length, in half as many bins or more. Returns false when [gen] is
  * stale or on allocation failure, leaving the state untouched. */
-bool mak_waveform_arm_fed(int gen, double duration_secs, int rate);
+bool mak_waveform_arm_fed(int gen, double duration_secs, int rate, bool grows);
 
 /* Fold [n] mono samples of the cache-fed pass of [gen], the first at
  * sequential source sample [first_sample], the way the bulk worker bins
@@ -135,7 +138,7 @@ bool mak_waveform_arm_fed(int gen, double duration_secs, int rate);
 void mak_waveform_fold_fed(const float *mono, int n, int64_t first_sample,
                            int gen);
 
-/* The cache-fed decode of [gen] ran from the start of the file to its end
+/* The sequential decode of [gen] ran from the start of the file to its end
  * without a gap: the envelope becomes READY. Returns false when [gen] is
  * stale or not cache-fed. */
 bool mak_waveform_fed_complete(int gen);

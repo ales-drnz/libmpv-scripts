@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V4 ─── the parts of the bulk-analysis scan engine.
+/* MAK_WAVEFORM_PATCH_V5 ─── the parts of the bulk-analysis scan engine.
  *
  * mak_scan.c is the coordinator and the public entry points, mak_scan_worker.c
  * the decode of one worker's slice, mak_scan_source.c the opening of a source
@@ -125,8 +125,12 @@ struct worker_chunk {
      * coordinator's global arrays (out_sq and out_n are each bin's sum of
      * squares and sample count, for the RMS). bins_filled has length
      * bin_end - bin_start. */
-    /* Whether this worker, the last one, goes on past the axis to find where
-     * the audio ends, and the sample it found (0: unknown). */
+    /* The only worker: it reads the file from its start to its end and folds
+     * through mak_waveform_fold_fed, on an axis that grows with the audio.
+     * It has no output slice. */
+    bool     sequential;
+    /* Whether this worker, the last of several, goes on past the axis to find
+     * where the audio ends, and the sample it found (0: unknown). */
     bool     find_end;
     int64_t  audio_end;
     int      total_bins;

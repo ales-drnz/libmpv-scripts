@@ -15,12 +15,21 @@
 //   underflac, underflachttp  under.flac, 1 s of sine at -40 dBFS then 2 s
 //              at -20, in a FLAC that declares 1 s: FFmpeg seeks it by
 //              sample, so a local scan starts four workers.
+//   understarthttp, underflacstarthttp  the same over HTTP, played from
+//              start=1: the cache has no pass from the start of the file, so
+//              it is opened again, and read once more (as a file that tells
+//              its length: a second pass read it twice).
+//   tail, tailhttp, tailstarthttp  tail.flac declares 2.6 of its 3 s, and
+//              only the last 0.4 s are loud: too little to count as a wrong
+//              length, the waveform ends with them and the loudness has them.
 // The files that declare too little: ready, the axis is the audio's length
 // within 0.1 s, every bin filled, the quiet part and the loud one where they
 // are, and the loudness is the loud part's (-20.3 LUFS for the FLAC). The
 // ones over HTTP are read once.
 #include <math.h>
 #include "analysis_test.h"
+
+static const char *start = "none";
 
 static void scan(const char *file, struct an_wave *w, struct an_loud *l)
 {
@@ -29,6 +38,7 @@ static void scan(const char *file, struct an_wave *w, struct an_loud *l)
     an_flag(h, "waveform-enabled", 1);
     an_flag(h, "loudness-scan-enabled", 1);
     mpv_set_property_string(h, "pause", "yes");
+    mpv_set_property_string(h, "start", start);
     mt_cmd(h, "loadfile", file, NULL, NULL);
     mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "file loaded");
     an_wait_final(h, 1, 1, 30, w, l);
@@ -67,11 +77,17 @@ int main(int argc, char **argv)
     size_t len = strlen(mode);
     int http = len > 4 && !strcmp(mode + len - 4, "http");
     if (http)
-        mode[len - 4] = 0;
+        mode[len -= 4] = 0;
+    int from_start = http && len > 5 && !strcmp(mode + len - 5, "start");
+    if (from_start) {
+        mode[len - 5] = 0;
+        start = "1";
+    }
+    int tail = !strcmp(mode, "tail");
     int flac = !strcmp(mode, "underflac");
     const char *name = !strcmp(mode, "drainwma") ? "loudend.wma"
                      : !strcmp(mode, "drainopus") ? "silk.opus"
-                     : flac ? "under.flac"
+                     : tail ? "tail.flac" : flac ? "under.flac"
                      : !strcmp(mode, "under") ? "under.mp3" : NULL;
     if (!name) {
         fprintf(stderr, "unknown mode %s\n", argv[1]);
@@ -83,6 +99,26 @@ int main(int argc, char **argv)
              getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0", name);
     if (!strncmp(mode, "drain", 5))
         return drain(name, local, url);
+
+    if (tail) {
+        struct an_wave t;
+        struct an_loud tl;
+        scan(http ? url : local, &t, &tl);
+        float max = t.bins > 0 && t.max ? t.max[t.bins - 1] : 0;
+        printf("     axis %.3f s, %d bins, the last one up to %.3f; loudness "
+               "%.2f, peak %.3f\n", t.duration_us / 1e6, t.bins, max,
+               tl.integrated, tl.sample_peak);
+        mt_check(max > 0.06f && max < 0.08f, "the waveform ends with the loud "
+                 "samples past the declared end (%.3f)", max);
+        mt_check(fabs(t.duration_us / 1e6 - 2.6) < 0.01 && t.bins == 2000,
+                 "the axis is the declared length (%.3f s, %d bins)",
+                 t.duration_us / 1e6, t.bins);
+        mt_check(tl.sample_peak > 0.06 && tl.integrated > -30,
+                 "the loudness has them (%.2f LUFS, peak %.3f)", tl.integrated,
+                 tl.sample_peak);
+        an_wave_free(&t);
+        return mt_result();
+    }
 
     // Where the audio ends, and where its loud part starts.
     double end = flac ? 3.0 : 30.0, loud = flac ? 1.0 : 27.0;
@@ -118,15 +154,20 @@ int main(int argc, char **argv)
         char path[1100], line[256];
         snprintf(path, sizeof path, "%s.http.log", argv[3]);
         FILE *f = fopen(path, "r");
-        int gets = 0;
+        int gets = 0, from0 = 0;
         while (f && fgets(line, sizeof line, f)) {
             printf("     server: %s", line);
             gets += !strncmp(line, "GET", 3);
+            from0 += strstr(line, "range=0-") != NULL;
         }
         if (f)
             fclose(f);
         // The player's open alone: the start, and the tail for the tags.
-        mt_check(gets <= 3, "no second download (%d GETs)", gets);
+        if (from_start)
+            // The player's open, the probe's and the worker's.
+            mt_check(from0 <= 3, "read again once (%d GETs from the start)", from0);
+        else
+            mt_check(gets <= 3, "no second download (%d GETs)", gets);
     }
     an_wave_free(&w);
     return mt_result();

@@ -100,7 +100,7 @@ static int an_wave_read(mpv_handle *h, struct an_wave *w)
 // One snapshot of loudness-scan-data.
 struct an_loud {
     char state[32];
-    double integrated, progress;
+    double integrated, progress, sample_peak;
 };
 
 static int an_loud_read(mpv_handle *h, struct an_loud *l)
@@ -114,6 +114,8 @@ static int an_loud_read(mpv_handle *h, struct an_loud *l)
     mpv_node *f = an_field(&n, "state");
     snprintf(l->state, sizeof l->state, "%s",
              f && f->format == MPV_FORMAT_STRING ? f->u.string : "?");
+    f = an_field(&n, "sample_peak");
+    l->sample_peak = f && f->format == MPV_FORMAT_DOUBLE ? f->u.double_ : -999;
     f = an_field(&n, "integrated_lufs");
     l->integrated = f && f->format == MPV_FORMAT_DOUBLE ? f->u.double_ : -999;
     f = an_field(&n, "progress");

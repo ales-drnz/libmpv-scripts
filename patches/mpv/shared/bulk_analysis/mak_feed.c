@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V4 ─── cache-fed analysis of an HTTP file.
+/* MAK_WAVEFORM_PATCH_V5 ─── cache-fed analysis of an HTTP file.
  * See mak_feed.h. One detached thread per generation: it pops the demuxer
  * feed, decodes with libavcodec the way mpv's own audio decoder does, folds
  * the mono downmix into the waveform and, with the loudness patch in, feeds
@@ -141,7 +141,8 @@ static bool ensure_swr(struct feed_dec *d, const AVFrame *f)
 /* The accumulator of a run that starts at the file's start, created on its
  * first frame: the decoded format is only certain then. */
 static void loud_begin(struct feed_dec *d, const AVFrame *f,
-                       const AVCodecParameters *par, int64_t total)
+                       const AVCodecParameters *par, int64_t total,
+                       bool open_end)
 {
     if (d->loud || !d->loud_on || d->loud_broken)
         return;
@@ -156,6 +157,8 @@ static void loud_begin(struct feed_dec *d, const AVFrame *f,
         p->format = f->format;
         p->sample_rate = f->sample_rate;
         d->loud = mak_loud_worker_create(p, f->sample_rate, 0, total, total);
+        if (open_end)
+            mak_loud_worker_open_end(d->loud);
         /* A file longer than the scan measures: no accumulator, and no
          * new try at every frame. */
         if (!d->loud && mak_loud_slice_miss(f->sample_rate, 0, total, total) ==
@@ -216,7 +219,7 @@ static bool fold_frame(struct feed_dec *d, struct feed_args *a, AVFrame *f)
             loud_drop(d);
             d->loud_broken = true;
         }
-        loud_begin(d, f, a->par, a->total_samples);
+        loud_begin(d, f, a->par, a->total_samples, !a->hinted);
         if (d->loud)
             mak_loud_worker_feed(d->loud, f, pos);
     }
@@ -277,32 +280,6 @@ static bool decode(struct feed_dec *d, struct feed_args *a,
     }
 }
 
-
-/* The audio ended at [end], past the declared duration: its length becomes
- * the axis, and the cache is decoded again from the start on it. Returns
- * false when the pass must be handed over instead (the cache no longer holds
- * the whole file), with the new axis set for the re-open. */
-static bool restart_on_length(struct feed_dec *d, struct feed_args *a,
-                              int64_t end)
-{
-    a->duration_secs = mak_scan_axis_secs(end, a->rate);
-    a->total_samples = end;
-    if (!mak_demux_feed_rewind(a->feed) ||
-        !mak_waveform_arm_fed(a->gen, a->duration_secs, a->rate))
-        return false;
-    avcodec_flush_buffers(d->dec);
-#if MAK_FEED_LOUDNESS
-    loud_drop(d);
-    d->loud_broken = false;
-#endif
-    d->from_bof = d->pos_init = d->anchored = d->replayed = false;
-    d->emitted = d->first_pos = 0;
-    d->pkt_end = MP_NOPTS_VALUE;
-    d->byte_end = -1;
-    d->batch_n = d->batch_i = 0;
-    return true;
-}
-
 static MP_THREAD_VOID feed_main(void *p)
 {
     mp_thread_set_name("mak/scan-feed");
@@ -314,7 +291,6 @@ static MP_THREAD_VOID feed_main(void *p)
     bool complete = false;
     bool reopen = false;
     bool closed = false;
-    bool measured = false;   /* the axis is the length a first pass found */
 
     const AVCodec *codec = avcodec_find_decoder(a->par->codec_id);
     d.dec = codec ? avcodec_alloc_context3(codec) : NULL;
@@ -377,7 +353,12 @@ static MP_THREAD_VOID feed_main(void *p)
              * envelope, trimmed to the bins filled. */
             struct mak_feed_replay *r = mak_demux_feed_replay_state(a->feed);
             int64_t size = r->stream_size;
-            bool at_duration = d.emitted - d.first_pos >= a->total_samples -
+            /* A declared length that the audio went past tells no end: with
+             * a read error the file goes on. */
+            bool past = d.emitted > a->total_samples +
+                (int64_t)(MAK_SCAN_OVER_SLACK_SECS * a->rate);
+            bool at_duration = !(past && r->read_error) &&
+                d.emitted - d.first_pos >= a->total_samples -
                 (int64_t)(MAK_FEED_END_SLACK_SECS * a->rate);
             bool at_size = size > 0 && d.byte_end > 0 &&
                 d.byte_end >= size - MAK_FEED_TAIL_BYTES;
@@ -391,17 +372,6 @@ static MP_THREAD_VOID feed_main(void *p)
             complete = d.from_bof && d.anchored && !d.rate_changed &&
                 ((a->hinted && !r->read_error) || at_duration || at_size);
             reopen = !complete;
-            if (complete && !a->hinted && !measured && !r->read_error &&
-                d.emitted > a->total_samples +
-                            (int64_t)(MAK_SCAN_OVER_SLACK_SECS * a->rate) &&
-                d.emitted <= (int64_t)MAK_WAVEFORM_FED_MAX_SECS * a->rate)
-            {
-                measured = true;
-                complete = false;
-                reopen = !restart_on_length(&d, a, d.emitted);
-                if (!reopen)
-                    continue;
-            }
             break;
         }
         d.byte_end = dp->pos >= 0 && dp->len > 0 ? dp->pos + dp->len : -1;
@@ -542,7 +512,8 @@ bool mak_feed_start(int gen, struct demuxer *demuxer, struct sh_stream *audio,
     a->duration_secs = duration_secs;
     a->total_samples = llround(duration_secs * 1e6) * a->rate / 1000000;
     a->feed = mak_demux_feed_attach(demuxer, audio);
-    if (!a->feed || !mak_waveform_arm_fed(gen, duration_secs, par->sample_rate)) {
+    if (!a->feed || !mak_waveform_arm_fed(gen, duration_secs, par->sample_rate,
+                                           !hinted)) {
         if (a->feed)
             mak_demux_feed_close(a->feed);
         avcodec_parameters_free(&a->par);

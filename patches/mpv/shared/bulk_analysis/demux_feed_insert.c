@@ -1,5 +1,5 @@
 
-/* MAK_WAVEFORM_PATCH_V4 ─── attach the bulk analysis packet feed (see
+/* MAK_WAVEFORM_PATCH_V5 ─── attach the bulk analysis packet feed (see
  * demux/mak_demux_feed.h). The attach only marks where the cached packets
  * of [sh] end in the range the demuxer is filling and leaves the feed on the
  * demuxer, so add_packet_locked() queues every new one; the consumer copies
@@ -141,29 +141,4 @@ enum mak_feed_item mak_demux_feed_replay(struct mak_demux_feed *f,
     if (*n == 0)
         return mak_demux_feed_replay(f, out, max, n);
     return MAK_FEED_PACKET;
-}
-
-bool mak_demux_feed_rewind(struct mak_demux_feed *f)
-{
-    struct mak_feed_replay *r = mak_demux_feed_replay_state(f);
-    struct demux_internal *in = mak_feed_guard_lock(r->guard);
-    bool ok = false;
-    if (in) {
-        mp_mutex_lock(&in->lock);
-        /* The feed still attached and not cut: its queue is alive. */
-        if (in->mak_feed == f && !mak_demux_feed_ended(f)) {
-            struct demux_queue *q = r->queue;
-            ok = q->head && q->is_bof && q->is_eof;
-            if (ok) {
-                r->next = q->head;
-                r->next_cum = q->head->cum_pos;
-                r->end_cum = q->tail_cum_pos;
-                r->active = r->bof = true;
-                r->eof = false;
-            }
-        }
-        mp_mutex_unlock(&in->lock);
-    }
-    mak_feed_guard_unlock(r->guard);
-    return ok;
 }

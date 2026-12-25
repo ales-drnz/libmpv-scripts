@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V4 ─── bulk-analysis scan engine.
+/* MAK_WAVEFORM_PATCH_V5 ─── bulk-analysis scan engine.
  *
  * The decode engine shared by the waveform analyzer and the offline loudness
  * scan: ONE pass over the source. On mak_scan_start() it spawns a detached
@@ -40,10 +40,10 @@ struct mak_scan_track {
 };
 
 /* How far past the declared duration the audio may go before the analysis
- * takes its real length for the axis and starts over. A header is within tens
- * of milliseconds of the samples (an encoder's padding); a length estimated
- * from the bitrate of the first frames (an MP3 without a Xing header, raw
- * AAC) or a wrong one can be far short, and the audio past it was lost. */
+ * takes its real length for the axis. Up to there it joins the last bin. A
+ * header is within tens of milliseconds of the samples (an encoder's
+ * padding); a length estimated from the bitrate of the first frames (an MP3
+ * without a Xing header, raw AAC) or a wrong one can be far short. */
 #define MAK_SCAN_OVER_SLACK_SECS 0.5
 
 /* The duration whose axis holds [samples] samples at [rate], exactly: the

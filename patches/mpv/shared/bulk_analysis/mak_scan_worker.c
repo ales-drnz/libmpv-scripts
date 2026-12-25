@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V4 ─── bulk-analysis scan engine: one worker.
+/* MAK_WAVEFORM_PATCH_V5 ─── bulk-analysis scan engine: one worker.
  *
  * Decodes the worker's sample region of the source and bins it into its
  * disjoint slice of the envelope, publishing sealed bins through its
@@ -8,7 +8,8 @@
 
 /* Bin a chunk of [count] mono Float32 samples into the worker's
  * slice of the envelope. Samples that fall outside [bin_start,
- * bin_end) are skipped. */
+ * bin_end) are skipped; the few that the last worker decodes past the axis
+ * (MAK_SCAN_OVER_SLACK_SECS) join the last bin. */
 static void process_samples(const float *samples, int count,
                             int64_t *emitted, int64_t total_samples,
                             struct worker_chunk *a)
@@ -21,7 +22,9 @@ static void process_samples(const float *samples, int count,
     for (int i = 0; i < count; i++) {
         float s = samples[i];
         if (a->total_bins > 0) {
-            int64_t bin_idx = e * a->total_bins / total_samples;
+            int64_t bin_idx = e < total_samples
+                ? e * a->total_bins / total_samples
+                : a->find_end ? a->total_bins - 1 : a->total_bins;
             if (bin_idx >= a->bin_start && bin_idx < a->bin_end) {
                 int local = (int)(bin_idx - a->bin_start);
                 if (!a->bins_filled[local]) {
@@ -398,8 +401,14 @@ reseek:
 
             mak_scrub_samples(out_buf, (size_t)converted * channels);
             mak_downmix_mono(out_buf, converted, channels, mono_buf);
-            process_samples(mono_buf, converted,
-                            &emitted_samples, a->total_samples, a);
+            if (a->sequential) {
+                mak_waveform_fold_fed(mono_buf, converted, emitted_samples,
+                                      a->my_gen);
+                emitted_samples += converted;
+            } else {
+                process_samples(mono_buf, converted,
+                                &emitted_samples, a->total_samples, a);
+            }
 
             samples_since_check += converted;
             if (samples_since_check >= MAK_WAVE_CANCEL_CHECK_INTERVAL) {

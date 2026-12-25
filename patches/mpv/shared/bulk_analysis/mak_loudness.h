@@ -1,4 +1,4 @@
-/* MAK_LOUDNESS_PATCH_V3 ─── offline loudness scan (EBU R128 / BS.1770).
+/* MAK_LOUDNESS_PATCH_V4 ─── offline loudness scan (EBU R128 / BS.1770).
  *
  * Rides the bulk waveform analyzer's decode pass: each bulk worker owns
  * a mak_loud_worker that K-weights the PER-CHANNEL signal (before the
@@ -90,6 +90,10 @@ struct mak_loud_worker *mak_loud_worker_create(
     int64_t slice_sample_start, int64_t slice_sample_end,
     int64_t total_samples);
 
+/* The slice is the last of the file, and the audio may go on past the
+ * declared total: it is measured to its end. */
+void mak_loud_worker_open_end(struct mak_loud_worker *w);
+
 /* What it means that mak_loud_worker_create() returned NULL for this
  * slice: NONE when the slice owns no sub-block, so nothing of the measure
  * is missing, UNAVAILABLE for a file longer than MAK_LOUD_MAX_SECS,
@@ -101,7 +105,8 @@ enum mak_loud_miss mak_loud_slice_miss(int sample_rate,
 
 /* Whether the accumulator still measures, asked before its finish: NONE,
  * UNAVAILABLE once a frame came in another format or channel count than
- * the one it converts (two files joined), FAILED after an allocation or a
+ * the one it converts (two files joined) or the audio went past
+ * MAK_LOUD_MAX_SECS, FAILED after an allocation or a
  * conversion error. Its slice is then invalid. */
 enum mak_loud_miss mak_loud_worker_miss(const struct mak_loud_worker *w);
 
