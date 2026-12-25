@@ -62,6 +62,15 @@
 #             the file by FFmpeg, a ds64 one is not)
 #   short.flac  the same 3 s in a FLAC that declares 600 s; long.flac
 #             declares 30 hours, huge.flac 2^36 - 1 samples, 16 days
+#   under.flac  3 s of the sine, the first second at -40 dBFS and the rest at
+#             -20, in a FLAC that declares 1 s (analysis_end_test)
+#   under.mp3   VBR MP3 without a Xing header, 30 s: quiet white noise, a
+#             quiet sine, then 3 s of sine at half scale. lavf estimates
+#             14 s from the bitrate of its first frames
+#   loudend.wma  5 s of WMA, silent but for its last 0.1 s, whose header
+#             declares 0.1 s more
+#   silk.opus   1 s of a sine as Opus at 8 kb/s (SILK): its decoder keeps
+#             the last 24 samples until the end of the stream
 # playback/ (pcm_*, chapter_list_test, af_command_args_test): constant (DC)
 # files, so a sample tells which file it came from, 3 s each unless said
 #   p_st48.flac   +0.25, stereo, 48 kHz     p_mono48.flac +0.25, mono, 48 kHz
@@ -219,6 +228,21 @@ if [[ ! -f "$d/huge.flac" ]]; then
   python3 -B "$HOSTILE" declare "$d/tone3.flac" $((30 * 3600 * 48000)) "$d/long.flac"
   python3 -B "$HOSTILE" declare "$d/tone3.flac" $(((1 << 36) - 1)) "$d/huge.flac"
 fi
+if [[ ! -f "$d/under.flac" ]]; then
+  ff -f lavfi -i "aevalsrc=if(lt(t\\,1)\\,$(amp -40)\\,$(amp -20))*$SIN|if(lt(t\\,1)\\,$(amp -40)\\,$(amp -20))*$SIN:s=48000:d=3" \
+     -c:a flac -sample_fmt s16 "$d/step3.flac"
+  python3 -B "$HOSTILE" declare "$d/step3.flac" 48000 "$d/under.flac"
+fi
+[[ -f "$d/under.mp3" ]] || ff -f lavfi -i "anoisesrc=color=white:amplitude=0.045:sample_rate=44100:duration=3" \
+  -f lavfi -i "aevalsrc=0.00625*sin(2*PI*440*t):s=44100:d=24" -f lavfi -i "aevalsrc=0.5*sin(2*PI*1000*t):s=44100:d=3" \
+  -filter_complex "[0][1][2]concat=n=3:v=0:a=1" -ac 2 -c:a libmp3lame -q:a 4 -write_xing 0 "$d/under.mp3"
+if [[ ! -f "$d/loudend.wma" ]]; then
+  ff -f lavfi -i "aevalsrc=if(lt(t\\,4.9)\\,0\\,0.125)*sin(2*PI*1000*t):s=44100:d=5" \
+    -ac 2 -c:a wmav2 -b:a 128k "$d/loudend0.wma"
+  python3 -B "$HOSTILE" asflen "$d/loudend0.wma" 0.1 "$d/loudend.wma"
+fi
+[[ -f "$d/silk.opus" ]] || ff -f lavfi -i "aevalsrc=0.5*sin(2*PI*300*t):s=48000:d=1" \
+  -ac 1 -c:a libopus -application voip -b:a 8k "$d/silk.opus"
 
 d="$D/playback"; mkdir -p "$d"
 dc() { [[ -f "$d/$1" ]] || ff -f lavfi -i "aevalsrc=$2:s=$3:d=$4" -c:a flac "$d/$1"; }

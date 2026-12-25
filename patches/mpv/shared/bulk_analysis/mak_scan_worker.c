@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V3 ─── bulk-analysis scan engine: one worker.
+/* MAK_WAVEFORM_PATCH_V4 ─── bulk-analysis scan engine: one worker.
  *
  * Decodes the worker's sample region of the source and bins it into its
  * disjoint slice of the envelope, publishing sealed bins through its
@@ -239,25 +239,36 @@ reseek:
      * right after the samples before it. */
     bool    anchored   = false;
 
-    while (1) {
+    /* The end of the file was read: the decoder is told, and gives what it
+     * still holds (WMA its last frame, Opus the last samples of SILK), as
+     * the pass from the cache does. */
+    bool    draining   = false;
+
+    while (!draining) {
         if (mak_waveform_current_gen() != a->my_gen ||
             atomic_load_explicit(a->abort, memory_order_relaxed))
             goto cleanup;
 
         ret = av_read_frame(fmt, pkt);
-        if (ret == AVERROR_EOF) break;
-        if (ret < 0) goto cleanup;
-        if (pkt->stream_index != a->audio_idx) {
+        if (ret == AVERROR_EOF) {
+            draining = true;
+            ret = avcodec_send_packet(dec, NULL);
+        } else {
+            if (ret < 0) goto cleanup;
+            if (pkt->stream_index != a->audio_idx) {
+                av_packet_unref(pkt);
+                continue;
+            }
+            ret = avcodec_send_packet(dec, pkt);
             av_packet_unref(pkt);
-            continue;
         }
-        ret = avcodec_send_packet(dec, pkt);
-        av_packet_unref(pkt);
         if (ret < 0) continue;
 
         while (1) {
             ret = avcodec_receive_frame(dec, iframe);
             if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) break;
+            /* What the decoder cannot give at the end fails nothing. */
+            if (ret < 0 && draining) break;
             if (ret < 0) goto cleanup;
 
             /* Compute the absolute source-sample position of this
@@ -283,7 +294,10 @@ reseek:
              * encoder delay, or be rounded, to 1 ms in Matroska). */
             int64_t frame_seq_pos = anchored ? emitted_samples
                 : (frame_sample_pos > 0 ? frame_sample_pos : 0);
-            if (from_pts && iframe->pts != AV_NOPTS_VALUE)
+            /* What a decoder gives at the end goes after the samples before
+             * it: Opus stamps it with the time of its last frame. */
+            if (from_pts && iframe->pts != AV_NOPTS_VALUE &&
+                !(draining && anchored))
                 frame_seq_pos = frame_sample_pos - pts_offset;
 
             /* The seek must have left room for the pre-roll. */

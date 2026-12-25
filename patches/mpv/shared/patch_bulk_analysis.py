@@ -241,7 +241,7 @@ import property_seam as seam  # noqa: E402
 # Provenance tag stamped into every patched region and generated file so a
 # patched mpv tree is easy to grep. A file that already carries it is left
 # alone, so a second run changes nothing; the generated files are refreshed.
-MARKER = 'MAK_WAVEFORM_PATCH_V3'
+MARKER = 'MAK_WAVEFORM_PATCH_V4'
 
 
 # ─── player/loadfile.c ────────────────────────────────────────────────
@@ -411,7 +411,8 @@ DEMUX_H_EDITS = [
      '    double duration;  // -1 if unknown\n',
      '    double duration;  // -1 if unknown\n'
      '    /* ' + MARKER + ' */\n'
-     '    bool mak_duration_estimated; // duration from the bitrate\n'),
+     '    bool mak_duration_estimated; // duration from the bitrate\n'
+     '    bool mak_duration_unknown; // no duration when it opened\n'),
 ]
 
 DEMUX_LAVF_EDITS = [
@@ -434,7 +435,18 @@ DEMUX_EDITS = [
      '    dst->duration = src->duration;\n',
      '    dst->duration = src->duration;\n'
      '    /* ' + MARKER + ' */\n'
-     '    dst->mak_duration_estimated = src->mak_duration_estimated;\n'),
+     '    dst->mak_duration_estimated = src->mak_duration_estimated;\n'
+     '    dst->mak_duration_unknown = src->mak_duration_unknown;\n'),
+    # A stream that opens with no duration (a radio, a chunked transcode)
+    # reads one later: demux.c raises it to the highest timestamp seen.
+    # That is how far the cache got, no length to lay an axis on.
+    ('demux_open unknown duration',
+     '        demux_copy(in->d_user, in->d_thread);\n'
+     '        in->duration = in->d_thread->duration;\n',
+     '        /* ' + MARKER + ' */\n'
+     '        in->d_thread->mak_duration_unknown = !(in->d_thread->duration > 0);\n'
+     '        demux_copy(in->d_user, in->d_thread);\n'
+     '        in->duration = in->d_thread->duration;\n'),
     ('includes',
      '#include "packet_pool.h"',
      '#include "packet_pool.h"\n'

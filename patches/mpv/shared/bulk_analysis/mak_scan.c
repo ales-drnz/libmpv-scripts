@@ -1,4 +1,4 @@
-/* MAK_WAVEFORM_PATCH_V3 ─── bulk-analysis scan engine.
+/* MAK_WAVEFORM_PATCH_V4 ─── bulk-analysis scan engine.
  *
  * The decode engine: on mak_scan_start() it spawns a detached coordinator that
  * probes + classifies the source and either BULK-decodes a complete seekable
@@ -948,6 +948,13 @@ static void scan_start(const char *url, double duration_secs,
     int new_gen = mak_waveform_begin_generation();
     scan_remember(reusable ? &key : NULL, new_gen);
 
+    /* The length an axis grown from playback is laid on. A stream that opened
+     * with none has none now either: what mpv says once it plays is the last
+     * timestamp its cache reached (demux.c), a few seconds of a radio. The
+     * analysis turned on by then lands where it does from the start. */
+    double axis_secs = demuxer && demuxer->mak_duration_unknown ? 0
+                                                                : duration_secs;
+
     /* ── LIVE PCM (mak-pcm://<id>): roll, never re-open ─────────────────
      * The source is read once, by the player: a second open is refused and
      * would leave the analysis failed. It has no duration, so the waveform
@@ -969,8 +976,8 @@ static void scan_start(const char *url, double duration_secs,
         if (log)
             mp_verbose(log, "analysis: external audio track, the waveform "
                        "grows from playback\n");
-        if (duration_secs > 0)
-            mak_waveform_arm_progressive(new_gen, duration_secs);
+        if (axis_secs > 0)
+            mak_waveform_arm_progressive(new_gen, axis_secs);
         else
             mak_waveform_arm_rolling(new_gen);
         return;
@@ -992,8 +999,8 @@ static void scan_start(const char *url, double duration_secs,
                     "of time here, the waveform grows from playback\n");
 #endif
         if (fd < 0) {
-            if (duration_secs > 0)
-                mak_waveform_arm_progressive(new_gen, duration_secs);
+            if (axis_secs > 0)
+                mak_waveform_arm_progressive(new_gen, axis_secs);
             else
                 mak_waveform_arm_rolling(new_gen);
             return;
@@ -1038,8 +1045,7 @@ static void scan_start(const char *url, double duration_secs,
      * still takes this branch. */
     if (is_http && !name_adaptive && !seekable && duration_hint > 0) {
         bool estimated = demuxer && demuxer->mak_duration_estimated;
-        double axis = duration_secs > 0 && !estimated ? duration_secs
-                                                      : duration_hint;
+        double axis = axis_secs > 0 && !estimated ? axis_secs : duration_hint;
         if (!mak_feed_start(new_gen, demuxer, audio, axis, true, url,
                             &track, global, log))
             mak_waveform_arm_progressive(new_gen, axis);
@@ -1047,8 +1053,8 @@ static void scan_start(const char *url, double duration_secs,
     }
 
     if (is_network && (name_adaptive || !seekable)) {
-        if (duration_secs > 0)
-            mak_waveform_arm_progressive(new_gen, duration_secs);
+        if (axis_secs > 0)
+            mak_waveform_arm_progressive(new_gen, axis_secs);
         else
             mak_waveform_arm_rolling(new_gen);   /* unknown duration → roll */
         return;

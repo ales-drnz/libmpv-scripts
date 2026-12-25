@@ -10,6 +10,7 @@ something else than the data after it.
 Usage: hostile_files.py join <first.flac> <second.flac> <out.flac>
        hostile_files.py declare <in.flac> <samples> <out.flac>
        hostile_files.py wav <seconds declared> <out.wav>
+       hostile_files.py asflen <in.wma> <seconds added> <out.wma>
 
 join     one FLAC stream out of two files of the same rate, sample size and
          block size: the frames of the second follow those of the first,
@@ -24,6 +25,7 @@ wav      3 s of a 1 kHz sine at -20 dBFS, 48 kHz stereo 16-bit, in a WAV
          whose header declares more: a RIFF size for the seconds given, or
          RF64 with a ds64 chunk past 4 GB. FFmpeg cuts a RIFF size to the
          size of the file when it knows it, and believes a ds64 chunk.
+asflen   the same ASF file with a longer play duration in its header.
 """
 import math
 import struct
@@ -186,6 +188,19 @@ def wav(seconds, out):
     open(out, "wb").write(head + pcm)
 
 
+def asflen(src, seconds, out):
+    data = bytearray(open(src, "rb").read())
+    # The File Properties Object: GUID, size, file id, file size, creation
+    # date, packet count, then the play duration in units of 100 ns.
+    at = data.find(bytes.fromhex("a1dcab8c47a9cf118ee400c00c205365"))
+    if at < 0:
+        sys.exit("not an ASF file")
+    at += 16 + 8 + 16 + 8 + 8 + 8
+    old, = struct.unpack_from("<Q", data, at)
+    struct.pack_into("<Q", data, at, old + round(seconds * 1e7))
+    open(out, "wb").write(data)
+
+
 def main(argv):
     if len(argv) == 5 and argv[1] == "join":
         join(argv[2], argv[3], argv[4])
@@ -193,6 +208,8 @@ def main(argv):
         declare(argv[2], int(argv[3]), argv[4])
     elif len(argv) == 4 and argv[1] == "wav":
         wav(float(argv[2]), argv[3])
+    elif len(argv) == 5 and argv[1] == "asflen":
+        asflen(argv[2], float(argv[3]), argv[4])
     else:
         sys.exit(__doc__)
 
