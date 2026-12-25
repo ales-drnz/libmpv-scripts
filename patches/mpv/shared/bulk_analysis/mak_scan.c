@@ -992,9 +992,15 @@ static void scan_start(const char *url, double duration_secs,
     /* The length an axis grown from playback is laid on. A stream that opened
      * with none has none now either: what mpv says once it plays is the last
      * timestamp its cache reached (demux.c), a few seconds of a radio. The
-     * analysis turned on by then lands where it does from the start. */
-    double axis_secs = demuxer && demuxer->mak_duration_unknown ? 0
-                                                                : duration_secs;
+     * analysis turned on by then lands where it does from the start. Once the
+     * cache reached the end of the stream, that timestamp is its length. */
+    double axis_secs = duration_secs;
+    if (demuxer && demuxer->mak_duration_unknown) {
+        struct demux_reader_state rs;
+        demux_get_reader_state(demuxer, &rs);
+        if (!rs.eof_cached)
+            axis_secs = 0;
+    }
 
     /* ── LIVE PCM (mak-pcm://<id>): roll, never re-open ─────────────────
      * The source is read once, by the player: a second open is refused and

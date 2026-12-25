@@ -12,6 +12,9 @@
 //             window has grown past where the duration was.
 //   latehint  the same with waveform-duration-hint=30: the axis is the
 //             hint's 30 s, not the few seconds the duration reads.
+//   cached    the same stream, all in the cache by then (run.sh sends it at
+//             2 MB/s): its length is known, so the waveform has the whole of
+//             it for its axis, as on r32.
 //   lateloud  as late, with the loudness flag: the scan is unavailable, and
 //             the waveform turned on after it rolls.
 #include <math.h>
@@ -20,9 +23,10 @@
 int main(int argc, char **argv)
 {
     if (argc < 4) {
-        fprintf(stderr, "usage: %s late|latehint|lateloud <fixtures> <tmpdir>\n", argv[0]);
+        fprintf(stderr, "usage: %s late|latehint|lateloud|cached <fixtures> <tmpdir>\n", argv[0]);
         return 2;
     }
+    int cached = !strcmp(argv[1], "cached");
     int hint = !strcmp(argv[1], "latehint"), loud = !strcmp(argv[1], "lateloud");
     char url[256];
     snprintf(url, sizeof url, "http://127.0.0.1:%s/hint.opus",
@@ -37,7 +41,10 @@ int main(int argc, char **argv)
     mt_wait_until(20, (mt_double(h, "time-pos", &pos), pos >= 1.5), 20);
     mt_double(h, "duration", &dur);
     printf("     position %.2f s, duration %.2f s\n", pos, dur);
-    mt_check(pos >= 1.5 && dur > 0 && dur < 25, "playing, the duration grows (%.2f)", dur);
+    if (cached)
+        mt_check(pos >= 1.5 && fabs(dur - 30) < 0.1, "playing, all in the cache (%.2f)", dur);
+    else
+        mt_check(pos >= 1.5 && dur > 0 && dur < 25, "playing, the duration grows (%.2f)", dur);
     struct an_wave w;
     struct an_loud l;
     if (loud) {
@@ -50,6 +57,12 @@ int main(int argc, char **argv)
         an_wait_final(h, 1, 0, 20, &w, &l);
         double axis = w.duration_us / 1e6;
         mt_check(fabs(axis - 30) <= 0.1, "the axis is the hint's (%.2f s, %s)", axis, w.state);
+    } else if (cached) {
+        mt_sleep_ms(300);
+        an_wave_read(h, &w);
+        double axis = w.duration_us / 1e6;
+        mt_check(!strcmp(w.state, "progressive") && fabs(axis - 30) <= 0.1,
+                 "the axis is the stream's length (%.2f s, %s)", axis, w.state);
     } else {
         double far = 0;
         mt_wait_until(15, (mt_double(h, "time-pos", &far), far >= dur + 1), 20);

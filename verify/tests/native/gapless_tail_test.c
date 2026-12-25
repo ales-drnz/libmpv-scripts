@@ -32,6 +32,9 @@
 //              red on r32: 1.7 s, the seek emptied the output)
 //   failed     the second entry is a missing file: the first still lasts 1 s
 //              (red on r32: 0.7 s)
+//   startpos   the same two entries: the position of the second never reads
+//              under its start, not even while the end of the first plays
+//              (2.7 before the entry held it at its start)
 //   skip       playlist-next in the first entry of start leaves it at once
 //              (control)
 #include <stdlib.h>
@@ -130,6 +133,25 @@ static void check_time(mpv_handle *h, struct pb_ev *ev, double want, int skip)
         mt_check(took < want + 0.25, "%.3f s, %.3f after the skip at 0.3", took, want);
 }
 
+// The lowest time-pos read while the second entry plays.
+static void check_start(mpv_handle *h, struct pb_ev *ev, double start)
+{
+    double low = 1e9, pos;
+    int reads = 0;
+    int64_t entry = -1;
+    mt_wait_until(10, (mt_int(h, "playlist-pos", &entry), entry == 1), pb_pump(h, 1, ev));
+    double t0 = mt_now();
+    while (mt_now() - t0 < 0.8) {
+        if (mt_double(h, "time-pos", &pos) >= 0) {
+            low = pos < low ? pos : low;
+            reads++;
+        }
+        pb_pump(h, 2, ev);
+    }
+    mt_check(reads > 20, "time-pos read %d times", reads);
+    mt_check(low >= start - 0.001, "the lowest position is %.3f, start %.0f", low, start);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -140,7 +162,8 @@ int main(int argc, char **argv)
         m_nogap = !strcmp(mode, "nogapless"), m_rt = !strcmp(mode, "realtime"),
         m_pull = !strcmp(mode, "pull"), m_tap = !strcmp(mode, "tap"),
         m_start = !strcmp(mode, "start"), m_failed = !strcmp(mode, "failed"),
-        m_skip = !strcmp(mode, "skip"), m_time = m_start || m_failed || m_skip;
+        m_skip = !strcmp(mode, "skip"), m_pos = !strcmp(mode, "startpos"),
+        m_time = m_start || m_failed || m_skip || m_pos;
     if (!(m_time || m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
         printf("unknown mode %s\n", mode);
         return 2;
@@ -176,7 +199,10 @@ int main(int argc, char **argv)
                            "start=3,end=4", NULL};
         mpv_command(h, a);
         mpv_command(h, b);
-        check_time(h, &ev, m_failed ? 1 : m_skip ? 1.3 : 2, m_skip);
+        if (m_pos)
+            check_start(h, &ev, 3);
+        else
+            check_time(h, &ev, m_failed ? 1 : m_skip ? 1.3 : 2, m_skip);
         mpv_terminate_destroy(h);
         return mt_result();
     }

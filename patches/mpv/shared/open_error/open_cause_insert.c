@@ -1,4 +1,4 @@
-/* MAK_OPEN_ERROR_PATCH_V4 ─── why a file failed to open, for
+/* MAK_OPEN_ERROR_PATCH_V5 ─── why a file failed to open, for
  * mak_open_cause of MPV_EVENT_END_FILE. A client decides on it whether to
  * wait for the network, move to the next entry, or stop and tell the
  * user, so the platform's errno values stay here: AVERROR(ECONNREFUSED)
@@ -22,6 +22,9 @@
 #endif
 #ifndef AVERROR_MAK_WEB_BLOCKED
 #define AVERROR_MAK_WEB_BLOCKED FFERRTAG(0xF8, 'W', 'B', 'K')
+#endif
+#ifndef AVERROR_MAK_HTTP_LATER
+#define AVERROR_MAK_HTTP_LATER FFERRTAG(0xF8, 'L', 'T', 'R')
 #endif
 
 enum mak_open_cause {
@@ -50,6 +53,10 @@ static int mak_open_cause(int err, bool net, bool page)
         return MAK_OPEN_CAUSE_NETWORK;
 #endif
     case AVERROR_HTTP_SERVER_ERROR:
+    /* 408 and 425 (V5): the server answers and may take the same request
+     * later, as with a 503. One that never does must not hold the playlist
+     * as a network that is down does. */
+    case AVERROR_MAK_HTTP_LATER:
         return MAK_OPEN_CAUSE_SERVER;
     case AVERROR_HTTP_NOT_FOUND:
     case AVERROR_HTTP_BAD_REQUEST:

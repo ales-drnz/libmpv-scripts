@@ -606,7 +606,7 @@ ADOPT_NEW = ADOPT + (
 )
 
 OPEN_CAUSE = (
-    '        mpctx->mak_open_cause = mpctx->open_res_mak_cause; // MAK_OPEN_ERROR_PATCH_V4\n'
+    '        mpctx->mak_open_cause = mpctx->open_res_mak_cause; // MAK_OPEN_ERROR_PATCH_V5\n'
 )
 
 OPEN_CAUSE_NEW = OPEN_CAUSE + (
@@ -699,7 +699,7 @@ COMMAND_NOTIFY_NEW = (
 
 def apply(p):
     for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V6'),
-                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V4')):
+                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V5')):
         if not p.marked(rel, marker):
             p.fail(f'{rel} has no {marker}: read_error and open_error run first')
             return

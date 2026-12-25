@@ -85,6 +85,7 @@ static const struct testcase cases[] = {
     {"anlmdn-short-last-block", "anlmdn", "", FINITE},
     // At 44.1 kHz, since the tone at 48 kHz is a whole number of blocks.
     {"adrc-short-last-block", "graph", "[in]aresample=44100,adrc=transfer=p*0.8[out]", FINITE},
+    {"apsyclip-short-last-block", "graph", "[in]aresample=44100,apsyclip[out]", FINITE},
     // The delay line starts empty, not with what the memory held.
     {"vibrato-start", "vibrato", "", SILENT_START},
     // Values that must keep working.

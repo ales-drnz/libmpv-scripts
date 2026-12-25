@@ -97,7 +97,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERROR_PATCH_V4'
+MARKER = 'MAK_OPEN_ERROR_PATCH_V5'
 
 
 # ─── stream ────────────────────────────────────────────────────────────

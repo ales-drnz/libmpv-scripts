@@ -34,10 +34,11 @@ the error the filter already gives for other bad input:
     and the filter read a whole block of it. The missing samples are
     silence, and the output keeps the length of the input.
 
-V2 adds two more (libmpv-r33):
+V2 adds three more (libmpv-r33):
 
-  - af_adrc.c: the last block of a stream comes short, as in crossfeed, and
-    the filter copied a whole block of it. The missing samples are silence.
+  - af_adrc.c, af_apsyclip.c: the last block of a stream comes short, as in
+    crossfeed, and the filter read a whole block of it. The missing samples
+    are silence.
   - af_vibrato.c: the delay line came from av_malloc, so the first 5 ms of
     the output were what the memory held.
 
@@ -230,6 +231,18 @@ EDITS = {
         '    const int nb_in = FFMIN(in->nb_samples, s->overlap);\n'
         '    memcpy(in_buffer, src, sizeof(*in_buffer) * nb_in);\n'
         '    memset(in_buffer + nb_in, 0, sizeof(*in_buffer) * (s->overlap - nb_in));\n',
+    )],
+    'libavfilter/af_apsyclip.c': [(
+        '    for (int n = 0; n < s->overlap; n++)\n'
+        '        in_buffer[n] = src[n] * s->level_in;\n',
+        '    /* ' + MARKER + ': the last block of a stream comes short;\n'
+        '     * what it lacks is silence. */\n'
+        '    const int nb_in = FFMIN(in->nb_samples, s->overlap);\n'
+        '\n'
+        '    for (int n = 0; n < nb_in; n++)\n'
+        '        in_buffer[n] = src[n] * s->level_in;\n'
+        '    for (int n = nb_in; n < s->overlap; n++)\n'
+        '        in_buffer[n] = 0.f;\n',
     )],
     'libavfilter/af_vibrato.c': [(
         '        s->buf[c] = av_malloc_array(s->buf_size, sizeof(*s->buf[c]));\n',

@@ -179,9 +179,9 @@ int main(int argc, char **argv)
             r = open_url(url, 0, &secs);
             snprintf(e, sizeof e, "%d: AVERROR_MAK_HTTP_LATER", codes[n]);
             check(r == AVERROR_MAK_HTTP_LATER, e);
-            snprintf(e, sizeof e, "%d: the cause is the network (%d)", codes[n],
+            snprintf(e, sizeof e, "%d: the cause is the server (%d)", codes[n],
                      mak_open_cause(r, true, false));
-            check(mak_open_cause(r, true, false) == MAK_OPEN_CAUSE_NETWORK, e);
+            check(mak_open_cause(r, true, false) == MAK_OPEN_CAUSE_SERVER, e);
             snprintf(e, sizeof e, "%d: a segment waits for it", codes[n]);
             check(mak_segment_held(r, 1) == 1, e);
         }
