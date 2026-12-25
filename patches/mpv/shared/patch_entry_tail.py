@@ -25,8 +25,12 @@ Fix
   - player/playloop.c mp_seek(): the output is reset only once the entry
     plays (in_playloop). Before, all it holds is the entry before.
   - player/loadfile.c play_current_file(): an entry that failed before its
-    playback was set up leaves the output alone. idle_loop() drains it, or
-    the next entry goes on after it.
+    playback was set up leaves the output alone, and the next entry goes on
+    after it.
+  - player/playloop.c idle_loop(): with no next entry, that end plays while
+    the idle core goes on. uninit_audio_out() would wait for it, and with it
+    every command and read of the client, for as long as the output buffer.
+    A stop, a pause, a new file and a quit cut it at once.
 
 While that end plays, the position of the new entry counts from before its
 `start`, as the audio of a new entry is `start` less what the output still
@@ -36,7 +40,8 @@ holds: a chapter before the right one, and a relative seek from there. So
 An entry without `start` needs nothing: its position stays at 0.
 
 What does not change: a client that leaves the entry (stop, playlist-next,
-playlist-play-index) empties the output at once, as before.
+playlist-play-index) empties the output at once, as before, and the end of a
+last entry that played is drained by idle_loop() before it goes idle.
 
 Usage: patch_entry_tail.py <mpv source dir>
 """
@@ -84,21 +89,97 @@ def apply(p):
         "            else\n"
         "                mpctx->mak_before_start = false;\n"
         "        }\n",
+    ), (
+        "void idle_loop(struct MPContext *mpctx)\n"
+        "{\n",
+        f"// {MARKER}: whether the output still plays the end of a file after an\n"
+        "// entry that did not open. The deadline is the one of ao_drain(), for an\n"
+        "// output that never says it is done.\n"
+        "static bool mak_tail_plays(struct MPContext *mpctx, int64_t *deadline)\n"
+        "{\n"
+        "    // An untimed output says nothing at its end: ao_drain() knows it.\n"
+        "    if (!mpctx->mak_failed_tail || !mpctx->ao || ao_untimed(mpctx->ao) ||\n"
+        "        get_internal_paused(mpctx))\n"
+        "        return false;\n"
+        "    if (!ao_is_playing(mpctx->ao)) {\n"
+        "        if (!ao_has_queued_audio(mpctx->ao))\n"
+        "            return false;\n"
+        "        ao_start(mpctx->ao); // it ran dry, or never started\n"
+        "        *deadline = 0;\n"
+        "    }\n"
+        "    int64_t now = mp_time_ns();\n"
+        "    if (!*deadline) {\n"
+        "        double left = MPMAX(ao_get_delay(mpctx->ao), 0) + 0.25;\n"
+        "        *deadline = mp_time_ns_add(now, left);\n"
+        "    }\n"
+        "    if (now >= *deadline)\n"
+        "        return false;\n"
+        "    mp_set_timeout(mpctx, MP_TIME_NS_TO_S(*deadline - now));\n"
+        "    return true;\n"
+        "}\n"
+        "\n"
+        "void idle_loop(struct MPContext *mpctx)\n"
+        "{\n"
+        "    int64_t mak_deadline = 0;\n"
+        "    bool mak_tail = false;\n",
+    ), (
+        "            uninit_audio_out(mpctx);\n"
+        "            handle_force_window(mpctx, true);\n",
+        f"            // {MARKER}\n"
+        "            mak_tail = mak_tail_plays(mpctx, &mak_deadline);\n"
+        "            if (!mak_tail)\n"
+        "                uninit_audio_out(mpctx);\n"
+        "            handle_force_window(mpctx, true);\n",
+    ), (
+        "            need_reinit = false;\n"
+        "        }\n"
+        "        mp_idle(mpctx);\n"
+        "    }\n",
+        "            need_reinit = false;\n"
+        "        }\n"
+        "        mp_idle(mpctx);\n"
+        f"        // {MARKER}\n"
+        "        if (mak_tail && mpctx->stop_play == PT_STOP &&\n"
+        "            !mak_tail_plays(mpctx, &mak_deadline))\n"
+        "        {\n"
+        "            mak_tail = false;\n"
+        "            clear_audio_output_buffers(mpctx);\n"
+        "            uninit_audio_out(mpctx);\n"
+        "        }\n"
+        "    }\n"
+        "    // The client went on, or quits: the rest of that end goes.\n"
+        "    if (mak_tail)\n"
+        "        clear_audio_output_buffers(mpctx);\n"
+        "    mpctx->mak_failed_tail = false;\n",
+    )])
+    p.edits("player/command.c", [(
+        "    if (mpctx->stop_play != PT_QUIT)\n"
+        "        mpctx->stop_play = PT_STOP;\n"
+        "    mp_wakeup_core(mpctx);\n",
+        f"    // {MARKER}: idle already, with the end of a file in the output.\n"
+        "    if (mpctx->mak_failed_tail)\n"
+        "        clear_audio_output_buffers(mpctx);\n"
+        "    if (mpctx->stop_play != PT_QUIT)\n"
+        "        mpctx->stop_play = PT_STOP;\n"
+        "    mp_wakeup_core(mpctx);\n",
     )])
     p.edits("player/core.h", [(
         "    double playback_pts;\n",
         "    double playback_pts;\n"
         f"    // {MARKER}: the entry started with a seek and the output has\n"
         "    // not played up to its target yet.\n"
-        "    bool mak_before_start;\n",
+        "    bool mak_before_start;\n"
+        "    // The last entry did not open, so the output was left alone.\n"
+        "    bool mak_failed_tail;\n",
     )])
     p.edits("player/loadfile.c", [(
         "    if (mpctx->stop_play != AT_END_OF_FILE)\n"
         "        clear_audio_output_buffers(mpctx);\n",
         f"    // {MARKER}: an entry that failed to open has nothing in the\n"
         "    // output: what is there is the end of the one before.\n"
-        "    if (mpctx->stop_play != AT_END_OF_FILE &&\n"
-        "        (mpctx->stop_play != PT_ERROR || mpctx->playback_initialized))\n"
+        "    mpctx->mak_failed_tail = mpctx->stop_play == PT_ERROR &&\n"
+        "                             !mpctx->playback_initialized;\n"
+        "    if (mpctx->stop_play != AT_END_OF_FILE && !mpctx->mak_failed_tail)\n"
         "        clear_audio_output_buffers(mpctx);\n",
     )])
 

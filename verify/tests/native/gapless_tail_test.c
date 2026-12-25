@@ -32,6 +32,11 @@
 //              red on r32: 1.7 s, the seek emptied the output)
 //   failed     the second entry is a missing file: the first still lasts 1 s
 //              (red on r32: 0.7 s)
+//   failedstop, failedpause, failedload, failedquit  the entries of failed,
+//              and as the second one failed a stop, a pause, a new file or
+//              the end of the player: each answers at once and cuts the end
+//              of the first (the commands waited for it, 0.23 s, when idle
+//              drained it)
 //   startpos   the same two entries: the position of the second never reads
 //              under its start, not even while the end of the first plays
 //              (2.7 before the entry held it at its start)
@@ -115,6 +120,49 @@ static void check_tap(mpv_handle *h, struct pb_ev *ev, double end)
     }
 }
 
+static int output_open(mpv_handle *h)
+{
+    char *ao = mt_str(h, "current-ao");
+    mpv_free(ao);
+    return ao != NULL;
+}
+
+// What the client asks while the end of the first entry plays, after the
+// second did not open. Leaves the player gone in the mode quit.
+static void check_command(mpv_handle *h, struct pb_ev *ev, const char *what, const char *path)
+{
+    mt_wait_until(10, ev->end_files >= 2, pb_pump(h, 0, ev));
+    int real = mt_real_time("the answer");
+    double t0 = mt_now();
+    if (!strcmp(what, "stop"))
+        mt_cmd(h, "stop", NULL, NULL, NULL);
+    else if (!strcmp(what, "pause"))
+        mpv_set_property_string(h, "pause", "yes");
+    else if (!strcmp(what, "load"))
+        mt_cmd(h, "loadfile", path, NULL, NULL);
+    else
+        mpv_terminate_destroy(h);
+    double took = mt_now() - t0;
+    if (real)
+        mt_check(took < 0.1, "%s answers in %.3f s", what, took);
+    if (!strcmp(what, "quit"))
+        return;
+    if (!strcmp(what, "load")) {
+        mt_wait_until(5, ev->loaded >= 2, pb_pump(h, 1, ev));
+        took = mt_now() - t0;
+        if (real)
+            mt_check(took < 0.15, "the new file is loaded in %.3f s", took);
+        mt_wait_until(5, mt_str_is(h, "core-idle", "no"), pb_pump(h, 1, ev));
+        mt_check(mt_str_is(h, "core-idle", "no"), "and plays");
+    } else {
+        mt_wait_until(5, !output_open(h), pb_pump(h, 1, ev));
+        took = mt_now() - t0;
+        if (real)
+            mt_check(took < 0.1, "the output closes in %.3f s", took);
+    }
+    mpv_terminate_destroy(h);
+}
+
 // The time from the start of the first entry to idle, in real time: never
 // under the time of the music, unless some of it was dropped.
 static void check_time(mpv_handle *h, struct pb_ev *ev, double want, int skip)
@@ -126,6 +174,9 @@ static void check_time(mpv_handle *h, struct pb_ev *ev, double want, int skip)
         mt_cmd(h, "playlist-next", NULL, NULL, NULL);
     }
     mt_check(wait_end(h, ev) == 2, "the playlist ended in idle");
+    // The output closes once it played what it holds.
+    if (!skip)
+        mt_wait_until(5, !output_open(h), pb_pump(h, 1, ev));
     double took = mt_now() - t0;
     if (!skip)
         mt_check(took > want - 0.05, "%.3f s for %.3f s of music", took, want);
@@ -161,7 +212,7 @@ int main(int argc, char **argv)
         m_last = !strcmp(mode, "last"), m_idle = !strcmp(mode, "idle"),
         m_nogap = !strcmp(mode, "nogapless"), m_rt = !strcmp(mode, "realtime"),
         m_pull = !strcmp(mode, "pull"), m_tap = !strcmp(mode, "tap"),
-        m_start = !strcmp(mode, "start"), m_failed = !strcmp(mode, "failed"),
+        m_start = !strcmp(mode, "start"), m_failed = !strncmp(mode, "failed", 6),
         m_skip = !strcmp(mode, "skip"), m_pos = !strcmp(mode, "startpos"),
         m_time = m_start || m_failed || m_skip || m_pos;
     if (!(m_time || m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
@@ -199,6 +250,10 @@ int main(int argc, char **argv)
                            "start=3,end=4", NULL};
         mpv_command(h, a);
         mpv_command(h, b);
+        if (m_failed && mode[6]) {
+            check_command(h, &ev, mode + 6, path);
+            return mt_result();
+        }
         if (m_pos)
             check_start(h, &ev, 3);
         else
