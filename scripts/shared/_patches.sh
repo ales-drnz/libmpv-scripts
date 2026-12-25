@@ -31,6 +31,11 @@ apply_ffmpeg_patches() {
   # user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_filter_bounds.py" "$ffmpeg_dir"
 
+  # alimiter gives the samples it holds when mpv takes it out of a chain that
+  # goes on (filter_drain), not only with latency=1. Defect fix, not
+  # user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_alimiter_drain.py" "$ffmpeg_dir"
+
   # The upstream fixes of the graph filters (headphone, amovie, amix) that
   # FFmpeg 9.0.3 lacks: a leak and wrong samples in headphone, unchecked
   # allocations in amovie, lost timestamps in amix. Each hunk names its
@@ -296,6 +301,15 @@ apply_mpv_patches_common() {
     _mpv_patch gapless_range    patch_gapless_range.py      "$mpv_dir"
   elif patch_on gapless_range; then
     warn "Skipping gapless_range: it requires gapless_chain (disabled)"
+  fi
+  # filter_drain: a filter taken out while a file plays gives the samples it
+  # holds first, and no frame between two filters is lost. alimiter needs its
+  # FFmpeg patch for it (alimiter_drain). Its anchors live in chain_eof's
+  # output.
+  if patch_on chain_eof; then
+    _mpv_patch filter_drain     patch_filter_drain.py       "$mpv_dir"
+  elif patch_on filter_drain; then
+    warn "Skipping filter_drain: it requires chain_eof (disabled)"
   fi
   # network_hold: with network-hold on, a read error holds the file at the
   # end of what it read, and a failed open for the network holds the

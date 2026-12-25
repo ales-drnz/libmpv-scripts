@@ -180,6 +180,7 @@ CASES=(
   "lib gapless_chain_test playback - none lowpass equalizer alimiter afir two fail prefetch dynaudnorm last rate stop timepos"
   "lib gapless_range_test playback - none lowpass equalizer alimiter afir two superequalizer skipped ahead past prefetch fail short last endset endback endclear speed abloop loopfile keepopen seek timepos"
   "lib start_preroll_test playback - mp3 low adts opus flac seek"
+  "lib af_switch_test playback - control off offlatency onlatency change format apad aecho"
   "lib keep_open_park_test playback - pause park nopause stop unload afterend seekend position"
   "unit pcm_tap_idle_test - - idle slow pause quiet busy alloc nan"
   "unit tap_ring_test - - grow free flip rearm race nan stale"
@@ -252,6 +253,9 @@ fi
 if [[ "$(printf '%s\n' "$lavf" 63.1 | sort -V | head -1)" != 63.1 ]]; then
   OPEN_DEFECTS+=("open_error_test nostreams the system FFmpeg is older than 9.0 (libavformat $lavf): it opens a stream without programs with no error")
 fi
+# alimiter gives what it holds without latency=1 through a patch of the build
+# (patch_ffmpeg_alimiter_drain.py); the kit switches it off on that library.
+OPEN_DEFECTS+=("af_switch_test off the system FFmpeg lacks patch_ffmpeg_alimiter_drain.py")
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
 # valgrind cannot run at all. A check of a real-time pace is left out by

@@ -104,7 +104,7 @@ SHARED = [
     'patch_seek_while_loading.py', 'patch_start_preroll.py',
     'patch_fd_pread.py', 'patch_af_command_args.py',
     'patch_read_error.py', 'patch_open_error.py', 'patch_gapless_chain.py',
-    'patch_gapless_range.py',
+    'patch_gapless_range.py', 'patch_filter_drain.py',
     'patch_network_hold.py',
 ]
 audio_only = (ROOT / 'scripts/shared/_patches.sh').read_text()
@@ -144,6 +144,7 @@ BUILDS = {
                   ('mpv/apple/patch_export_filter.py', True)]),
     'ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', True) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
+        'patch_ffmpeg_alimiter_drain.py',
         'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_libsmb2.py',
         'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py', 'patch_ffmpeg_http_read_errors.py',
@@ -153,6 +154,7 @@ BUILDS = {
     # The web build: no libsmb2 and no embed_cacert, then webio.
     'web-ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', False) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
+        'patch_ffmpeg_alimiter_drain.py',
         'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py',
         'patch_ffmpeg_http_read_errors.py', 'patch_ffmpeg_segment_skips.py',
