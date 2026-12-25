@@ -125,6 +125,10 @@ struct worker_chunk {
      * coordinator's global arrays (out_sq and out_n are each bin's sum of
      * squares and sample count, for the RMS). bins_filled has length
      * bin_end - bin_start. */
+    /* Whether this worker, the last one, goes on past the axis to find where
+     * the audio ends, and the sample it found (0: unknown). */
+    bool     find_end;
+    int64_t  audio_end;
     int      total_bins;
     int      bin_start;          /* inclusive */
     int      bin_end;            /* exclusive */

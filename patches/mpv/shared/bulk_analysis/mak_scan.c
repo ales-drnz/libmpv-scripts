@@ -26,7 +26,11 @@ struct coord_args {
     AVDictionary *net_opts; /* mpv's network options; coordinator owns */
     struct mak_scan_track track; /* the audio stream the player plays */
     int    fd;           /* duplicate of an fd://N source, or -1; owned */
+    bool   measured;     /* duration_secs is the audio's length, as decoded by
+                          * a first pass past the declared one */
 };
+
+static void scan_failed(int gen);
 
 /* Abort a coordinator's blocking probe (avformat_open_input /
  * avformat_find_stream_info) as soon as a newer mak_scan_start()
@@ -201,7 +205,11 @@ static MP_THREAD_VOID coordinator_main(void *p)
     struct mak_scan_track track = args->track;
     /* Shared with the workers like [url], closed in cleanup. */
     int fd = args->fd;
+    bool measured = args->measured;
     free(args);
+    /* The length found past the declared one, to scan again on: see
+     * MAK_SCAN_OVER_SLACK_SECS. 0 for none. */
+    double             rescan_secs = 0;
 
     AVFormatContext   *probe_fmt = NULL;
     AVCodecParameters *codecpar_copies[MAK_WAVEFORM_WORKERS] = {0};
@@ -364,7 +372,12 @@ static MP_THREAD_VOID coordinator_main(void *p)
                       st->time_base.num > 0 &&
                       (int64_t)st->time_base.num * sample_rate <=
                           (int64_t)st->time_base.den;
-    int nworkers = fanout_ok && exact_seek ? MAK_WAVEFORM_WORKERS : 1;
+    /* A file whose header is wrong about its length is read in one go: its
+     * demuxer seeks by that length. */
+    int nworkers = fanout_ok && exact_seek && !measured ? MAK_WAVEFORM_WORKERS
+                                                        : 1;
+    /* Not for a source each pass downloads. */
+    bool find_end = fanout_ok && !measured;
 
     /* Fixed bin count, clamped down for tracks shorter than the
      * target resolution. Allocate the global min/max/energy arrays. */
@@ -417,6 +430,7 @@ static MP_THREAD_VOID coordinator_main(void *p)
             .time_base_num = st->time_base.num,
             .time_base_den = st->time_base.den,
             .start_samples = start_samples,
+            .find_end      = find_end && w + 1 == nworkers,
             .total_bins    = bins,
             .bin_start     = bs,
             .bin_end       = be,
@@ -502,6 +516,19 @@ static MP_THREAD_VOID coordinator_main(void *p)
     joined = spawned;
     if (!all_ok) goto fail;
 
+    /* The audio goes on past the declared length: nothing of this pass is
+     * published, the next one has the whole of it on its axis. */
+    int64_t audio_end = chunks[spawned - 1].audio_end;
+    if (audio_end > total_samples +
+                    (int64_t)(MAK_SCAN_OVER_SLACK_SECS * sample_rate)) {
+        rescan_secs = mak_scan_axis_secs(audio_end, sample_rate);
+        if (rescan_secs <= MAK_WAVEFORM_FED_MAX_SECS) {
+            mak_waveform_drop_partial(my_gen);
+            goto cleanup;
+        }
+        rescan_secs = 0;
+    }
+
     /* High-water mark of bins any worker actually filled. bins_filled is
      * still alive here (freed in cleanup); ranges are disjoint, so the
      * global max is the answer. valid_bins stays 0 if nothing filled, and
@@ -572,6 +599,20 @@ cleanup:
     if (bins_n) av_free(bins_n);
     if (bins_filled) av_free(bins_filled);
     if (probe_fmt) mak_scan_close_source(&probe_fmt);
+    if (rescan_secs > 0 && mak_waveform_current_gen() == my_gen) {
+        args = calloc(1, sizeof(*args));
+        if (args) {
+            /* It takes over what this pass owned, and its place in the
+             * count of live coordinators. */
+            *args = (struct coord_args){
+                .url = url, .my_gen = my_gen, .duration_secs = rescan_secs,
+                .net_opts = net_opts, .track = track, .fd = fd,
+                .measured = true,
+            };
+            return coordinator_main(args);
+        }
+        scan_failed(my_gen);
+    }
     mak_scan_close_fd(fd);
     av_dict_free(&net_opts);
     free(url);

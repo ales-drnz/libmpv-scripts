@@ -130,6 +130,44 @@ static bool worker_swr_for(SwrContext **swr, AVChannelLayout *layout,
     return true;
 }
 
+/* Decodes on from [pos], past the axis, to the end of the file and returns
+ * the sample the audio ends at: 0 when the scan stops, a read fails, or a
+ * frame has another rate than the axis counts. Nothing is converted. */
+static int64_t count_to_end(AVFormatContext *fmt, AVCodecContext *dec,
+                            AVPacket *pkt, AVFrame *frame,
+                            const struct worker_chunk *a, int64_t pos)
+{
+    const int64_t max = (int64_t)MAK_WAVEFORM_FED_MAX_SECS * a->sample_rate;
+    bool draining = false;
+    while (1) {
+        int ret;
+        while ((ret = avcodec_receive_frame(dec, frame)) >= 0) {
+            bool same = frame->sample_rate == a->sample_rate;
+            pos += frame->nb_samples;
+            av_frame_unref(frame);
+            if (!same || pos > max)
+                return 0;
+        }
+        if (draining)
+            return pos;
+        if (ret != AVERROR(EAGAIN) && ret != AVERROR_EOF)
+            return 0;
+        do {
+            av_packet_unref(pkt);
+            if (mak_waveform_current_gen() != a->my_gen ||
+                atomic_load_explicit(a->abort, memory_order_relaxed))
+                return 0;
+            ret = av_read_frame(fmt, pkt);
+        } while (ret >= 0 && pkt->stream_index != a->audio_idx);
+        if (ret < 0 && ret != AVERROR_EOF)
+            return 0;
+        /* A broken packet is skipped, as the scan itself does. */
+        draining = ret == AVERROR_EOF;
+        avcodec_send_packet(dec, draining ? NULL : pkt);
+        av_packet_unref(pkt);
+    }
+}
+
 MP_THREAD_VOID mak_scan_worker_thread(void *p)
 {
     mp_thread_set_name("mak/scan-work");
@@ -244,6 +282,11 @@ reseek:
      * the pass from the cache does. */
     bool    draining   = false;
 
+    /* One past the last sample decoded, and whether every frame so far had
+     * the rate the axis counts: where the audio ends (find_end). */
+    int64_t frame_end  = 0;
+    bool    same_rate  = true;
+
     while (!draining) {
         if (mak_waveform_current_gen() != a->my_gen ||
             atomic_load_explicit(a->abort, memory_order_relaxed))
@@ -299,6 +342,9 @@ reseek:
             if (from_pts && iframe->pts != AV_NOPTS_VALUE &&
                 !(draining && anchored))
                 frame_seq_pos = frame_sample_pos - pts_offset;
+
+            frame_end = frame_seq_pos + iframe->nb_samples;
+            same_rate &= iframe->sample_rate == a->sample_rate;
 
             /* The seek must have left room for the pre-roll. */
             if (checking) {
@@ -368,6 +414,10 @@ reseek:
 done_decode:
 
     a->status = 0;
+
+    if (a->find_end && same_rate)
+        a->audio_end = draining ? frame_end
+            : count_to_end(fmt, dec, pkt, iframe, a, frame_end);
 
 cleanup:
     if (out_buf)  av_free(out_buf);

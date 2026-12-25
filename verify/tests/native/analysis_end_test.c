@@ -17,7 +17,7 @@
 //              sample, so a local scan starts four workers.
 // The files that declare too little: ready, the axis is the audio's length
 // within 0.1 s, every bin filled, the quiet part and the loud one where they
-// are, and the loudness is the loud part's (-20 LUFS for the FLAC). The
+// are, and the loudness is the loud part's (-20.3 LUFS for the FLAC). The
 // ones over HTTP are read once.
 #include <math.h>
 #include "analysis_test.h"
@@ -109,7 +109,9 @@ int main(int argc, char **argv)
              "the axis is the length of the audio (%.3f s)", w.duration_us / 1e6);
     mt_check(w.bins >= 1000 && w.bins <= 2000 && w.filled == w.bins,
              "1000 to 2000 bins, all filled (%d, %d)", w.bins, w.filled);
-    double want = flac ? -20.0 : l.integrated;
+    // FFmpeg's ebur128 on the same audio: the 400 ms blocks across the step
+    // count too.
+    double want = flac ? -20.3 : l.integrated;
     mt_check(l.integrated > -21 && fabs(l.integrated - want) <= 0.1,
              "the loudness is the loud part's (%.2f)", l.integrated);
     if (http) {

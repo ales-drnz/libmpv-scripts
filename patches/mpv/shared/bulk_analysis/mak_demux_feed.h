@@ -99,6 +99,11 @@ enum mak_feed_item mak_demux_feed_replay(struct mak_demux_feed *f,
                                          struct demux_packet **out, int max,
                                          int *n);
 
+/* Consumer side, after the end of the file: replay the cache again from the
+ * file's start. Returns false when it no longer holds the whole file
+ * (played packets pruned, a seek, the demuxer gone); implemented in demux.c. */
+bool mak_demux_feed_rewind(struct mak_demux_feed *f);
+
 /* Consumer side. Waits up to [timeout_ns] for the next item. Once the
  * demuxer is gone the queue is drained only if it holds an EOF (a complete
  * pass); otherwise it is dropped and MAK_FEED_CLOSED returned at once, or

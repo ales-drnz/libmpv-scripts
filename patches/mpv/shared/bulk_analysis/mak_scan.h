@@ -24,6 +24,7 @@
 #define MP_AUDIO_MAK_SCAN_H_
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Which audio stream of the source the analysis decodes: the one the player
  * plays, as the core knows it, for the coordinator to find again in its own
@@ -37,6 +38,20 @@ struct mak_scan_track {
      * default). The analysis places samples on the same axis. */
     double start_secs;
 };
+
+/* How far past the declared duration the audio may go before the analysis
+ * takes its real length for the axis and starts over. A header is within tens
+ * of milliseconds of the samples (an encoder's padding); a length estimated
+ * from the bitrate of the first frames (an MP3 without a Xing header, raw
+ * AAC) or a wrong one can be far short, and the audio past it was lost. */
+#define MAK_SCAN_OVER_SLACK_SECS 0.5
+
+/* The duration whose axis holds [samples] samples at [rate], exactly: the
+ * engines build theirs as whole microseconds times the rate, truncated. */
+static inline double mak_scan_axis_secs(int64_t samples, int rate)
+{
+    return (double)((samples * 1000000 + rate - 1) / rate) / 1e6;
+}
 
 /* Begin analysis for the just-loaded file. No-op if neither the waveform nor
  * the loudness gate is set, or if [url] is null/empty. Bumps the generation
