@@ -258,6 +258,9 @@ apply_mpv_patches_common() {
   # seek_while_loading: a seek sent while a file opens is kept and made at
   # the start of its playback, as start is, instead of refused.
   _mpv_patch seek_while_loading patch_seek_while_loading.py "$mpv_dir"
+  # start_preroll: an entry with start decodes from 0.5 s before it, so an
+  # MP3 is right from its first sample.
+  _mpv_patch start_preroll      patch_start_preroll.py      "$mpv_dir"
   # fd_pread: each stream of an fd://N (an Android content:// URI) reads at
   # its own position, so the prefetch of the same entry does not move the
   # offset the current file reads at.

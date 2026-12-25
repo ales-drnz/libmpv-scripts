@@ -84,6 +84,9 @@
 #   sine1.flac    1 s of it in frames of 1024 samples, the last one of 896
 #   g_full.flac   4 s pink noise with a fixed seed, stereo, 48 kHz; g_a.flac
 #                 and g_b.flac the same split at sample 96000 (gapless_chain_test)
+#   g_128.mp3, g_low.mp3, g_adts.aac, g_opus.opus  g_full.flac as MP3 at 128
+#                 kbit/s, MP3 at 8 kbit/s (8 kHz mono), AAC in ADTS and Opus
+#                 (start_preroll_test)
 #   g_ir.wav      50 ms decaying noise, float stereo, an impulse response
 # readerror/ (read_error_test), read over HTTP from slow_http.py
 #   n.flac      4 s pink noise with a fixed seed, 44.1 kHz stereo (466574
@@ -262,6 +265,10 @@ if [[ ! -f "$d/g_b.flac" ]]; then
   ff -i "$d/g_full.flac" -af atrim=end_sample=96000 -c:a flac "$d/g_a.flac"
   ff -i "$d/g_full.flac" -af atrim=start_sample=96000 -c:a flac "$d/g_b.flac"
 fi
+[[ -f "$d/g_128.mp3" ]] || ff -i "$d/g_full.flac" -c:a libmp3lame -b:a 128k "$d/g_128.mp3"
+[[ -f "$d/g_low.mp3" ]] || ff -i "$d/g_full.flac" -ar 8000 -ac 1 -c:a libmp3lame -b:a 8k "$d/g_low.mp3"
+[[ -f "$d/g_adts.aac" ]] || ff -i "$d/g_full.flac" -c:a aac -b:a 128k "$d/g_adts.aac"
+[[ -f "$d/g_opus.opus" ]] || ff -i "$d/g_full.flac" -c:a libopus -b:a 96k "$d/g_opus.opus"
 [[ -f "$d/g_ir.wav" ]] || ff -f lavfi -i "aevalsrc=exp(-n/400)*(random(0)-0.5)/40:s=48000:d=0.05" -ac 2 -c:a pcm_f32le "$d/g_ir.wav"
 
 d="$D/readerror"; mkdir -p "$d"
