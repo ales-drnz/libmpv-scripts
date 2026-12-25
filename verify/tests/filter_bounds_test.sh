@@ -75,7 +75,7 @@ else
   python3 "$ROOT/patches/ffmpeg/patch_ffmpeg_graph_filters.py" "$SRC"
 fi
 
-FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,apsyclip,chorus,compand,crossfeed,dynaudnorm,mcompand,pan,vibrato"
+FILTERS="abuffer,abuffersink,aresample,adelay,adrc,aecho,aeval,aiir,anequalizer,anlmdn,apsyclip,arnndn,atrim,chorus,compand,crossfeed,dynaudnorm,mcompand,pan,vibrato"
 if [[ -n "$SWEEP" ]]; then
   # shellcheck source=/dev/null
   source "$ROOT/scripts/shared/_audio_only.sh"
@@ -139,10 +139,25 @@ if [[ -n "$SWEEP" ]]; then
   exit 0
 fi
 
+# A model for arnndn, of the sizes it takes and with small random weights.
+python3 -I - "$WORK/arnndn.rnnn" <<'PY'
+import random, sys
+rnd = random.Random(1)
+def row(n):
+    return ' '.join(str(rnd.randint(-20, 20)) for _ in range(n)) + '\n'
+def dense(i, n):
+    return f'{i} {n} 0\n' + row(i * n) + row(n)
+def gru(i, n):
+    return f'{i} {n} 0\n' + row(i * n * 3) + row(n * n * 3) + row(n * 3)
+with open(sys.argv[1], 'w') as f:
+    f.write('rnnoise-nu model file version 1\n' + dense(42, 24) + gru(24, 24) +
+            gru(90, 48) + gru(114, 96) + dense(96, 22) + dense(24, 1))
+PY
+
 FAILS=0
 while read -r name; do
   set +e
-  out="$(ASAN_OPTIONS=detect_leaks=1 timeout 120 "$WORK/filter_bounds_test" "$name" 2> "$WORK/$name.err")"
+  out="$(cd "$WORK" && ASAN_OPTIONS=detect_leaks=1 timeout 120 ./filter_bounds_test "$name" 2> "$WORK/$name.err")"
   rc=$?
   set -e
   if (( rc == 0 )); then

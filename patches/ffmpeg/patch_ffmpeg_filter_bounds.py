@@ -42,6 +42,11 @@ V2 adds three more (libmpv-r33):
   - af_vibrato.c: the delay line came from av_malloc, so the first 5 ms of
     the output were what the memory held.
 
+V3 adds one (libmpv-r34):
+
+  - af_arnndn.c: the last block of a stream comes short, as above, and the
+    filter read a whole block of it. The missing samples are silence.
+
 Fixes of earlier versions of this patch that are upstream are no longer
 here. From FFmpeg 8.1.3: the range checks of af_aecho.c are written so
 that NaN fails them, and af_pan.c refuses an input channel id from
@@ -66,7 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_FILTER_BOUNDS_V2'
+MARKER = 'MAK_FILTER_BOUNDS_V3'
 
 
 EDITS = {
@@ -243,6 +248,42 @@ EDITS = {
         '        in_buffer[n] = src[n] * s->level_in;\n'
         '    for (int n = nb_in; n < s->overlap; n++)\n'
         '        in_buffer[n] = 0.f;\n',
+    )],
+    'libavfilter/af_arnndn.c': [(
+        '    ThreadData td;\n'
+        '\n'
+        '    out = ff_get_audio_buffer(outlink, FRAME_SIZE);\n'
+        '    if (!out) {\n'
+        '        av_frame_free(&in);\n'
+        '        return AVERROR(ENOMEM);\n'
+        '    }\n'
+        '    av_frame_copy_props(out, in);\n',
+        '    ThreadData td;\n'
+        '\n'
+        '    /* ' + MARKER + ': the last block of a stream comes short;\n'
+        '     * what it lacks is silence. */\n'
+        '    if (in->nb_samples < FRAME_SIZE) {\n'
+        '        AVFrame *full = ff_get_audio_buffer(outlink, FRAME_SIZE);\n'
+        '        if (!full) {\n'
+        '            av_frame_free(&in);\n'
+        '            return AVERROR(ENOMEM);\n'
+        '        }\n'
+        '        av_frame_copy_props(full, in);\n'
+        '        av_samples_copy(full->extended_data, in->extended_data, 0, 0,\n'
+        '                        in->nb_samples, full->ch_layout.nb_channels, full->format);\n'
+        '        av_samples_set_silence(full->extended_data, in->nb_samples,\n'
+        '                               FRAME_SIZE - in->nb_samples,\n'
+        '                               full->ch_layout.nb_channels, full->format);\n'
+        '        av_frame_free(&in);\n'
+        '        in = full;\n'
+        '    }\n'
+        '\n'
+        '    out = ff_get_audio_buffer(outlink, FRAME_SIZE);\n'
+        '    if (!out) {\n'
+        '        av_frame_free(&in);\n'
+        '        return AVERROR(ENOMEM);\n'
+        '    }\n'
+        '    av_frame_copy_props(out, in);\n',
     )],
     'libavfilter/af_vibrato.c': [(
         '        s->buf[c] = av_malloc_array(s->buf_size, sizeof(*s->buf[c]));\n',

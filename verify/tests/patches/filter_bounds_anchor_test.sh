@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 REF="${1:?usage: filter_bounds_anchor_test.sh <pristine ffmpeg source dir> <work dir>}"
 T="${2:?usage: filter_bounds_anchor_test.sh <pristine ffmpeg source dir> <work dir>}"
 P="$ROOT/patches/ffmpeg/patch_ffmpeg_filter_bounds.py"
-FILES="af_compand.c af_aiir.c af_chorus.c af_mcompand.c af_anequalizer.c af_dynaudnorm.c af_adrc.c af_crossfeed.c af_apsyclip.c af_vibrato.c"
+FILES="af_compand.c af_aiir.c af_chorus.c af_mcompand.c af_anequalizer.c af_dynaudnorm.c af_adrc.c af_crossfeed.c af_apsyclip.c af_vibrato.c af_arnndn.c"
 rm -rf "$T"; mkdir -p "$T"
 fails=0
 check() { if [[ "$1" == 0 ]]; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails + 1)); fi; }
@@ -25,12 +25,12 @@ tree() { mkdir -p "$T/$1/libavfilter"; for f in $FILES; do cp "$REF/libavfilter/
 
 tree ok
 python3 -B "$P" "$T/ok" > "$T/ok.log" 2>&1; check $? "pristine: the patch applies"
-n=$(grep -l MAK_FILTER_BOUNDS_V2 "$T"/ok/libavfilter/*.c | wc -l)
-[[ "$n" == 10 ]]; check $? "pristine: all 10 files carry the marker ($n)"
+n=$(grep -l MAK_FILTER_BOUNDS_V3 "$T"/ok/libavfilter/*.c | wc -l)
+[[ "$n" == 11 ]]; check $? "pristine: all 11 files carry the marker ($n)"
 cp -a "$T/ok" "$T/ok.before"
 python3 -B "$P" "$T/ok" > "$T/ok2.log" 2>&1; check $? "pristine: a second run succeeds"
 diff -r "$T/ok.before" "$T/ok" > /dev/null; check $? "pristine: a second run changes nothing"
-[[ "$(grep -c 'Already patched' "$T/ok2.log")" == 10 ]]; check $? "pristine: a second run skips every file"
+[[ "$(grep -c 'Already patched' "$T/ok2.log")" == 11 ]]; check $? "pristine: a second run skips every file"
 
 # broken <name> <file> <text to change> <replacement>
 broken() {
