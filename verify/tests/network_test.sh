@@ -102,8 +102,8 @@ CASES=(
   "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
-  "open_errors_test tls https dns dns-reconnect refused denied"
-  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
+  "open_errors_test tls https dns dns-reconnect refused denied later dot"
+  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -172,7 +172,7 @@ if [[ ! -f "$BLD/config.h" ]]; then
   ( cd "$BLD" && "$SRC/configure" --prefix="$FFPREFIX" --cc="$CC" --toolchain="$TOOLCHAIN" \
       --disable-everything --disable-autodetect --disable-programs --disable-doc \
       --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
-      --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 \
+      --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 --enable-zlib \
       --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
       --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac \
       "${COVER[@]}"
@@ -312,26 +312,31 @@ run_tls() {
 }
 
 run_open_errors() {
-  local t="$RUNS/open" port closed srv m r
+  local t="$RUNS/open" port closed http srv hsrv m r
   compile open_errors_test -Wl,--wrap=connect || return
   mkdir -p "$t"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-    -subj /CN=network-test -addext subjectAltName=IP:127.0.0.1 \
+    -subj /CN=network-test -addext subjectAltName=IP:127.0.0.1,DNS:localhost \
     -keyout "$t/key.pem" -out "$t/cert.pem" > "$t/req.log" 2>&1 &&
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
     -subj /CN=other -keyout "$t/other_key.pem" -out "$t/other.pem" >> "$t/req.log" 2>&1 || {
     echo "FAIL open_errors_test: no test certificates"; FAILED+=("open_errors_test"); return; }
   port="$(free_port)" closed="$(free_port)"
-  openssl s_server -accept "127.0.0.1:$port" -cert "$t/cert.pem" -key "$t/key.pem" -quiet \
+  openssl s_server -accept "127.0.0.1:$port" -cert "$t/cert.pem" -key "$t/key.pem" -www \
     > "$t/server.log" 2>&1 &
   srv=$!; echo "$srv" >> "$PIDS"
   wait_port "$port" || echo "openssl s_server did not start on port $port" >> "$t/server.log"
+  http="$(free_port)"
+  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$t" "$http" 10000000 s408=s408 s425=s425 \
+    2> "$t/http.log" &
+  hsrv=$!; echo "$hsrv" >> "$PIDS"
+  wait_port "$http" || echo "slow_http.py did not start on port $http" >> "$t/http.log"
   for m in "$@"; do
-    timeout 120 "$BIN/open_errors_test" "$m" "$port" "$closed" "$t/other.pem" \
+    timeout 120 "$BIN/open_errors_test" "$m" "$port" "$closed" "$t/other.pem" "$t/cert.pem" "$http" \
       > "$RUNS/open_errors_test-$m.log" 2>&1; r=$?
     report "open_errors_test $m" "$r" "$RUNS/open_errors_test-$m.log"
   done
-  kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
+  kill "$srv" "$hsrv" 2> /dev/null; wait "$srv" "$hsrv" 2> /dev/null
 }
 
 # smb_mode <mode>[@<timeout in s>]: one mode against its own server; the
@@ -424,6 +429,7 @@ read_errors_mode() {
     ranged-mid) opts=(233287 chunked ranges) ;;
     ranged-resume) opts=(233287 chunked ranges resume) ;;
     ranged-ok|ranged-seek) opts=(chunked ranges) ;;
+    gzip-*) opts=("gzip=${m#gzip-}") ;;
     hls-404) opts=(missing=seg2.ts) ;;
     hls-badchunk) opts=(badchunk=seg2.ts) ;;
     hls-cut|hls-skip) opts=(cutfile=seg2.ts) ;;

@@ -48,6 +48,16 @@ Fix:
     opened when the network came back: V2 opens it again. The read loop of a body cut short
     (reconnect, http_read_stream) is left as it is.
 
+V3 (libmpv-r33) adds two:
+
+  - http.c ff_http_averror(): a 408 (Request Timeout) or a 425 (Too Early)
+    returns AVERROR_MAK_HTTP_LATER. Both ask for the same request again, as a
+    429 does, but upstream has them among the other 4XX, which mpv takes for
+    a wrong file. http_should_reconnect() keeps them in the group "4xx".
+  - tls_openssl.c: the dot that may end a host name ("example.com.") is left
+    out of the name checked against the certificate and of the SNI. OpenSSL
+    refuses a name with it, and the https open failed before it connected.
+
 The codes are negative errors as any other: a caller that tests for EIO
 alone sees a failure where it saw one.
 
@@ -67,7 +77,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERRORS_V2'
+MARKER = 'MAK_OPEN_ERRORS_V3'
 
 ERROR_H = 'libavutil/error.h'
 ERROR_C = 'libavutil/error.c'
@@ -82,6 +92,7 @@ CODES_NEW = CODES + (
     '#define AVERROR_MAK_TLS_VERIFY     FFERRTAG(0xF8,\'T\',\'L\',\'V\') ///< the peer\'s certificate was refused\n'
     '#define AVERROR_MAK_DNS            FFERRTAG(0xF8,\'D\',\'N\',\'S\') ///< the host name did not resolve\n'
     '#define AVERROR_MAK_WEB_BLOCKED    FFERRTAG(0xF8,\'W\',\'B\',\'K\') ///< the browser refused the fetch (CORS, mixed content)\n'
+    '#define AVERROR_MAK_HTTP_LATER     FFERRTAG(0xF8,\'L\',\'T\',\'R\') ///< 408 or 425: the same request may work later\n'
 )
 
 TEXTS = (
@@ -92,6 +103,7 @@ TEXTS_NEW = TEXTS + (
     '    E(MAK_TLS_VERIFY,           "TLS certificate refused") /* ' + MARKER + ' */              \\\n'
     '    E(MAK_DNS,                  "Host name not resolved")                                       \\\n'
     '    E(MAK_WEB_BLOCKED,          "Request blocked by the browser")                               \\\n'
+    '    E(MAK_HTTP_LATER,           "Server asked to send the request again (408 or 425)")          \\\n'
 )
 
 TLS_LOOP = (
@@ -166,8 +178,30 @@ HTTP_RECONNECT_NEW = (
     '    case AVERROR_MAK_TLS_VERIFY:\n'
     '        return 0;\n'
     '\n'
+    '    case AVERROR_MAK_HTTP_LATER:\n'
     '    case AVERROR_HTTP_BAD_REQUEST:\n'
 )
+
+HTTP_STATUS = '        case 429: return AVERROR_HTTP_TOO_MANY_REQUESTS;\n'
+
+HTTP_STATUS_NEW = HTTP_STATUS + (
+    '        // ' + MARKER + ': the same request may work later.\n'
+    '        case 408:\n'
+    '        case 425: return AVERROR_MAK_HTTP_LATER;\n'
+)
+
+TLS_HOST = (
+    '        struct addrinfo hints = { .ai_flags = AI_NUMERICHOST }, *ai = NULL;\n'
+    '        int is_numeric_host = !getaddrinfo(s->host, NULL, &hints, &ai);\n'
+)
+
+TLS_HOST_NEW = (
+    '        // ' + MARKER + ': the dot of a fully qualified name is no part of\n'
+    '        // the name in a certificate, nor in the SNI.\n'
+    '        size_t mak_len = strlen(s->host);\n'
+    '        if (mak_len > 1 && s->host[mak_len - 1] == \'.\')\n'
+    '            s->host[mak_len - 1] = 0;\n'
+) + TLS_HOST
 
 
 def apply(p):
@@ -176,12 +210,16 @@ def apply(p):
     p.edits(TLS, [
         ('print_ssl_error queue', TLS_LOOP, TLS_LOOP_NEW),
         ('print_ssl_error return', TLS_RETURN, TLS_RETURN_NEW),
+        ('tls_open host', TLS_HOST, TLS_HOST_NEW),
     ])
     p.edits(TCP, [
         ('tcp_open getaddrinfo', TCP_RESOLVE, TCP_RESOLVE_NEW),
         ('tcp_open connect', TCP_CONNECT, TCP_CONNECT_NEW),
     ])
-    p.edits(HTTP, [('http_should_reconnect', HTTP_RECONNECT, HTTP_RECONNECT_NEW)])
+    p.edits(HTTP, [
+        ('http_should_reconnect', HTTP_RECONNECT, HTTP_RECONNECT_NEW),
+        ('ff_http_averror', HTTP_STATUS, HTTP_STATUS_NEW),
+    ])
 
 
 anchor.main(apply, 'patch_ffmpeg_open_errors', marker=MARKER,

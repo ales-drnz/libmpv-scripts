@@ -415,6 +415,10 @@ static int http_error(int status)
     case 403: return AVERROR_HTTP_FORBIDDEN;
     case 404: return AVERROR_HTTP_NOT_FOUND;
     case 429: return AVERROR_HTTP_TOO_MANY_REQUESTS;
+#ifdef AVERROR_MAK_HTTP_LATER
+    case 408:
+    case 425: return AVERROR_MAK_HTTP_LATER;
+#endif
     }
     if (status >= 500)
         return AVERROR_HTTP_SERVER_ERROR;

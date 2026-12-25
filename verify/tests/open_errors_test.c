@@ -26,10 +26,17 @@
 //             the network (V2; those codes mean a file that may not be read
 //             or a bad argument to the caller, so mpv took them for a login
 //             refused or a bad file).
+//   later     http:// answered 408 and 425: AVERROR_MAK_HTTP_LATER (V3; one
+//             of the other 4XX before, a wrong file for mpv).
+//   dot       https:// to localhost. (with the final dot) and to localhost,
+//             whose certificate the test trusts: both open (V3; OpenSSL
+//             refuses the name with the dot, and the open failed).
 // The text of av_strerror() names each new code.
 //
 // Usage: open_errors_test <mode> <port of the TLS server> <closed port>
-//        <a certificate the server does not have>
+//        <a certificate the server does not have> <its own certificate>
+//        <port of slow_http.py>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,6 +55,22 @@
 #ifndef AVERROR_MAK_DNS
 #define AVERROR_MAK_DNS FFERRTAG(0xF8, 'D', 'N', 'S')
 #endif
+
+#ifndef AVERROR_MAK_HTTP_LATER
+#define AVERROR_MAK_HTTP_LATER FFERRTAG(0xF8, 'L', 'T', 'R')
+#endif
+
+// The two tables that class a code: of a file that failed to open, in mpv,
+// and of a segment, in the HLS and DASH demuxers. The first comes with the
+// function that fills the parameters of a demuxer, which needs these.
+struct mp_cancel;
+struct demuxer_params { int mak_open_error, mak_open_cause; long long mak_open_retry_after; bool mak_open_nested; };
+struct stream_info { const char *name; };
+struct stream { const struct stream_info *info; const char *mime_type; int mak_read_err; long long mak_retry_after; };
+static bool mp_cancel_test(struct mp_cancel *c) { return c != NULL; }
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "../../patches/mpv/shared/open_error/open_cause_insert.c"
+#include "../../patches/ffmpeg/segment_skips/held_insert.c"
 
 static int fails;
 static void check(int ok, const char *what)
@@ -105,9 +128,9 @@ static int open_url(const char *url, int retry, double *secs)
 
 int main(int argc, char **argv)
 {
-    if (argc < 5) {
-        fprintf(stderr, "usage: open_errors_test tls|https|dns|dns-reconnect|refused|denied <tls port> <closed port>"
-                " <other certificate>\n");
+    if (argc < 7) {
+        fprintf(stderr, "usage: open_errors_test tls|https|dns|dns-reconnect|refused|denied|later|dot <tls port> <closed port>"
+                " <other certificate> <its certificate> <http port>\n");
         return 2;
     }
     const char *mode = argv[1];
@@ -149,6 +172,27 @@ int main(int argc, char **argv)
             snprintf(e, sizeof e, "denied with %s: AVERROR(ENETUNREACH)", strerror(codes[n]));
             check(r == AVERROR(ENETUNREACH), e);
         }
+    } else if (!strcmp(mode, "later")) {
+        static const int codes[] = {408, 425};
+        for (int n = 0; n < 2; n++) {
+            snprintf(url, sizeof url, "http://127.0.0.1:%s/s%d", argv[6], codes[n]);
+            r = open_url(url, 0, &secs);
+            snprintf(e, sizeof e, "%d: AVERROR_MAK_HTTP_LATER", codes[n]);
+            check(r == AVERROR_MAK_HTTP_LATER, e);
+            snprintf(e, sizeof e, "%d: the cause is the network (%d)", codes[n],
+                     mak_open_cause(r, true, false));
+            check(mak_open_cause(r, true, false) == MAK_OPEN_CAUSE_NETWORK, e);
+            snprintf(e, sizeof e, "%d: a segment waits for it", codes[n]);
+            check(mak_segment_held(r, 1) == 1, e);
+        }
+        av_strerror(AVERROR_MAK_HTTP_LATER, e, sizeof e);
+        check(!strncmp(e, "Server asked to send the request again", 38), "its text");
+    } else if (!strcmp(mode, "dot")) {
+        other_ca = argv[5];
+        snprintf(url, sizeof url, "https://localhost:%d/", tls);
+        check(open_url(url, 0, &secs) >= 0, "localhost opens");
+        snprintf(url, sizeof url, "https://localhost.:%d/", tls);
+        check(open_url(url, 0, &secs) >= 0, "localhost. opens");
     } else if (!strcmp(mode, "refused")) {
         snprintf(url, sizeof url, "http://127.0.0.1:%d/a.flac", closed);
         r = open_url(url, 0, &secs);

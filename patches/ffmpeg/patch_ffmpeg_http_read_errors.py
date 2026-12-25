@@ -110,7 +110,14 @@ reply (the network gone) http_code kept the 200 of the first request, which
 a server that hides its size gives also to a range from 0, and the cut file
 ended as complete. It is cleared before the resume.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V9 in every inserted hunk.
+V10 (libmpv-r33) ends a compressed body that zlib refuses (corrupt gzip, raw
+deflate) with AVERROR_INVALIDDATA. http.c logged the error of inflate() and
+returned 0 bytes, without an end: the caller read again, for ever, and the
+open of the file never ended. The bytes decoded before the error are given
+first. A read that gives no byte yet (only the header of the gzip came) goes on
+with the next bytes, and the end of the compressed data is the end of the body.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V10 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -123,7 +130,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V9'
+MARKER = 'MAK_HTTP_READ_ERRORS_V10'
 
 HTTP = 'libavformat/http.c'
 
@@ -363,6 +370,9 @@ READ_STREAM_NEW = (
     '    return err == AVERROR_HTTP_BAD_REQUEST || err == AVERROR_HTTP_UNAUTHORIZED ||\n'
     '           err == AVERROR_HTTP_FORBIDDEN || err == AVERROR_HTTP_NOT_FOUND ||\n'
     '           err == AVERROR_HTTP_TOO_MANY_REQUESTS || err == AVERROR_HTTP_OTHER_4XX ||\n'
+    '#ifdef AVERROR_MAK_HTTP_LATER\n'
+    '           err == AVERROR_MAK_HTTP_LATER ||\n'
+    '#endif\n'
     '           err == AVERROR_HTTP_SERVER_ERROR;\n'
     '}\n'
     '\n'
@@ -378,8 +388,41 @@ READ_STREAM_NEW = (
 ) + READ_STREAM
 
 
+INFLATE_READ = (
+    '    if (s->inflate_stream.avail_in == 0) {\n'
+    '        int read = http_buf_read(h, s->inflate_buffer, DECOMPRESS_BUF_SIZE);\n'
+)
+
+INFLATE_READ_NEW = (
+    'mak_more: /* ' + MARKER + ' */\n'
+) + INFLATE_READ
+
+INFLATE_END = (
+    '               ret, s->inflate_stream.msg);\n'
+    '\n'
+    '    return size - s->inflate_stream.avail_out;\n'
+)
+
+INFLATE_END_NEW = (
+    '               ret, s->inflate_stream.msg);\n'
+    '\n'
+    '    /* ' + MARKER + ': a read that gives nothing is the end of the\n'
+    '     * compressed data, an error, or needs more of it. */\n'
+    '    if (size > 0 && s->inflate_stream.avail_out == size) {\n'
+    '        if (ret == Z_STREAM_END)\n'
+    '            return AVERROR_EOF;\n'
+    '        if ((ret != Z_OK && ret != Z_BUF_ERROR) || s->inflate_stream.avail_in)\n'
+    '            return AVERROR_INVALIDDATA;\n'
+    '        goto mak_more;\n'
+    '    }\n'
+    '    return size - s->inflate_stream.avail_out;\n'
+)
+
+
 def apply(p):
     p.edits(HTTP, [
+        ('http_buf_read_compressed reads on', INFLATE_READ, INFLATE_READ_NEW),
+        ('http_buf_read_compressed ends', INFLATE_END, INFLATE_END_NEW),
         ('options mak_retry_after', OPTION, OPTION_NEW),
         ('http_read_header clears retry_after', HEADER, HEADER_NEW),
         ('http_open leaves the Retry-After', OPEN_FAIL, OPEN_FAIL_NEW),

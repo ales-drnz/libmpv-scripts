@@ -104,6 +104,14 @@
 //                 503 left chunksize unset).
 //                 Every http, chunked and ranged mode checks the bytes read
 //                 against data.bin.
+//   gzip-ok       data.bin sent as gzip: every byte, then AVERROR_EOF.
+//   gzip-header   the same, its first 10 bytes sent alone: they give no
+//                 data yet, and the read goes on with the next ones.
+//   gzip-bad, gzip-raw  gzip data that is invalid from its start, and deflate
+//                 with no header: AVERROR_INVALIDDATA with no byte (V10;
+//                 upstream gives 0 bytes on every read, without an end).
+//   gzip-mid      gzip data that is invalid from half of the file on: the
+//                 bytes up to there, then AVERROR_INVALIDDATA (V10).
 //   hls-ok        hls.m3u8 (4 s of AAC in 1 s segments) to its end: the
 //                 skipped_segments option of the demuxer reads 0
 //                 (patch_ffmpeg_segment_skips.py; upstream has no option).
@@ -224,7 +232,8 @@ static int read_all(const char *url, int multiple_requests, int64_t seek_at, int
     if (r < 0)
         return r;
     unsigned char buf[16384];
-    for (;;) {
+    // A reading that gives nothing 1000 times has no end.
+    for (int empty = 0; empty < 1000;) {
         int64_t pos = avio_tell(io);
         int want = sizeof buf;
         if (seek_to > 0 && pos < seek_at && seek_at - pos < want)
@@ -232,6 +241,7 @@ static int read_all(const char *url, int multiple_requests, int64_t seek_at, int
         r = avio_read_partial(io, buf, want);
         if (r < 0)
             break;
+        empty = r ? 0 : empty + 1;
         compare(pos, buf, r);
         *bytes += r;
         if (seek_to > 0 && pos + r == seek_at) {
@@ -387,7 +397,7 @@ int main(int argc, char **argv)
     av_log_set_level(AV_LOG_WARNING);
 
     if (!strncmp(mode, "http-", 5) || !strncmp(mode, "chunked-", 8) ||
-        !strncmp(mode, "ranged-", 7)) {
+        !strncmp(mode, "ranged-", 7) || !strncmp(mode, "gzip-", 5)) {
         int64_t bytes, retry_after, open_after;
         int seek = !strcmp(mode, "ranged-seek");
         snprintf(url, sizeof url, "http://127.0.0.1:%s/data.bin", argv[2]);
@@ -430,6 +440,15 @@ int main(int argc, char **argv)
                          "1 s first (%.2f s)", took);
                 check(took >= 0.9, msg);
             }
+        } else if (!strcmp(mode, "gzip-bad") || !strcmp(mode, "gzip-raw") ||
+                   !strcmp(mode, "gzip-mid")) {
+            int64_t want = strcmp(mode, "gzip-mid") ? 0 : 233287;
+            snprintf(msg, sizeof msg, "the invalid data ends the reading (%s)",
+                     r < 0 ? av_err2str(r) : "no end");
+            check(r == AVERROR_INVALIDDATA, msg);
+            snprintf(msg, sizeof msg, "the bytes before it (%lld of %lld)", (long long)bytes,
+                     (long long)want);
+            check(bytes == want, msg);
         } else if (!strcmp(mode, "http-gone")) {
             snprintf(msg, sizeof msg, "the cut body ends with the 404 of the file gone (%s)",
                      av_err2str(r));

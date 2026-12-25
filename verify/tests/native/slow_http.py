@@ -79,9 +79,15 @@ with Content-Length 0 (a download cut short for good). The options:
                   request for /up: the response from the start goes on, a
                   seek of the client fails
 
+  gzip=<what>     every file is sent with Content-Encoding: gzip, without
+                  Content-Length: ok, header (its first 10 bytes, then the
+                  rest 0.2 s later), bad (the data after that header is
+                  invalid), mid (invalid from half of the file on), raw (a
+                  deflate stream with no gzip or zlib header)
+
 A range that starts at or past the end of the file gets 416.
 """
-import http.server, os, socket, struct, sys, time, re
+import http.server, os, socket, struct, sys, time, re, zlib
 ROOT, PORT, RATE = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 CUT = 0
 OPTS = {}
@@ -170,6 +176,9 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
             return
         size = os.path.getsize(p)
+        if 'gzip' in OPTS:
+            self.send_gzip(p, OPTS['gzip'])
+            return
         if name == OPTS.get('badchunk'):
             self.send_badchunk(p, size)
             return
@@ -302,6 +311,27 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b'0\r\n\r\n')
             except (BrokenPipeError, ConnectionResetError):
                 pass
+    def send_gzip(self, p, what):
+        with open(p, 'rb') as f:
+            data = f.read()
+        half = len(data) // 2
+        c = zlib.compressobj(6, zlib.DEFLATED, -15 if what == 'raw' else 31)
+        body = c.compress(data[:half]) + c.flush(zlib.Z_FULL_FLUSH)
+        # A block of type 3 does not exist: inflate() fails on it.
+        body = body[:10] + b'\xff' * 4096 if what == 'bad' else \
+            body + b'\xff' * 4096 if what == 'mid' else body + c.compress(data[half:]) + c.flush()
+        sys.stderr.write(f'GET {self.path} gzip {what}\n')
+        self.close_connection = True
+        self.send_response(200); self.send_header('Content-Encoding', 'gzip'); self.send_header('Connection', 'close')
+        self.send_header('Content-Type', TYPES.get(os.path.splitext(p)[1], 'application/octet-stream'))
+        self.end_headers()
+        try:
+            if what == 'header':
+                self.wfile.write(body[:10]); self.wfile.flush(); time.sleep(0.2)
+                body = body[10:]
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
     def send_badchunk(self, p, size):
         self.protocol_version = 'HTTP/1.1'
         self.close_connection = True
