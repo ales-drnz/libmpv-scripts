@@ -240,6 +240,9 @@ apply_mpv_patches_common() {
   # gapless_tail: an output underrun in the tail of a gapless end no
   # longer leaves that tail unplayed (keep-open parked with it queued).
   _mpv_patch gapless_tail       patch_gapless_tail.py       "$mpv_dir"
+  # end_wakeup: a range cut with end or length before the output's queue is
+  # full starts at once, instead of at the player's next event.
+  _mpv_patch end_wakeup         patch_end_wakeup.py         "$mpv_dir"
   # keep_open_park: keep-open-parked tells the park of keep-open from a
   # pause of the client in the tail, which pauses at once instead of
   # draining the output first.

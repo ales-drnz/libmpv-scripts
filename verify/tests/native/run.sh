@@ -180,6 +180,7 @@ CASES=(
   "tsan tap_tsan_test - - rearm race"
   "unit pull_pause_tail_test - - hold mid reset"
   "lib pcm_loop_test playback - file late ab next abnext off afdrop"
+  "lib end_wakeup_test readerror - end length"
   "lib chapter_list_test playback - meta index observe kit same"
   "lib playlist_no_current_test playback - prev next playing"
   "lib seek_while_loading_test playback - abs rel percent start startabs relpct none idle"
