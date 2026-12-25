@@ -104,6 +104,7 @@ SHARED = [
     'patch_seek_while_loading.py',
     'patch_fd_pread.py', 'patch_af_command_args.py',
     'patch_read_error.py', 'patch_open_error.py', 'patch_gapless_chain.py',
+    'patch_gapless_range.py',
     'patch_network_hold.py',
 ]
 audio_only = (ROOT / 'scripts/shared/_patches.sh').read_text()

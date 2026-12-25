@@ -287,6 +287,13 @@ apply_mpv_patches_common() {
   # hold back, go on from one file to the next of a gapless change, so a
   # stateful filter (equalizer, limiter, afir) no longer clicks at the join.
   _mpv_patch gapless_chain      patch_gapless_chain.py      "$mpv_dir"
+  # gapless_range: the same for entries cut with end and start, cut before the
+  # filters at a gapless change. Its anchors live in gapless_chain's output.
+  if patch_on gapless_chain; then
+    _mpv_patch gapless_range    patch_gapless_range.py      "$mpv_dir"
+  elif patch_on gapless_range; then
+    warn "Skipping gapless_range: it requires gapless_chain (disabled)"
+  fi
   # network_hold: with network-hold on, a read error holds the file at the
   # end of what it read, and a failed open for the network holds the
   # playlist, instead of the next entry. Needs read_error and open_error.
