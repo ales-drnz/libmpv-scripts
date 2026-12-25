@@ -83,11 +83,14 @@ with Content-Length 0 (a download cut short for good). The options:
                   Content-Length: ok, header (its first 10 bytes, then the
                   rest 0.2 s later), bad (the data after that header is
                   invalid), mid (invalid from half of the file on), raw (a
-                  deflate stream with no gzip or zlib header)
+                  deflate stream with no gzip or zlib header), members (a
+                  gzip of three members), trailing (zeros after the gzip),
+                  ranges (with Content-Length, and at most 64 KiB in a 206,
+                  whatever the range asked for), rangedmembers (both)
 
 A range that starts at or past the end of the file gets 416.
 """
-import http.server, os, socket, struct, sys, time, re, zlib
+import gzip, http.server, os, socket, struct, sys, time, re, zlib
 ROOT, PORT, RATE = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 CUT = 0
 OPTS = {}
@@ -320,6 +323,31 @@ class H(http.server.BaseHTTPRequestHandler):
         # A block of type 3 does not exist: inflate() fails on it.
         body = body[:10] + b'\xff' * 4096 if what == 'bad' else \
             body + b'\xff' * 4096 if what == 'mid' else body + c.compress(data[half:]) + c.flush()
+        if what in ('members', 'rangedmembers'):
+            third = len(data) // 3
+            body = b''.join(gzip.compress(d, 6, mtime=0) for d in
+                            (data[:third], data[third:2 * third], data[2 * third:]))
+        elif what == 'trailing':
+            body += bytes(1000)
+        if what.startswith('ranged') or what == 'ranges':
+            m = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', 'bytes=0-'))
+            start = int(m.group(1))
+            end = min(int(m.group(2) or len(body)), start + 65535, len(body) - 1)
+            sys.stderr.write(f'GET {self.path} gzip {what} range={start}-{end} of {len(body)}\n')
+            if start >= len(body):
+                self.send_response(416); self.send_header('Content-Range', f'bytes */{len(body)}')
+                self.send_header('Content-Length', '0'); self.end_headers()
+                return
+            self.send_response(206); self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Content-Range', f'bytes {start}-{end}/{len(body)}')
+            self.send_header('Content-Length', str(end - start + 1)); self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Type', TYPES.get(os.path.splitext(p)[1], 'application/octet-stream'))
+            self.end_headers()
+            try:
+                self.wfile.write(body[start:end + 1])
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         sys.stderr.write(f'GET {self.path} gzip {what}\n')
         self.close_connection = True
         self.send_response(200); self.send_header('Content-Encoding', 'gzip'); self.send_header('Connection', 'close')

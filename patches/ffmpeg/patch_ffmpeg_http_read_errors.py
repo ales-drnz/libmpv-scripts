@@ -115,9 +115,18 @@ deflate) with AVERROR_INVALIDDATA. http.c logged the error of inflate() and
 returned 0 bytes, without an end: the caller read again, for ever, and the
 open of the file never ended. The bytes decoded before the error are given
 first. A read that gives no byte yet (only the header of the gzip came) goes on
-with the next bytes, and the end of the compressed data is the end of the body.
+with the next bytes.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V10 in every inserted hunk.
+V11 (libmpv-r34) reads two more compressed bodies whole. A server that answers
+with a part of the file at a time (206, a range shorter than the one asked
+for) ends each part with EAGAIN; for a plain body http_read_stream() asks for
+the next part there, and a compressed one gave EAGAIN to the caller on every
+read, for ever. The next part is asked for in the same way, and goes on in the
+inflate() of the one before it. And a gzip made of several members (RFC 1952,
+2.2) is the audio of all of them: it ended after the first one. What follows a
+member and is no other member is ignored, as gzip does.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V11 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -130,7 +139,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V10'
+MARKER = 'MAK_HTTP_READ_ERRORS_V11'
 
 HTTP = 'libavformat/http.c'
 
@@ -279,6 +288,10 @@ CONTEXT = (
 CONTEXT_NEW = CONTEXT + (
     '    int mak_closed; /* ' + MARKER + ': the last read of the body of unknown\n'
     '                     * size ended with a close, not with an error */\n'
+    '    int mak_next_part; /* ' + MARKER + ': the request is for the next part of a\n'
+    '                        * compressed body, which goes on in inflate_stream */\n'
+    '    int mak_next_member; /* ' + MARKER + ': inflate_stream is at what follows\n'
+    '                          * a gzip member */\n'
 )
 
 BUF_START = (
@@ -395,7 +408,37 @@ INFLATE_READ = (
 
 INFLATE_READ_NEW = (
     'mak_more: /* ' + MARKER + ' */\n'
-) + INFLATE_READ
+) + INFLATE_READ + (
+    '        /* ' + MARKER + ': the end of the part of the body that the server\n'
+    '         * gave: ask for the next one, as http_read_stream() does. */\n'
+    '        if (read == AVERROR(EAGAIN)) {\n'
+    '            AVDictionary *options = NULL;\n'
+    '            if (s->willclose)\n'
+    '                ffurl_closep(&s->hd);\n'
+    '            s->initial_requests = 0;\n'
+    '            s->mak_next_part = 1;\n'
+    '            read = http_open_cnx(h, &options);\n'
+    '            s->mak_next_part = 0;\n'
+    '            av_dict_free(&options);\n'
+    '            if (read >= 0) {\n'
+    '                s->compressed = 1;\n'
+    '                goto mak_more;\n'
+    '            }\n'
+    '        }\n'
+)
+
+INFLATE_INIT = (
+    '        s->compressed = 1;\n'
+    '        inflateEnd(&s->inflate_stream);\n'
+)
+
+INFLATE_INIT_NEW = (
+    '        s->compressed = 1;\n'
+    '        if (s->mak_next_part) /* ' + MARKER + ' */\n'
+    '            return 0;\n'
+    '        s->mak_next_member = 0;\n'
+    '        inflateEnd(&s->inflate_stream);\n'
+)
 
 INFLATE_END = (
     '               ret, s->inflate_stream.msg);\n'
@@ -409,8 +452,15 @@ INFLATE_END_NEW = (
     '    /* ' + MARKER + ': a read that gives nothing is the end of the\n'
     '     * compressed data, an error, or needs more of it. */\n'
     '    if (size > 0 && s->inflate_stream.avail_out == size) {\n'
-    '        if (ret == Z_STREAM_END)\n'
+    '        /* the magic of a member is refused: no other member follows */\n'
+    '        if (ret == Z_DATA_ERROR && s->mak_next_member && s->inflate_stream.total_in <= 2)\n'
     '            return AVERROR_EOF;\n'
+    '        if (ret == Z_STREAM_END) {\n'
+    '            if (inflateReset(&s->inflate_stream) != Z_OK)\n'
+    '                return AVERROR_EOF;\n'
+    '            s->mak_next_member = 1;\n'
+    '            goto mak_more;\n'
+    '        }\n'
     '        if ((ret != Z_OK && ret != Z_BUF_ERROR) || s->inflate_stream.avail_in)\n'
     '            return AVERROR_INVALIDDATA;\n'
     '        goto mak_more;\n'
@@ -422,6 +472,7 @@ INFLATE_END_NEW = (
 def apply(p):
     p.edits(HTTP, [
         ('http_buf_read_compressed reads on', INFLATE_READ, INFLATE_READ_NEW),
+        ('parse_content_encoding goes on', INFLATE_INIT, INFLATE_INIT_NEW),
         ('http_buf_read_compressed ends', INFLATE_END, INFLATE_END_NEW),
         ('options mak_retry_after', OPTION, OPTION_NEW),
         ('http_read_header clears retry_after', HEADER, HEADER_NEW),

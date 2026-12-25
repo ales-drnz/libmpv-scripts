@@ -112,6 +112,12 @@
 //                 upstream gives 0 bytes on every read, without an end).
 //   gzip-mid      gzip data that is invalid from half of the file on: the
 //                 bytes up to there, then AVERROR_INVALIDDATA (V10).
+//   gzip-members  data.bin as three gzip members, one after the other: every
+//                 byte (V11; upstream stops after the first one).
+//   gzip-trailing zeros after the gzip: every byte, then AVERROR_EOF.
+//   gzip-ranges   a server that gives 64 KiB of the gzip a request: every
+//                 byte (V11; upstream returns EAGAIN for ever at the end of
+//                 the first range). gzip-rangedmembers: both.
 //   hls-ok        hls.m3u8 (4 s of AAC in 1 s segments) to its end: the
 //                 skipped_segments option of the demuxer reads 0
 //                 (patch_ffmpeg_segment_skips.py; upstream has no option).
