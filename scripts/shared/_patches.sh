@@ -247,6 +247,9 @@ apply_mpv_patches_common() {
   # pause of the client in the tail, which pauses at once instead of
   # draining the output first.
   _mpv_patch keep_open_park     patch_keep_open_park.py     "$mpv_dir"
+  # entry_tail: the end of a file is heard also when the next entry has a
+  # start, or does not open.
+  _mpv_patch entry_tail         patch_entry_tail.py         "$mpv_dir"
   _mpv_patch lavfi_eof_passthrough patch_lavfi_eof_passthrough.py "$mpv_dir"
   _mpv_patch hotplug_core_thread patch_hotplug_core_thread.py "$mpv_dir"
   _mpv_patch playlist_prev_dos_path patch_playlist_prev_dos_path.py "$mpv_dir"

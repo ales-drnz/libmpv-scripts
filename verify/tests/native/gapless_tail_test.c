@@ -27,6 +27,13 @@
 //   tap        audio-tap-frames in the tail, in real time: each slice ends
 //              where the output plays, not at the end of the track (red on
 //              r31, where a spectrum of a stage jumped 0.4 s ahead)
+//   start      two entries in real time, the second with start=: the end of
+//              the first is heard, so the two last 2 s (patch_entry_tail.py;
+//              red on r32: 1.7 s, the seek emptied the output)
+//   failed     the second entry is a missing file: the first still lasts 1 s
+//              (red on r32: 0.7 s)
+//   skip       playlist-next in the first entry of start leaves it at once
+//              (control)
 #include <stdlib.h>
 
 #include "playback_test.h"
@@ -105,6 +112,24 @@ static void check_tap(mpv_handle *h, struct pb_ev *ev, double end)
     }
 }
 
+// The time from the start of the first entry to idle, in real time: never
+// under the time of the music, unless some of it was dropped.
+static void check_time(mpv_handle *h, struct pb_ev *ev, double want, int skip)
+{
+    mt_wait_until(10, mt_str_is(h, "core-idle", "no"), pb_pump(h, 1, ev));
+    double t0 = mt_now();
+    if (skip) {
+        pb_pump(h, 300, ev);
+        mt_cmd(h, "playlist-next", NULL, NULL, NULL);
+    }
+    mt_check(wait_end(h, ev) == 2, "the playlist ended in idle");
+    double took = mt_now() - t0;
+    if (!skip)
+        mt_check(took > want - 0.05, "%.3f s for %.3f s of music", took, want);
+    else if (mt_real_time("the skip"))
+        mt_check(took < want + 0.25, "%.3f s, %.3f after the skip at 0.3", took, want);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -113,8 +138,10 @@ int main(int argc, char **argv)
     int m_park = !strcmp(mode, "park"), m_gyes = !strcmp(mode, "gyes"),
         m_last = !strcmp(mode, "last"), m_idle = !strcmp(mode, "idle"),
         m_nogap = !strcmp(mode, "nogapless"), m_rt = !strcmp(mode, "realtime"),
-        m_pull = !strcmp(mode, "pull"), m_tap = !strcmp(mode, "tap");
-    if (!(m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
+        m_pull = !strcmp(mode, "pull"), m_tap = !strcmp(mode, "tap"),
+        m_start = !strcmp(mode, "start"), m_failed = !strcmp(mode, "failed"),
+        m_skip = !strcmp(mode, "skip"), m_time = m_start || m_failed || m_skip;
+    if (!(m_time || m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
         printf("unknown mode %s\n", mode);
         return 2;
     }
@@ -126,9 +153,9 @@ int main(int argc, char **argv)
     mpv_handle *h = pb_create();
     if (m_pull)
         mpv_set_option_string(h, "ao", "sdl");
-    mpv_set_option_string(h, "keep-open", m_idle ? "no" : "yes");
+    mpv_set_option_string(h, "keep-open", m_idle || m_time ? "no" : "yes");
     mpv_set_option_string(h, "idle", "yes");
-    mpv_set_option_string(h, "ao-null-speed", m_rt || m_pull || m_tap ? "1" : "5");
+    mpv_set_option_string(h, "ao-null-speed", m_rt || m_pull || m_tap || m_time ? "1" : "5");
     if (m_gyes)
         mpv_set_option_string(h, "gapless-audio", "yes");
     if (m_nogap)
@@ -142,6 +169,17 @@ int main(int argc, char **argv)
     mpv_request_log_messages(h, "v");
     struct pb_ev ev = {.end_reason = -1,
                        .needle = {"draining left over audio", NULL}};
+
+    if (m_time) {
+        const char *a[] = {"loadfile", path, "replace", "-1", "end=1", NULL};
+        const char *b[] = {"loadfile", m_failed ? "/mak-missing.flac" : path, "append", "-1",
+                           "start=3,end=4", NULL};
+        mpv_command(h, a);
+        mpv_command(h, b);
+        check_time(h, &ev, m_failed ? 1 : m_skip ? 1.3 : 2, m_skip);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
 
     double end = 2;
     if (m_last || m_idle) {
