@@ -118,6 +118,9 @@
 //   gzip-ranges   a server that gives 64 KiB of the gzip a request: every
 //                 byte (V11; upstream returns EAGAIN for ever at the end of
 //                 the first range). gzip-rangedmembers: both.
+//   gzip-seek     gzip-ranges with a seek back after 300000 bytes: refused,
+//                 and the reading goes on to the last byte (V11; upstream
+//                 asked for that offset of the compressed data).
 //   hls-ok        hls.m3u8 (4 s of AAC in 1 s segments) to its end: the
 //                 skipped_segments option of the demuxer reads 0
 //                 (patch_ffmpeg_segment_skips.py; upstream has no option).
@@ -405,10 +408,11 @@ int main(int argc, char **argv)
     if (!strncmp(mode, "http-", 5) || !strncmp(mode, "chunked-", 8) ||
         !strncmp(mode, "ranged-", 7) || !strncmp(mode, "gzip-", 5)) {
         int64_t bytes, retry_after, open_after;
-        int seek = !strcmp(mode, "ranged-seek");
+        int seek = !strcmp(mode, "ranged-seek"), back = !strcmp(mode, "gzip-seek");
         snprintf(url, sizeof url, "http://127.0.0.1:%s/data.bin", argv[2]);
         int64_t t0 = av_gettime_relative();
-        int r = read_all(url, !strcmp(mode, "ranged-ok"), seek ? 20000 : 0, seek ? 400000 : 0,
+        int r = read_all(url, !strcmp(mode, "ranged-ok"), seek ? 20000 : back ? 300000 : 0,
+                         seek ? 400000 : back ? 100 : 0,
                          &bytes, &retry_after, &open_after);
         double took = (av_gettime_relative() - t0) / 1e6;
         printf("read %lld bytes, ended with %s\n", (long long)bytes, av_err2str(r));

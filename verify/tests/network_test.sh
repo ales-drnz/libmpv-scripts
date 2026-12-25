@@ -103,7 +103,7 @@ CASES=(
   "editlist_test fmp4 dash"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
-  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
+  "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -429,6 +429,7 @@ read_errors_mode() {
     ranged-mid) opts=(233287 chunked ranges) ;;
     ranged-resume) opts=(233287 chunked ranges resume) ;;
     ranged-ok|ranged-seek) opts=(chunked ranges) ;;
+    gzip-seek) opts=(gzip=ranges) ;;
     gzip-*) opts=("gzip=${m#gzip-}") ;;
     hls-404) opts=(missing=seg2.ts) ;;
     hls-badchunk) opts=(badchunk=seg2.ts) ;;

@@ -124,7 +124,12 @@ the next part there, and a compressed one gave EAGAIN to the caller on every
 read, for ever. The next part is asked for in the same way, and goes on in the
 inflate() of the one before it. And a gzip made of several members (RFC 1952,
 2.2) is the audio of all of them: it ended after the first one. What follows a
-member and is no other member is ignored, as gzip does.
+member and is no other member is ignored, as gzip does. A compressed body
+cannot be seeked: a range counts the compressed bytes, and the caller asks for
+one of the bytes decoded. A server with Range support had it seekable, and a
+seek (WAV and FLAC do one as they start) read the middle of the gzip. And a
+seek refused in a body that cannot be seeked leaves the position alone: the
+next part was asked for from the offset of that seek.
 
 MARKER-guarded: MAK_HTTP_READ_ERRORS_V11 in every inserted hunk.
 
@@ -427,6 +432,31 @@ INFLATE_READ_NEW = (
     '        }\n'
 )
 
+SEEKABLE = (
+    '    if (h->is_streamed)\n'
+    '        s->initial_requests = 0; /* unable to use partial requests */\n'
+)
+
+SEEKABLE_NEW = (
+    '#if CONFIG_ZLIB\n'
+    '    if (s->compressed) /* ' + MARKER + ' */\n'
+    '        h->is_streamed = 1;\n'
+    '#endif\n'
+) + SEEKABLE
+
+SEEK_REFUSED = (
+    '    s->off = off;\n'
+    '\n'
+    '    if (s->off && h->is_streamed)\n'
+    '        return AVERROR(ENOSYS);\n'
+)
+
+SEEK_REFUSED_NEW = (
+    '    if (off && h->is_streamed) /* ' + MARKER + ': before off is set */\n'
+    '        return AVERROR(ENOSYS);\n'
+    '    s->off = off;\n'
+)
+
 INFLATE_INIT = (
     '        s->compressed = 1;\n'
     '        inflateEnd(&s->inflate_stream);\n'
@@ -472,6 +502,8 @@ INFLATE_END_NEW = (
 def apply(p):
     p.edits(HTTP, [
         ('http_buf_read_compressed reads on', INFLATE_READ, INFLATE_READ_NEW),
+        ('http_read_header, no seek in a compressed body', SEEKABLE, SEEKABLE_NEW),
+        ('http_seek_internal refuses', SEEK_REFUSED, SEEK_REFUSED_NEW),
         ('parse_content_encoding goes on', INFLATE_INIT, INFLATE_INIT_NEW),
         ('http_buf_read_compressed ends', INFLATE_END, INFLATE_END_NEW),
         ('options mak_retry_after', OPTION, OPTION_NEW),
