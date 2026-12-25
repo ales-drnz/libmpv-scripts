@@ -49,6 +49,25 @@ static int wait_str(mpv_handle *h, const char *name, const char *want,
     return mt_str_is(h, name, want);
 }
 
+// Seeks to [to] and waits until playback restarts there. Returns whether it
+// did: from then on, a park is a new one. Its "no" in between cannot be
+// polled for: the core parks again as soon as it finds nothing to play.
+static int seek_restarts(mpv_handle *h, const char *to, struct pb_ev *ev)
+{
+    pb_pump(h, 0, ev);
+    mt_cmd(h, "seek", to, "absolute", NULL);
+    double t0 = mt_now();
+    int sought = 0;
+    while (mt_now() - t0 < mt_ceil(2)) {
+        mpv_event *e = mpv_wait_event(h, 0.05);
+        if (e->event_id == MPV_EVENT_SEEK)
+            sought = 1;
+        if (sought && e->event_id == MPV_EVENT_PLAYBACK_RESTART)
+            return 1;
+    }
+    return 0;
+}
+
 // keep-open=no, the file ends with the tail playing and [hook] runs: a
 // pause there, then the core goes idle. The tail plays before the output
 // closes: idle comes no sooner than the tail took to play.
@@ -215,9 +234,7 @@ int main(int argc, char **argv)
         mt_check(wait_str(h, "keep-open-parked", "yes", 3, &ev),
                  "the resume plays them, then keep-open parks");
         // To the end itself: nothing left, a park again while paused.
-        mt_cmd(h, "seek", "2", "absolute", NULL);
-        mt_check(wait_str(h, "keep-open-parked", "no", 2, &ev),
-                 "the seek to the end leaves the park");
+        mt_check(seek_restarts(h, "2", &ev), "the seek to the end is made");
         mt_check(wait_str(h, "keep-open-parked", "yes", 3, &ev),
                  "landed on the end, paused, it parks again");
         mt_check(mt_str_is(h, "pause", "yes"), "still paused");
