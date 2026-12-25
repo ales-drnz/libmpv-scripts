@@ -1,3 +1,19 @@
+## [0.5.3] - 25-12-2026
+
+**Changed**
+- The libraries say `mpv v0.42.0+r33`, on the mpv, the FFmpeg and the other libraries of r32.
+
+**Fixed**
+- The end of a file is heard when the next entry has a `start` or does not open, where up to 0.35 seconds were lost. Patch `entry_tail`.
+- A file cut with `end` or `length` before the output is full starts at once, where it could wait up to a quarter of a second. Patch `end_wakeup`.
+- The waveform and the loudness of a file reach its last samples. Patch `bulk_analysis`.
+- Audio past the length a file declares is in its waveform and its loudness. Patch `bulk_analysis`.
+- The waveform of a live stream rolls when it is turned on while the stream plays. Patch `bulk_analysis`.
+- A compressed HTTP reply with invalid data ends with an error, where the file never finished opening. Patch `http_read_errors`, V10.
+- HTTP 408 and 425 count as the network, not as a wrong file. Patch `open_errors`, V3.
+- An `https` address whose host ends with a dot opens. Patch `open_errors`, V3.
+- `adrc` reads no memory past its last block, and `vibrato` starts from silence. Patch `filter_bounds`, V2.
+
 ## [0.5.2] - 24-12-2026
 
 **Added**
