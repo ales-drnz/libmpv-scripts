@@ -264,7 +264,8 @@ in the TUI job of `checks.yml`.
   run only their part, and leave the rest out. The libraries are also
   compared with the last published release on Linux, Windows, macOS and
   Android, on x86_64 and on ARM (`verify/compare`, alone with
-  `[compare only]`). The Android emulators are
+  `[compare only]`), and on Linux with the inventory of the repository
+  (`verify/compare/inventory/linux.txt`). The Android emulators are
   API 24, 29 and 34 on phones, and API 36 on Android TV;
   `.github/diag/android_emulator.sh` runs the integration tests of the
   kit's `test_app` on each. Tizen, webOS, tvOS and OpenHarmony run in

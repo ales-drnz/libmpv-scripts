@@ -864,6 +864,12 @@ jobs:
           python "$tool" jobs kit/test/fixtures cmp/new/manifest.json cmp/jobs
           for side in old new; do python "$tool" dump "$(cat cmp/$side/library)" cmp/jobs "cmp/$side.tsv"; done
           python "$tool" compare cmp/old.tsv cmp/new.tsv verify/compare/expected_changes.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The inventory in the repository
+        if: runner.os == 'Linux'
+        run: python verify/compare/compare_release.py check verify/compare/inventory/linux.txt cmp/new.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Broken libraries fail
+        if: runner.os == 'Linux'
+        run: bash verify/compare/broken_libraries.sh "$(cat cmp/new/library)" cmp/jobs cmp/new.tsv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

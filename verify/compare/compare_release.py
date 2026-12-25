@@ -18,6 +18,13 @@
       when a filter plays nothing, or when HTTPS does and
       played in the old release. What is new is listed and is no failure.
 
+  compare_release.py inventory <dump.tsv> <inventory.txt>
+      keeps what the library has (the lists and the options, one entry a line),
+      without its version and its samples: inventory/linux.txt in the repository.
+  compare_release.py check <inventory.txt> <new.tsv>
+      fails when the library has more or less than the inventory says. A meant
+      change goes in the inventory, so the commit that makes it shows it.
+
 A change that is meant goes in expected_changes.txt with its release and its
 reason: a line there covers that one release.
 """
@@ -55,9 +62,6 @@ GRAPHS = {
     'headphone': 'amovie=short.wav,asplit[l][r];[in][l][r]headphone=map=FL|FR',
     'pan': 'pan=stereo|c0=c0|c1=0.5*c0',
 }
-# FFmpeg reads memory it never wrote in these, so two runs of one library
-# differ too: only the way they end and the bytes are compared.
-UNSTABLE = {'filter vibrato', 'filter adrc', 'filter apsyclip'}
 
 
 # One second for the filters. Not `length=1` on a longer file: mpv does not wake
@@ -242,7 +246,7 @@ def compare(old, new, expected=None):
             added += [f'{key}: {x}' for x in sorted(set(now.split(',')) - set(was.split(',')))]
             if gone:
                 report(key, 'without ' + ', '.join(gone))
-        elif was != now and not (key in UNSTABLE and was.split()[:2] == now.split()[:2]):
+        elif was != now:
             report(key, f'was {was[:200]}, is {now[:200]}')
     added += [key for key in b if key not in a]
     filters = [key for key in b if key.startswith('filter ')]
@@ -262,8 +266,42 @@ def compare(old, new, expected=None):
     return 1 if bad else 0
 
 
+def entries(rows):
+    out = set()
+    for key, value in rows.items():
+        if key.startswith('list '):
+            out |= {f'{key}: {x}' for x in value.split(',')}
+        elif key.startswith('option '):
+            out.add(f'{key}: {value}')
+    return out
+
+
+def inventory(source, out):
+    with open(out, 'w', encoding='utf8', newline='\n') as f:
+        f.write('\n'.join(sorted(entries(read(source)))) + '\n')
+
+
+def check(known, new):
+    with open(known, encoding='utf8') as f:
+        was = set(f.read().splitlines())
+    now = entries(read(new))
+    if len(was) < 1000:
+        sys.exit(f'FAIL: only {len(was)} entries in {known}')
+    for title, rows in (('Not in the library', was - now), ('Not in the inventory', now - was)):
+        if rows:
+            print(f'{title}: {len(rows)}')
+            print('\n'.join('  ' + r[:300] for r in sorted(rows)[:200]))
+    if was != now:
+        print(f'FAIL: {known} is not what the library has. If the change is meant, write it with '
+              '"compare_release.py inventory" and commit it')
+        return 1
+    print(f'OK: the {len(was)} entries of the inventory')
+    return 0
+
+
 if __name__ == '__main__':
-    commands = {'jobs': (jobs, (3,)), 'dump': (dump, (3,)), 'compare': (compare, (2, 3))}
+    commands = {'jobs': (jobs, (3,)), 'dump': (dump, (3,)), 'compare': (compare, (2, 3)),
+                'inventory': (inventory, (2,)), 'check': (check, (2,))}
     name, args = (sys.argv[1] if len(sys.argv) > 1 else ''), sys.argv[2:]
     if name not in commands or len(args) not in commands[name][1]:
         sys.exit(__doc__)

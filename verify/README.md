@@ -20,6 +20,8 @@ The report has one row per library. Enter shows the full log.
 
 `compare/compare_release.py` loads two libraries on the machine they are for and compares what they can do: the lists of properties, commands, protocols, demuxers and decoders, every option with its default and range, the samples of every fixture of mpv_audio_kit and of every filter, and HTTPS. Something that is gone or different fails, unless `compare/expected_changes.txt` gives its reason. A filter that plays nothing fails too, even when it did so before.
 
+The lists and the options of the Linux library are also in the repository, in `compare/inventory/linux.txt`, and the library must have exactly those: a meant change is written with `compare_release.py inventory` and shows in its commit. `compare/broken_libraries.sh` breaks copies of the library on purpose and checks that both comparisons fail.
+
 `check-mpv-audio-kit.yml` runs it on Linux, Windows and macOS, on Intel and on ARM, and on Android 10, 13 and 16 arm64 and Android 11 armv7. To run it here:
 
 ```bash

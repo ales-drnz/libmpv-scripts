@@ -1,0 +1,2965 @@
+list command-list: "-"
+list command-list: "absolute"
+list command-list: "absolute-percent"
+list command-list: "aces-ap0"
+list command-list: "aces-ap1"]}
+list command-list: "adobe"
+list command-list: "allow-hide-cursor"
+list command-list: "allow-vo-dragging"]}]
+list command-list: "angle-menu"
+list command-list: "append"
+list command-list: "append-play"
+list command-list: "apple"
+list command-list: "args":[]
+list command-list: "args":[{"name":"action"
+list command-list: "args":[{"name":"arg0"
+list command-list: "args":[{"name":"args"
+list command-list: "args":[{"name":"clear"
+list command-list: "args":[{"name":"code"
+list command-list: "args":[{"name":"command"
+list command-list: "args":[{"name":"filename"
+list command-list: "args":[{"name":"flags"
+list command-list: "args":[{"name":"frames"
+list command-list: "args":[{"name":"id"
+list command-list: "args":[{"name":"index"
+list command-list: "args":[{"name":"index1"
+list command-list: "args":[{"name":"label"
+list command-list: "args":[{"name":"name"
+list command-list: "args":[{"name":"operation"
+list command-list: "args":[{"name":"property"
+list command-list: "args":[{"name":"skip"
+list command-list: "args":[{"name":"start"
+list command-list: "args":[{"name":"target"
+list command-list: "args":[{"name":"text"
+list command-list: "args":[{"name":"type"
+list command-list: "args":[{"name":"url"
+list command-list: "args":[{"name":"x"
+list command-list: "ass-events"]}
+list command-list: "attached-picture"
+list command-list: "audio-menu"
+list command-list: "auto"
+list command-list: "bgra"
+list command-list: "blue"
+list command-list: "bt.1886"
+list command-list: "bt.2020"
+list command-list: "bt.470m"
+list command-list: "bt.601-525"
+list command-list: "bt.601-625"
+list command-list: "bt.709"
+list command-list: "cached"
+list command-list: "choices":["apply"
+list command-list: "choices":["auto"
+list command-list: "choices":["bgr0"
+list command-list: "choices":["current"
+list command-list: "choices":["current"]}]
+list command-list: "choices":["default"
+list command-list: "choices":["keep-playlist"]}]
+list command-list: "choices":["keep-selection"
+list command-list: "choices":["mark"
+list command-list: "choices":["none"
+list command-list: "choices":["play"
+list command-list: "choices":["primary"
+list command-list: "choices":["relative"
+list command-list: "choices":["replace"
+list command-list: "choices":["select"
+list command-list: "choices":["single"
+list command-list: "choices":["text"
+list command-list: "choices":["unused"
+list command-list: "choices":["up"
+list command-list: "choices":["video"
+list command-list: "choices":["weak"
+list command-list: "cie1931"
+list command-list: "commentary"]}
+list command-list: "dci-p3"
+list command-list: "default"
+list command-list: "default-precise"
+list command-list: "default-value":""}]
+list command-list: "default-value":"all"}]
+list command-list: "default-value":"auto"
+list command-list: "default-value":"bgr0"
+list command-list: "default-value":"primary"
+list command-list: "default-value":"relative"
+list command-list: "default-value":"subtitles"
+list command-list: "default-value":-1.000000}
+list command-list: "default-value":-1.000000}]
+list command-list: "default-value":-1}
+list command-list: "default-value":-1}]
+list command-list: "default-value":0.000000}
+list command-list: "default-value":0}
+list command-list: "default-value":1.000000}]
+list command-list: "default-value":10}]
+list command-list: "default-value":1}
+list command-list: "default-value":67108864}
+list command-list: "default-value":720}
+list command-list: "default-value":false}
+list command-list: "default-value":false}]
+list command-list: "default-value":null}]
+list command-list: "default-value":true}
+list command-list: "display-p3"
+list command-list: "double"]}]
+list command-list: "down"
+list command-list: "each-frame"
+list command-list: "each-frame"]}]
+list command-list: "ebu3213"
+list command-list: "exact"]}
+list command-list: "exact"]}]
+list command-list: "exclusive"
+list command-list: "film-c"
+list command-list: "force"]}]
+list command-list: "forced"
+list command-list: "gamma1.8"
+list command-list: "gamma2.0"
+list command-list: "gamma2.2"
+list command-list: "gamma2.4"
+list command-list: "gamma2.6"
+list command-list: "gamma2.8"
+list command-list: "green"
+list command-list: "hearing-impaired"
+list command-list: "hlg"
+list command-list: "insert-at"
+list command-list: "insert-at-play"]}
+list command-list: "insert-next"
+list command-list: "insert-next-play"
+list command-list: "keyframes"
+list command-list: "left"
+list command-list: "linear"
+list command-list: "mark-permanent"]}]
+list command-list: "menu"
+list command-list: "mouse-click"]}
+list command-list: "mouse-move"
+list command-list: "mute"]}]
+list command-list: "none"]}
+list command-list: "optional":false
+list command-list: "optional":false}
+list command-list: "optional":false}]
+list command-list: "optional":true
+list command-list: "optional":true}
+list command-list: "optional":true}]
+list command-list: "osd"
+list command-list: "play"
+list command-list: "popup"
+list command-list: "pq"
+list command-list: "prev"
+list command-list: "prophoto"
+list command-list: "red"
+list command-list: "relative-percent"
+list command-list: "reselect"]}]
+list command-list: "restore"]}]
+list command-list: "rgba"
+list command-list: "rgba64"]}]
+list command-list: "right"
+list command-list: "s-gamut"
+list command-list: "s-log1"
+list command-list: "s-log2"
+list command-list: "scaled"
+list command-list: "scrgb"]}]
+list command-list: "secondary"]}]
+list command-list: "seek"
+list command-list: "select"
+list command-list: "single"
+list command-list: "srgb"
+list command-list: "st428"
+list command-list: "sub-menu"
+list command-list: "subtitles"
+list command-list: "text-primary"]}
+list command-list: "title-menu"
+list command-list: "type":"ByteSize"
+list command-list: "type":"Choice"
+list command-list: "type":"Double"
+list command-list: "type":"Flag"
+list command-list: "type":"Flags"
+list command-list: "type":"Float"
+list command-list: "type":"Integer"
+list command-list: "type":"Integer64"
+list command-list: "type":"Key/value list"
+list command-list: "type":"String list"
+list command-list: "type":"String"
+list command-list: "type":"Time"
+list command-list: "type":"up|down"
+list command-list: "up-menu"
+list command-list: "v-gamut"
+list command-list: "v-log"
+list command-list: "vararg":false}
+list command-list: "vararg":false}]
+list command-list: "vararg":true}
+list command-list: "visual-impaired"
+list command-list: "window"]}
+list command-list: "window"]}]
+list command-list: "yellow"
+list command-list: [{"name":"ignore"
+list command-list: {"name":"ab-loop"
+list command-list: {"name":"ab-loop-align-cache"
+list command-list: {"name":"ab-loop-dump-cache"
+list command-list: {"name":"add"
+list command-list: {"name":"af"
+list command-list: {"name":"af-command"
+list command-list: {"name":"albumart"
+list command-list: {"name":"ao-reload"
+list command-list: {"name":"apply-profile"
+list command-list: {"name":"arg"
+list command-list: {"name":"arg1"
+list command-list: {"name":"argN"
+list command-list: {"name":"args"
+list command-list: {"name":"argument"
+list command-list: {"name":"audio-add"
+list command-list: {"name":"audio-reload"
+list command-list: {"name":"audio-remove"
+list command-list: {"name":"begin-vo-dragging"
+list command-list: {"name":"button"
+list command-list: {"name":"capture_size"
+list command-list: {"name":"capture_stderr"
+list command-list: {"name":"capture_stdout"
+list command-list: {"name":"change-list"
+list command-list: {"name":"cmd"
+list command-list: {"name":"command"
+list command-list: {"name":"comment"
+list command-list: {"name":"compute_bounds"
+list command-list: {"name":"contents"
+list command-list: {"name":"context-menu"
+list command-list: {"name":"cycle"
+list command-list: {"name":"cycle-values"
+list command-list: {"name":"data"
+list command-list: {"name":"define-section"
+list command-list: {"name":"del"
+list command-list: {"name":"delete-watch-later-config"
+list command-list: {"name":"detach"
+list command-list: {"name":"dh"
+list command-list: {"name":"disable-section"
+list command-list: {"name":"discnav"
+list command-list: {"name":"drop-buffers"
+list command-list: {"name":"dump-cache"
+list command-list: {"name":"duration"
+list command-list: {"name":"dw"
+list command-list: {"name":"enable-section"
+list command-list: {"name":"end"
+list command-list: {"name":"env"
+list command-list: {"name":"escape-ass"
+list command-list: {"name":"expand-path"
+list command-list: {"name":"expand-text"
+list command-list: {"name":"file"
+list command-list: {"name":"filename"
+list command-list: {"name":"flags"
+list command-list: {"name":"flush-status-line"
+list command-list: {"name":"fmt"
+list command-list: {"name":"format"
+list command-list: {"name":"frame-back-step"
+list command-list: {"name":"frame-step"
+list command-list: {"name":"h"
+list command-list: {"name":"hidden"
+list command-list: {"name":"index"
+list command-list: {"name":"index2"
+list command-list: {"name":"keybind"
+list command-list: {"name":"keydown"
+list command-list: {"name":"keypress"
+list command-list: {"name":"keyup"
+list command-list: {"name":"lang"
+list command-list: {"name":"legacy"
+list command-list: {"name":"level"
+list command-list: {"name":"load-config-file"
+list command-list: {"name":"load-input-conf"
+list command-list: {"name":"load-script"
+list command-list: {"name":"loadfile"
+list command-list: {"name":"loadlist"
+list command-list: {"name":"max_luma"
+list command-list: {"name":"mode"
+list command-list: {"name":"mouse"
+list command-list: {"name":"multiply"
+list command-list: {"name":"normalize-path"
+list command-list: {"name":"notify-property"
+list command-list: {"name":"offset"
+list command-list: {"name":"operation"
+list command-list: {"name":"options"
+list command-list: {"name":"osd-overlay"
+list command-list: {"name":"overlay-add"
+list command-list: {"name":"overlay-remove"
+list command-list: {"name":"passthrough_stdin"
+list command-list: {"name":"playback_only"
+list command-list: {"name":"playlist-clear"
+list command-list: {"name":"playlist-move"
+list command-list: {"name":"playlist-next"
+list command-list: {"name":"playlist-next-playlist"
+list command-list: {"name":"playlist-play-index"
+list command-list: {"name":"playlist-prev"
+list command-list: {"name":"playlist-prev-playlist"
+list command-list: {"name":"playlist-remove"
+list command-list: {"name":"playlist-shuffle"
+list command-list: {"name":"playlist-unshuffle"
+list command-list: {"name":"preserve-options"
+list command-list: {"name":"primaries"
+list command-list: {"name":"print-text"
+list command-list: {"name":"quit"
+list command-list: {"name":"quit-watch-later"
+list command-list: {"name":"res_x"
+list command-list: {"name":"res_y"
+list command-list: {"name":"rescan-external-files"
+list command-list: {"name":"revert-seek"
+list command-list: {"name":"run"
+list command-list: {"name":"scale"
+list command-list: {"name":"screenshot"
+list command-list: {"name":"screenshot-raw"
+list command-list: {"name":"screenshot-to-file"
+list command-list: {"name":"script-binding"
+list command-list: {"name":"script-message"
+list command-list: {"name":"script-message-to"
+list command-list: {"name":"seek"
+list command-list: {"name":"set"
+list command-list: {"name":"show-progress"
+list command-list: {"name":"show-text"
+list command-list: {"name":"stdin_data"
+list command-list: {"name":"stop"
+list command-list: {"name":"stride"
+list command-list: {"name":"sub-add"
+list command-list: {"name":"sub-reload"
+list command-list: {"name":"sub-remove"
+list command-list: {"name":"sub-seek"
+list command-list: {"name":"sub-step"
+list command-list: {"name":"subprocess"
+list command-list: {"name":"target"
+list command-list: {"name":"timeout"
+list command-list: {"name":"title"
+list command-list: {"name":"transfer"
+list command-list: {"name":"update-clipboard"
+list command-list: {"name":"value"
+list command-list: {"name":"vf"
+list command-list: {"name":"vf-command"
+list command-list: {"name":"video-add"
+list command-list: {"name":"video-reload"
+list command-list: {"name":"video-remove"
+list command-list: {"name":"video_colorspace"
+list command-list: {"name":"w"
+list command-list: {"name":"write-watch-later-config"
+list command-list: {"name":"x"
+list command-list: {"name":"y"
+list command-list: {"name":"z"
+list decoder-list:  E-AC-3)"}
+list decoder-list:  least significant bit first
+list decoder-list:  least significant bit first"}
+list decoder-list:  most significant bit first
+list decoder-list:  most significant bit first"}
+list decoder-list:  planar"}
+list decoder-list: "description":"AAC (Advanced Audio Coding)"}
+list decoder-list: "description":"AAC LATM (Advanced Audio Coding LATM syntax)"}
+list decoder-list: "description":"ADPCM IMA QuickTime"}
+list decoder-list: "description":"ADPCM IMA WAV"}
+list decoder-list: "description":"ADPCM Microsoft"}]
+list decoder-list: "description":"ADU (Application Data Unit) MP3 (MPEG audio layer 3)"}
+list decoder-list: "description":"ALAC (Apple Lossless Audio Codec)"}
+list decoder-list: "description":"ATRAC3 (Adaptive TRansform Acoustic Coding 3)"}
+list decoder-list: "description":"ATRAC3+ (Adaptive TRansform Acoustic Coding 3+)"}
+list decoder-list: "description":"ATRAC9 (Adaptive TRansform Acoustic Coding 9)"}
+list decoder-list: "description":"ATSC A/52A (AC-3)"}
+list decoder-list: "description":"ATSC A/52B (AC-3
+list decoder-list: "description":"Cook / Cooker / Gecko (RealAudio G2)"}
+list decoder-list: "description":"DCA (DTS Coherent Acoustics)"}
+list decoder-list: "description":"DSD (Direct Stream Digital)
+list decoder-list: "description":"FLAC (Free Lossless Audio Codec)"}
+list decoder-list: "description":"GSM Microsoft variant"}
+list decoder-list: "description":"GSM"}
+list decoder-list: "description":"MLP (Meridian Lossless Packing)"}
+list decoder-list: "description":"MP1 (MPEG audio layer 1)"}
+list decoder-list: "description":"MP2 (MPEG audio layer 2)"}
+list decoder-list: "description":"MP3 (MPEG audio layer 3)"}
+list decoder-list: "description":"MP3onMP4"}
+list decoder-list: "description":"Monkey's Audio"}
+list decoder-list: "description":"Musepack SV7"}
+list decoder-list: "description":"Musepack SV8"}
+list decoder-list: "description":"Nellymoser Asao"}
+list decoder-list: "description":"Opus"}
+list decoder-list: "description":"PCM 16.8 floating point little-endian"}
+list decoder-list: "description":"PCM 24.0 floating point little-endian"}
+list decoder-list: "description":"PCM 32-bit floating point big-endian"}
+list decoder-list: "description":"PCM 32-bit floating point little-endian"}
+list decoder-list: "description":"PCM 64-bit floating point big-endian"}
+list decoder-list: "description":"PCM 64-bit floating point little-endian"}
+list decoder-list: "description":"PCM A-law / G.711 A-law"}
+list decoder-list: "description":"PCM Archimedes VIDC"}
+list decoder-list: "description":"PCM D-Cinema audio signed 24-bit"}
+list decoder-list: "description":"PCM mu-law / G.711 mu-law"}
+list decoder-list: "description":"PCM signed 16-bit big-endian planar"}
+list decoder-list: "description":"PCM signed 16-bit big-endian"}
+list decoder-list: "description":"PCM signed 16-bit little-endian planar"}
+list decoder-list: "description":"PCM signed 16-bit little-endian"}
+list decoder-list: "description":"PCM signed 16|20|24-bit big-endian for Blu-ray media"}
+list decoder-list: "description":"PCM signed 16|20|24-bit big-endian for DVD media"}
+list decoder-list: "description":"PCM signed 20-bit little-endian planar"}
+list decoder-list: "description":"PCM signed 24-bit big-endian"}
+list decoder-list: "description":"PCM signed 24-bit little-endian planar"}
+list decoder-list: "description":"PCM signed 24-bit little-endian"}
+list decoder-list: "description":"PCM signed 32-bit big-endian"}
+list decoder-list: "description":"PCM signed 32-bit little-endian planar"}
+list decoder-list: "description":"PCM signed 32-bit little-endian"}
+list decoder-list: "description":"PCM signed 64-bit big-endian"}
+list decoder-list: "description":"PCM signed 64-bit little-endian"}
+list decoder-list: "description":"PCM signed 8-bit planar"}
+list decoder-list: "description":"PCM signed 8-bit"}
+list decoder-list: "description":"PCM unsigned 16-bit big-endian"}
+list decoder-list: "description":"PCM unsigned 16-bit little-endian"}
+list decoder-list: "description":"PCM unsigned 24-bit big-endian"}
+list decoder-list: "description":"PCM unsigned 24-bit little-endian"}
+list decoder-list: "description":"PCM unsigned 32-bit big-endian"}
+list decoder-list: "description":"PCM unsigned 32-bit little-endian"}
+list decoder-list: "description":"PCM unsigned 8-bit"}
+list decoder-list: "description":"RealAudio Lossless"}
+list decoder-list: "description":"RealAudio SIPR / ACELP.NET"}
+list decoder-list: "description":"SMPTE 302M"}
+list decoder-list: "description":"Shorten"}
+list decoder-list: "description":"Speex"}
+list decoder-list: "description":"TTA (True Audio)"}
+list decoder-list: "description":"TrueHD"}
+list decoder-list: "description":"Vorbis"}
+list decoder-list: "description":"WavPack"}
+list decoder-list: "description":"Windows Media Audio 1"}
+list decoder-list: "description":"Windows Media Audio 2"}
+list decoder-list: "description":"Windows Media Audio 9 Professional"}
+list decoder-list: "description":"Windows Media Audio Lossless"}
+list decoder-list: "description":"Windows Media Audio Voice"}
+list decoder-list: "driver":"aac"
+list decoder-list: "driver":"aac_latm"
+list decoder-list: "driver":"ac3"
+list decoder-list: "driver":"adpcm_ima_qt"
+list decoder-list: "driver":"adpcm_ima_wav"
+list decoder-list: "driver":"adpcm_ms"
+list decoder-list: "driver":"alac"
+list decoder-list: "driver":"ape"
+list decoder-list: "driver":"atrac3"
+list decoder-list: "driver":"atrac3plus"
+list decoder-list: "driver":"atrac9"
+list decoder-list: "driver":"cook"
+list decoder-list: "driver":"dca"
+list decoder-list: "driver":"dsd_lsbf"
+list decoder-list: "driver":"dsd_lsbf_planar"
+list decoder-list: "driver":"dsd_msbf"
+list decoder-list: "driver":"dsd_msbf_planar"
+list decoder-list: "driver":"eac3"
+list decoder-list: "driver":"flac"
+list decoder-list: "driver":"gsm"
+list decoder-list: "driver":"gsm_ms"
+list decoder-list: "driver":"mlp"
+list decoder-list: "driver":"mp1"
+list decoder-list: "driver":"mp1float"
+list decoder-list: "driver":"mp2"
+list decoder-list: "driver":"mp2float"
+list decoder-list: "driver":"mp3"
+list decoder-list: "driver":"mp3adu"
+list decoder-list: "driver":"mp3adufloat"
+list decoder-list: "driver":"mp3float"
+list decoder-list: "driver":"mp3on4"
+list decoder-list: "driver":"mp3on4float"
+list decoder-list: "driver":"mpc7"
+list decoder-list: "driver":"mpc8"
+list decoder-list: "driver":"nellymoser"
+list decoder-list: "driver":"opus"
+list decoder-list: "driver":"pcm_alaw"
+list decoder-list: "driver":"pcm_bluray"
+list decoder-list: "driver":"pcm_dvd"
+list decoder-list: "driver":"pcm_f16le"
+list decoder-list: "driver":"pcm_f24le"
+list decoder-list: "driver":"pcm_f32be"
+list decoder-list: "driver":"pcm_f32le"
+list decoder-list: "driver":"pcm_f64be"
+list decoder-list: "driver":"pcm_f64le"
+list decoder-list: "driver":"pcm_lxf"
+list decoder-list: "driver":"pcm_mulaw"
+list decoder-list: "driver":"pcm_s16be"
+list decoder-list: "driver":"pcm_s16be_planar"
+list decoder-list: "driver":"pcm_s16le"
+list decoder-list: "driver":"pcm_s16le_planar"
+list decoder-list: "driver":"pcm_s24be"
+list decoder-list: "driver":"pcm_s24daud"
+list decoder-list: "driver":"pcm_s24le"
+list decoder-list: "driver":"pcm_s24le_planar"
+list decoder-list: "driver":"pcm_s32be"
+list decoder-list: "driver":"pcm_s32le"
+list decoder-list: "driver":"pcm_s32le_planar"
+list decoder-list: "driver":"pcm_s64be"
+list decoder-list: "driver":"pcm_s64le"
+list decoder-list: "driver":"pcm_s8"
+list decoder-list: "driver":"pcm_s8_planar"
+list decoder-list: "driver":"pcm_u16be"
+list decoder-list: "driver":"pcm_u16le"
+list decoder-list: "driver":"pcm_u24be"
+list decoder-list: "driver":"pcm_u24le"
+list decoder-list: "driver":"pcm_u32be"
+list decoder-list: "driver":"pcm_u32le"
+list decoder-list: "driver":"pcm_u8"
+list decoder-list: "driver":"pcm_vidc"
+list decoder-list: "driver":"ralf"
+list decoder-list: "driver":"s302m"
+list decoder-list: "driver":"shorten"
+list decoder-list: "driver":"sipr"
+list decoder-list: "driver":"speex"
+list decoder-list: "driver":"truehd"
+list decoder-list: "driver":"tta"
+list decoder-list: "driver":"vorbis"
+list decoder-list: "driver":"wavpack"
+list decoder-list: "driver":"wmalossless"
+list decoder-list: "driver":"wmapro"
+list decoder-list: "driver":"wmav1"
+list decoder-list: "driver":"wmav2"
+list decoder-list: "driver":"wmavoice"
+list decoder-list: [{"codec":"s302m"
+list decoder-list: {"codec":"aac"
+list decoder-list: {"codec":"aac_latm"
+list decoder-list: {"codec":"ac3"
+list decoder-list: {"codec":"adpcm_ima_qt"
+list decoder-list: {"codec":"adpcm_ima_wav"
+list decoder-list: {"codec":"adpcm_ms"
+list decoder-list: {"codec":"alac"
+list decoder-list: {"codec":"ape"
+list decoder-list: {"codec":"atrac3"
+list decoder-list: {"codec":"atrac3p"
+list decoder-list: {"codec":"atrac9"
+list decoder-list: {"codec":"cook"
+list decoder-list: {"codec":"dsd_lsbf"
+list decoder-list: {"codec":"dsd_lsbf_planar"
+list decoder-list: {"codec":"dsd_msbf"
+list decoder-list: {"codec":"dsd_msbf_planar"
+list decoder-list: {"codec":"dts"
+list decoder-list: {"codec":"eac3"
+list decoder-list: {"codec":"flac"
+list decoder-list: {"codec":"gsm"
+list decoder-list: {"codec":"gsm_ms"
+list decoder-list: {"codec":"mlp"
+list decoder-list: {"codec":"mp1"
+list decoder-list: {"codec":"mp2"
+list decoder-list: {"codec":"mp3"
+list decoder-list: {"codec":"mp3adu"
+list decoder-list: {"codec":"mp3on4"
+list decoder-list: {"codec":"musepack7"
+list decoder-list: {"codec":"musepack8"
+list decoder-list: {"codec":"nellymoser"
+list decoder-list: {"codec":"opus"
+list decoder-list: {"codec":"pcm_alaw"
+list decoder-list: {"codec":"pcm_bluray"
+list decoder-list: {"codec":"pcm_dvd"
+list decoder-list: {"codec":"pcm_f16le"
+list decoder-list: {"codec":"pcm_f24le"
+list decoder-list: {"codec":"pcm_f32be"
+list decoder-list: {"codec":"pcm_f32le"
+list decoder-list: {"codec":"pcm_f64be"
+list decoder-list: {"codec":"pcm_f64le"
+list decoder-list: {"codec":"pcm_lxf"
+list decoder-list: {"codec":"pcm_mulaw"
+list decoder-list: {"codec":"pcm_s16be"
+list decoder-list: {"codec":"pcm_s16be_planar"
+list decoder-list: {"codec":"pcm_s16le"
+list decoder-list: {"codec":"pcm_s16le_planar"
+list decoder-list: {"codec":"pcm_s24be"
+list decoder-list: {"codec":"pcm_s24daud"
+list decoder-list: {"codec":"pcm_s24le"
+list decoder-list: {"codec":"pcm_s24le_planar"
+list decoder-list: {"codec":"pcm_s32be"
+list decoder-list: {"codec":"pcm_s32le"
+list decoder-list: {"codec":"pcm_s32le_planar"
+list decoder-list: {"codec":"pcm_s64be"
+list decoder-list: {"codec":"pcm_s64le"
+list decoder-list: {"codec":"pcm_s8"
+list decoder-list: {"codec":"pcm_s8_planar"
+list decoder-list: {"codec":"pcm_u16be"
+list decoder-list: {"codec":"pcm_u16le"
+list decoder-list: {"codec":"pcm_u24be"
+list decoder-list: {"codec":"pcm_u24le"
+list decoder-list: {"codec":"pcm_u32be"
+list decoder-list: {"codec":"pcm_u32le"
+list decoder-list: {"codec":"pcm_u8"
+list decoder-list: {"codec":"pcm_vidc"
+list decoder-list: {"codec":"ralf"
+list decoder-list: {"codec":"shorten"
+list decoder-list: {"codec":"sipr"
+list decoder-list: {"codec":"speex"
+list decoder-list: {"codec":"truehd"
+list decoder-list: {"codec":"tta"
+list decoder-list: {"codec":"vorbis"
+list decoder-list: {"codec":"wavpack"
+list decoder-list: {"codec":"wmalossless"
+list decoder-list: {"codec":"wmapro"
+list decoder-list: {"codec":"wmav1"
+list decoder-list: {"codec":"wmav2"
+list decoder-list: {"codec":"wmavoice"
+list demuxer-lavf-list: 3dostr
+list demuxer-lavf-list: 3g2
+list demuxer-lavf-list: 3gp
+list demuxer-lavf-list: 4xm
+list demuxer-lavf-list: aa
+list demuxer-lavf-list: aac
+list demuxer-lavf-list: aax
+list demuxer-lavf-list: ac3
+list demuxer-lavf-list: ac4
+list demuxer-lavf-list: ace
+list demuxer-lavf-list: acm
+list demuxer-lavf-list: act
+list demuxer-lavf-list: adf
+list demuxer-lavf-list: adp
+list demuxer-lavf-list: ads
+list demuxer-lavf-list: adx
+list demuxer-lavf-list: aea
+list demuxer-lavf-list: afc
+list demuxer-lavf-list: aiff
+list demuxer-lavf-list: aix
+list demuxer-lavf-list: alaw
+list demuxer-lavf-list: alias_pix
+list demuxer-lavf-list: alp
+list demuxer-lavf-list: amr
+list demuxer-lavf-list: amrnb
+list demuxer-lavf-list: amrwb
+list demuxer-lavf-list: anm
+list demuxer-lavf-list: apac
+list demuxer-lavf-list: apc
+list demuxer-lavf-list: ape
+list demuxer-lavf-list: apm
+list demuxer-lavf-list: apng
+list demuxer-lavf-list: aptx
+list demuxer-lavf-list: aptx_hd
+list demuxer-lavf-list: apv
+list demuxer-lavf-list: aqtitle
+list demuxer-lavf-list: argo_asf
+list demuxer-lavf-list: argo_brp
+list demuxer-lavf-list: argo_cvg
+list demuxer-lavf-list: asf
+list demuxer-lavf-list: asf_o
+list demuxer-lavf-list: ass
+list demuxer-lavf-list: ast
+list demuxer-lavf-list: au
+list demuxer-lavf-list: av1
+list demuxer-lavf-list: avi
+list demuxer-lavf-list: avr
+list demuxer-lavf-list: avs
+list demuxer-lavf-list: avs2
+list demuxer-lavf-list: avs3
+list demuxer-lavf-list: bethsoftvid
+list demuxer-lavf-list: bfi
+list demuxer-lavf-list: bfstm
+list demuxer-lavf-list: bin
+list demuxer-lavf-list: bink
+list demuxer-lavf-list: binka
+list demuxer-lavf-list: bit
+list demuxer-lavf-list: bitpacked
+list demuxer-lavf-list: bmp_pipe
+list demuxer-lavf-list: bmv
+list demuxer-lavf-list: boa
+list demuxer-lavf-list: bonk
+list demuxer-lavf-list: brender_pix
+list demuxer-lavf-list: brstm
+list demuxer-lavf-list: c93
+list demuxer-lavf-list: caf
+list demuxer-lavf-list: cavsvideo
+list demuxer-lavf-list: cdg
+list demuxer-lavf-list: cdxl
+list demuxer-lavf-list: cine
+list demuxer-lavf-list: codec2
+list demuxer-lavf-list: codec2raw
+list demuxer-lavf-list: concat
+list demuxer-lavf-list: cri_pipe
+list demuxer-lavf-list: dash
+list demuxer-lavf-list: data
+list demuxer-lavf-list: daud
+list demuxer-lavf-list: dcstr
+list demuxer-lavf-list: dds_pipe
+list demuxer-lavf-list: derf
+list demuxer-lavf-list: dfa
+list demuxer-lavf-list: dfpwm
+list demuxer-lavf-list: dhav
+list demuxer-lavf-list: dirac
+list demuxer-lavf-list: dnxhd
+list demuxer-lavf-list: dpx_pipe
+list demuxer-lavf-list: dsf
+list demuxer-lavf-list: dsicin
+list demuxer-lavf-list: dss
+list demuxer-lavf-list: dts
+list demuxer-lavf-list: dtshd
+list demuxer-lavf-list: dv
+list demuxer-lavf-list: dvbsub
+list demuxer-lavf-list: dvbtxt
+list demuxer-lavf-list: dxa
+list demuxer-lavf-list: ea
+list demuxer-lavf-list: ea_cdata
+list demuxer-lavf-list: eac3
+list demuxer-lavf-list: epaf
+list demuxer-lavf-list: evc
+list demuxer-lavf-list: exr_pipe
+list demuxer-lavf-list: f32be
+list demuxer-lavf-list: f32le
+list demuxer-lavf-list: f64be
+list demuxer-lavf-list: f64le
+list demuxer-lavf-list: ffmetadata
+list demuxer-lavf-list: film_cpk
+list demuxer-lavf-list: filmstrip
+list demuxer-lavf-list: fits
+list demuxer-lavf-list: flac
+list demuxer-lavf-list: flic
+list demuxer-lavf-list: flv
+list demuxer-lavf-list: frm
+list demuxer-lavf-list: fsb
+list demuxer-lavf-list: fwse
+list demuxer-lavf-list: g722
+list demuxer-lavf-list: g723_1
+list demuxer-lavf-list: g726
+list demuxer-lavf-list: g726le
+list demuxer-lavf-list: g728
+list demuxer-lavf-list: g729
+list demuxer-lavf-list: gdv
+list demuxer-lavf-list: gem_pipe
+list demuxer-lavf-list: genh
+list demuxer-lavf-list: gif
+list demuxer-lavf-list: gif_pipe
+list demuxer-lavf-list: gsm
+list demuxer-lavf-list: gxf
+list demuxer-lavf-list: h261
+list demuxer-lavf-list: h263
+list demuxer-lavf-list: h264
+list demuxer-lavf-list: hca
+list demuxer-lavf-list: hcom
+list demuxer-lavf-list: hdr_pipe
+list demuxer-lavf-list: hevc
+list demuxer-lavf-list: hls
+list demuxer-lavf-list: hnm
+list demuxer-lavf-list: hxvs
+list demuxer-lavf-list: iamf
+list demuxer-lavf-list: ico
+list demuxer-lavf-list: idcin
+list demuxer-lavf-list: idf
+list demuxer-lavf-list: iff
+list demuxer-lavf-list: ifv
+list demuxer-lavf-list: ilbc
+list demuxer-lavf-list: image2
+list demuxer-lavf-list: image2pipe
+list demuxer-lavf-list: imf
+list demuxer-lavf-list: ingenient
+list demuxer-lavf-list: ipmovie
+list demuxer-lavf-list: ipu
+list demuxer-lavf-list: ircam
+list demuxer-lavf-list: iss
+list demuxer-lavf-list: iv8
+list demuxer-lavf-list: ivf
+list demuxer-lavf-list: ivr
+list demuxer-lavf-list: j2k_pipe
+list demuxer-lavf-list: jacosub
+list demuxer-lavf-list: jpeg_pipe
+list demuxer-lavf-list: jpegls_pipe
+list demuxer-lavf-list: jpegxl_anim
+list demuxer-lavf-list: jpegxl_pipe
+list demuxer-lavf-list: jpegxs_pipe
+list demuxer-lavf-list: jv
+list demuxer-lavf-list: kux
+list demuxer-lavf-list: kvag
+list demuxer-lavf-list: laf
+list demuxer-lavf-list: lc3
+list demuxer-lavf-list: live_flv
+list demuxer-lavf-list: lmlm4
+list demuxer-lavf-list: loas
+list demuxer-lavf-list: lrc
+list demuxer-lavf-list: luodat
+list demuxer-lavf-list: lvf
+list demuxer-lavf-list: lxf
+list demuxer-lavf-list: m4a
+list demuxer-lavf-list: m4v
+list demuxer-lavf-list: matroska
+list demuxer-lavf-list: mca
+list demuxer-lavf-list: mcc
+list demuxer-lavf-list: mgsts
+list demuxer-lavf-list: microdvd
+list demuxer-lavf-list: mj2
+list demuxer-lavf-list: mjpeg
+list demuxer-lavf-list: mjpeg_2000
+list demuxer-lavf-list: mlp
+list demuxer-lavf-list: mlv
+list demuxer-lavf-list: mm
+list demuxer-lavf-list: mmf
+list demuxer-lavf-list: mods
+list demuxer-lavf-list: moflex
+list demuxer-lavf-list: mov
+list demuxer-lavf-list: mp3
+list demuxer-lavf-list: mp4
+list demuxer-lavf-list: mpc
+list demuxer-lavf-list: mpc8
+list demuxer-lavf-list: mpeg
+list demuxer-lavf-list: mpegts
+list demuxer-lavf-list: mpegtsraw
+list demuxer-lavf-list: mpegvideo
+list demuxer-lavf-list: mpjpeg
+list demuxer-lavf-list: mpl2
+list demuxer-lavf-list: mpsub
+list demuxer-lavf-list: msf
+list demuxer-lavf-list: msnwctcp
+list demuxer-lavf-list: msp
+list demuxer-lavf-list: mtaf
+list demuxer-lavf-list: mtv
+list demuxer-lavf-list: mulaw
+list demuxer-lavf-list: musx
+list demuxer-lavf-list: mv
+list demuxer-lavf-list: mvi
+list demuxer-lavf-list: mxf
+list demuxer-lavf-list: mxg
+list demuxer-lavf-list: nc
+list demuxer-lavf-list: nistsphere
+list demuxer-lavf-list: nsp
+list demuxer-lavf-list: nsv
+list demuxer-lavf-list: nut
+list demuxer-lavf-list: nuv
+list demuxer-lavf-list: obu
+list demuxer-lavf-list: ogg
+list demuxer-lavf-list: oma
+list demuxer-lavf-list: osq
+list demuxer-lavf-list: paf
+list demuxer-lavf-list: pam_pipe
+list demuxer-lavf-list: pbm_pipe
+list demuxer-lavf-list: pcx_pipe
+list demuxer-lavf-list: pdv
+list demuxer-lavf-list: pfm_pipe
+list demuxer-lavf-list: pgm_pipe
+list demuxer-lavf-list: pgmyuv_pipe
+list demuxer-lavf-list: pgx_pipe
+list demuxer-lavf-list: phm_pipe
+list demuxer-lavf-list: photocd_pipe
+list demuxer-lavf-list: pictor_pipe
+list demuxer-lavf-list: pjs
+list demuxer-lavf-list: pmp
+list demuxer-lavf-list: png_pipe
+list demuxer-lavf-list: pp_bnk
+list demuxer-lavf-list: ppm_pipe
+list demuxer-lavf-list: psd_pipe
+list demuxer-lavf-list: psxstr
+list demuxer-lavf-list: pva
+list demuxer-lavf-list: pvf
+list demuxer-lavf-list: qcp
+list demuxer-lavf-list: qdraw_pipe
+list demuxer-lavf-list: qoa
+list demuxer-lavf-list: qoi_pipe
+list demuxer-lavf-list: r3d
+list demuxer-lavf-list: rawvideo
+list demuxer-lavf-list: rcwt
+list demuxer-lavf-list: realtext
+list demuxer-lavf-list: redspark
+list demuxer-lavf-list: rka
+list demuxer-lavf-list: rl2
+list demuxer-lavf-list: rm
+list demuxer-lavf-list: roq
+list demuxer-lavf-list: rpl
+list demuxer-lavf-list: rsd
+list demuxer-lavf-list: rso
+list demuxer-lavf-list: rtp
+list demuxer-lavf-list: rtsp
+list demuxer-lavf-list: s16be
+list demuxer-lavf-list: s16le
+list demuxer-lavf-list: s24be
+list demuxer-lavf-list: s24le
+list demuxer-lavf-list: s32be
+list demuxer-lavf-list: s32le
+list demuxer-lavf-list: s337m
+list demuxer-lavf-list: s8
+list demuxer-lavf-list: sami
+list demuxer-lavf-list: sap
+list demuxer-lavf-list: sbc
+list demuxer-lavf-list: sbg
+list demuxer-lavf-list: scc
+list demuxer-lavf-list: scd
+list demuxer-lavf-list: sdns
+list demuxer-lavf-list: sdp
+list demuxer-lavf-list: sdr2
+list demuxer-lavf-list: sds
+list demuxer-lavf-list: sdx
+list demuxer-lavf-list: ser
+list demuxer-lavf-list: sga
+list demuxer-lavf-list: sgi_pipe
+list demuxer-lavf-list: shn
+list demuxer-lavf-list: siff
+list demuxer-lavf-list: simbiosis_imx
+list demuxer-lavf-list: sln
+list demuxer-lavf-list: smjpeg
+list demuxer-lavf-list: smk
+list demuxer-lavf-list: smush
+list demuxer-lavf-list: sol
+list demuxer-lavf-list: sox
+list demuxer-lavf-list: spdif
+list demuxer-lavf-list: srt
+list demuxer-lavf-list: stl
+list demuxer-lavf-list: subviewer
+list demuxer-lavf-list: subviewer1
+list demuxer-lavf-list: sunrast_pipe
+list demuxer-lavf-list: sup
+list demuxer-lavf-list: svag
+list demuxer-lavf-list: svg_pipe
+list demuxer-lavf-list: svs
+list demuxer-lavf-list: swf
+list demuxer-lavf-list: tak
+list demuxer-lavf-list: tedcaptions
+list demuxer-lavf-list: thp
+list demuxer-lavf-list: tiertexseq
+list demuxer-lavf-list: tiff_pipe
+list demuxer-lavf-list: tmv
+list demuxer-lavf-list: truehd
+list demuxer-lavf-list: tta
+list demuxer-lavf-list: tty
+list demuxer-lavf-list: txd
+list demuxer-lavf-list: ty
+list demuxer-lavf-list: u16be
+list demuxer-lavf-list: u16le
+list demuxer-lavf-list: u24be
+list demuxer-lavf-list: u24le
+list demuxer-lavf-list: u32be
+list demuxer-lavf-list: u32le
+list demuxer-lavf-list: u8
+list demuxer-lavf-list: usm
+list demuxer-lavf-list: v210
+list demuxer-lavf-list: v210x
+list demuxer-lavf-list: vag
+list demuxer-lavf-list: vbn_pipe
+list demuxer-lavf-list: vc1
+list demuxer-lavf-list: vc1test
+list demuxer-lavf-list: vidc
+list demuxer-lavf-list: vividas
+list demuxer-lavf-list: vivo
+list demuxer-lavf-list: vmd
+list demuxer-lavf-list: vobsub
+list demuxer-lavf-list: voc
+list demuxer-lavf-list: vpk
+list demuxer-lavf-list: vplayer
+list demuxer-lavf-list: vqf
+list demuxer-lavf-list: vvc
+list demuxer-lavf-list: w64
+list demuxer-lavf-list: wady
+list demuxer-lavf-list: wav
+list demuxer-lavf-list: wavarc
+list demuxer-lavf-list: wc3movie
+list demuxer-lavf-list: webm
+list demuxer-lavf-list: webm_dash_manifest
+list demuxer-lavf-list: webp_anim
+list demuxer-lavf-list: webp_pipe
+list demuxer-lavf-list: webvtt
+list demuxer-lavf-list: wsaud
+list demuxer-lavf-list: wsd
+list demuxer-lavf-list: wsvqa
+list demuxer-lavf-list: wtv
+list demuxer-lavf-list: wv
+list demuxer-lavf-list: wve
+list demuxer-lavf-list: xa
+list demuxer-lavf-list: xbin
+list demuxer-lavf-list: xbm_pipe
+list demuxer-lavf-list: xmd
+list demuxer-lavf-list: xmv
+list demuxer-lavf-list: xpm_pipe
+list demuxer-lavf-list: xvag
+list demuxer-lavf-list: xwd_pipe
+list demuxer-lavf-list: xwma
+list demuxer-lavf-list: yop
+list demuxer-lavf-list: yuv4mpegpipe
+list options: V
+list options: ab-loop-a
+list options: ab-loop-b
+list options: ab-loop-count
+list options: access-references
+list options: ad
+list options: ad-lavc-ac3drc
+list options: ad-lavc-downmix
+list options: ad-lavc-o
+list options: ad-lavc-threads
+list options: ad-queue-enable
+list options: ad-queue-max-bytes
+list options: ad-queue-max-samples
+list options: ad-queue-max-secs
+list options: af
+list options: aid
+list options: alang
+list options: alsa-buffer-time
+list options: alsa-ignore-chmap
+list options: alsa-mixer-device
+list options: alsa-mixer-index
+list options: alsa-mixer-name
+list options: alsa-non-interleaved
+list options: alsa-periods
+list options: alsa-resample
+list options: ao
+list options: ao-null-broken-delay
+list options: ao-null-broken-eof
+list options: ao-null-buffer
+list options: ao-null-channel-layouts
+list options: ao-null-format
+list options: ao-null-latency
+list options: ao-null-outburst
+list options: ao-null-speed
+list options: ao-null-untimed
+list options: ao-pcm-append
+list options: ao-pcm-file
+list options: ao-pcm-waveheader
+list options: archive-exts
+list options: audio
+list options: audio-backward-batch
+list options: audio-backward-overlap
+list options: audio-buffer
+list options: audio-channels
+list options: audio-client-name
+list options: audio-delay
+list options: audio-demuxer
+list options: audio-device
+list options: audio-display
+list options: audio-exclusive
+list options: audio-exts
+list options: audio-fallback-to-null
+list options: audio-file
+list options: audio-file-auto
+list options: audio-file-auto-exts
+list options: audio-file-paths
+list options: audio-files
+list options: audio-format
+list options: audio-normalize-downmix
+list options: audio-pitch-correction
+list options: audio-resample-cutoff
+list options: audio-resample-filter-size
+list options: audio-resample-linear
+list options: audio-resample-max-output-size
+list options: audio-resample-phase-shift
+list options: audio-reversal-buffer
+list options: audio-samplerate
+list options: audio-set-media-role
+list options: audio-spdif
+list options: audio-stream-silence
+list options: audio-swresample-o
+list options: audio-wait-open
+list options: auto-window-resize
+list options: autocreate-playlist
+list options: autofit
+list options: autofit-larger
+list options: autofit-smaller
+list options: autoload-files
+list options: autosync
+list options: border
+list options: brightness
+list options: cache
+list options: cache-on-disk
+list options: cache-pause
+list options: cache-pause-initial
+list options: cache-pause-wait
+list options: cache-secs
+list options: chapter-merge-threshold
+list options: chapter-seek-threshold
+list options: chapters-file
+list options: clipboard-backends
+list options: clipboard-monitor
+list options: clipboard-xwayland
+list options: config
+list options: config-dir
+list options: container-fps-override
+list options: contrast
+list options: cookies
+list options: cookies-file
+list options: correct-pts
+list options: cover-art-auto
+list options: cover-art-auto-exts
+list options: cover-art-file
+list options: cover-art-files
+list options: cover-art-whitelist
+list options: cursor-autohide
+list options: cursor-autohide-fs-only
+list options: deinterlace
+list options: deinterlace-field-parity
+list options: demuxer
+list options: demuxer-backward-playback-step
+list options: demuxer-cache-dir
+list options: demuxer-cache-unlink-files
+list options: demuxer-cache-wait
+list options: demuxer-donate-buffer
+list options: demuxer-hysteresis-bytes
+list options: demuxer-hysteresis-secs
+list options: demuxer-lavf-allow-mimetype
+list options: demuxer-lavf-analyzeduration
+list options: demuxer-lavf-buffersize
+list options: demuxer-lavf-format
+list options: demuxer-lavf-hacks
+list options: demuxer-lavf-linearize-timestamps
+list options: demuxer-lavf-o
+list options: demuxer-lavf-probe-info
+list options: demuxer-lavf-probescore
+list options: demuxer-lavf-probesize
+list options: demuxer-lavf-propagate-opts
+list options: demuxer-max-back-bytes
+list options: demuxer-max-bytes
+list options: demuxer-mkv-crop-compat
+list options: demuxer-mkv-probe-start-time
+list options: demuxer-mkv-probe-video-duration
+list options: demuxer-mkv-subtitle-preroll
+list options: demuxer-mkv-subtitle-preroll-secs
+list options: demuxer-mkv-subtitle-preroll-secs-index
+list options: demuxer-rawaudio-channels
+list options: demuxer-rawaudio-format
+list options: demuxer-rawaudio-rate
+list options: demuxer-rawvideo-codec
+list options: demuxer-rawvideo-format
+list options: demuxer-rawvideo-fps
+list options: demuxer-rawvideo-h
+list options: demuxer-rawvideo-mp-format
+list options: demuxer-rawvideo-size
+list options: demuxer-rawvideo-w
+list options: demuxer-readahead-secs
+list options: demuxer-seekable-cache
+list options: demuxer-termination-timeout
+list options: demuxer-thread
+list options: directory-filter-types
+list options: directory-mode
+list options: disc-menu
+list options: display-fps-override
+list options: display-tags
+list options: drag-and-drop
+list options: dump-stats
+list options: edition
+list options: embeddedfonts
+list options: end
+list options: external-file
+list options: external-files
+list options: flatten-editions
+list options: focus-on
+list options: focus-on-open
+list options: force-media-title
+list options: force-render
+list options: force-rgba-osd-rendering
+list options: force-seekable
+list options: force-window
+list options: force-window-position
+list options: framedrop
+list options: frames
+list options: fs
+list options: fs-screen
+list options: fs-screen-name
+list options: fullscreen
+list options: gamma
+list options: gapless-audio
+list options: geometry
+list options: h
+list options: help
+list options: hidpi-window-scale
+list options: hls-bitrate
+list options: hr-seek
+list options: hr-seek-demuxer-offset
+list options: hr-seek-framedrop
+list options: http-header-fields
+list options: http-proxy
+list options: hue
+list options: hwdec
+list options: hwdec-codecs
+list options: hwdec-extra-frames
+list options: hwdec-image-format
+list options: hwdec-software-fallback
+list options: hwdec-threads
+list options: idle
+list options: ignore-path-in-watch-later-config
+list options: image-display-duration
+list options: image-exts
+list options: image-subs-video-resolution
+list options: include
+list options: index
+list options: initial-audio-sync
+list options: input-ar-delay
+list options: input-ar-rate
+list options: input-builtin-bindings
+list options: input-builtin-drag-and-drop
+list options: input-builtin-dragging
+list options: input-cmdlist
+list options: input-commands
+list options: input-conf
+list options: input-cursor
+list options: input-cursor-passthrough
+list options: input-default-bindings
+list options: input-doubleclick-time
+list options: input-dragging-deadzone
+list options: input-ime
+list options: input-ipc-client
+list options: input-ipc-server
+list options: input-key-fifo-size
+list options: input-keylist
+list options: input-media-keys
+list options: input-preprocess-wheel
+list options: input-right-alt-gr
+list options: input-tablet-emulate-mouse
+list options: input-terminal
+list options: input-test
+list options: input-touch-emulate-mouse
+list options: input-vo-keyboard
+list options: keep-open
+list options: keep-open-pause
+list options: keepaspect
+list options: keepaspect-window
+list options: lavfi-complex
+list options: length
+list options: list-options
+list options: list-properties
+list options: list-protocols
+list options: load-unsafe-playlists
+list options: log-file
+list options: loop
+list options: loop-file
+list options: loop-playlist
+list options: mc
+list options: media-controls
+list options: merge-files
+list options: metadata-codepage
+list options: mf-fps
+list options: mf-type
+list options: monitoraspect
+list options: monitorpixelaspect
+list options: msg-color
+list options: msg-level
+list options: msg-module
+list options: msg-time
+list options: mute
+list options: native-fs
+list options: native-keyrepeat
+list options: native-touch
+list options: network-timeout
+list options: o
+list options: oac
+list options: oacopts
+list options: ocopy-metadata
+list options: of
+list options: ofopts
+list options: on-all-workspaces
+list options: ontop
+list options: ontop-level
+list options: orawts
+list options: ordered-chapters
+list options: ordered-chapters-files
+list options: oremove-metadata
+list options: osd-align-x
+list options: osd-align-y
+list options: osd-back-color
+list options: osd-bar
+list options: osd-bar-align-x
+list options: osd-bar-align-y
+list options: osd-bar-border-size
+list options: osd-bar-h
+list options: osd-bar-marker-min-size
+list options: osd-bar-marker-scale
+list options: osd-bar-marker-style
+list options: osd-bar-outline-size
+list options: osd-bar-w
+list options: osd-bitmap-max-size
+list options: osd-blur
+list options: osd-bold
+list options: osd-border-color
+list options: osd-border-size
+list options: osd-border-style
+list options: osd-color
+list options: osd-duration
+list options: osd-font
+list options: osd-font-provider
+list options: osd-font-size
+list options: osd-fonts-dir
+list options: osd-fractions
+list options: osd-glyph-limit
+list options: osd-italic
+list options: osd-justify
+list options: osd-level
+list options: osd-margin-x
+list options: osd-margin-y
+list options: osd-margin-y-offset
+list options: osd-msg1
+list options: osd-msg2
+list options: osd-msg3
+list options: osd-on-seek
+list options: osd-outline-color
+list options: osd-outline-size
+list options: osd-playing-msg
+list options: osd-playing-msg-duration
+list options: osd-playlist-entry
+list options: osd-prune-delay
+list options: osd-scale
+list options: osd-scale-by-window
+list options: osd-selected-color
+list options: osd-selected-outline-color
+list options: osd-shadow-color
+list options: osd-shadow-offset
+list options: osd-shaper
+list options: osd-spacing
+list options: osd-status-msg
+list options: oset-metadata
+list options: ovc
+list options: ovcopts
+list options: override-display-fps
+list options: panscan
+list options: pause
+list options: pipewire-buffer
+list options: pipewire-remote
+list options: pipewire-volume-mode
+list options: pitch
+list options: play-dir
+list options: play-direction
+list options: player-operation-mode
+list options: playlist
+list options: playlist-exts
+list options: playlist-inherit-options
+list options: playlist-start
+list options: prefetch-playlist
+list options: profile
+list options: pulse-allow-suspended
+list options: pulse-buffer
+list options: pulse-host
+list options: pulse-latency-hacks
+list options: quiet
+list options: really-quiet
+list options: rebase-start-time
+list options: referrer
+list options: replaygain
+list options: replaygain-clip
+list options: replaygain-fallback
+list options: replaygain-preamp
+list options: reset-on-next-file
+list options: resume-playback
+list options: resume-playback-check-mtime
+list options: rtsp-transport
+list options: saturation
+list options: save-position-on-quit
+list options: save-watch-history
+list options: screen
+list options: screen-name
+list options: screenshot-avif-encoder
+list options: screenshot-avif-opts
+list options: screenshot-avif-pixfmt
+list options: screenshot-dir
+list options: screenshot-directory
+list options: screenshot-format
+list options: screenshot-high-bit-depth
+list options: screenshot-jpeg-quality
+list options: screenshot-jpeg-source-chroma
+list options: screenshot-jxl-distance
+list options: screenshot-jxl-effort
+list options: screenshot-png-compression
+list options: screenshot-png-filter
+list options: screenshot-sw
+list options: screenshot-tag-colorspace
+list options: screenshot-template
+list options: screenshot-webp-compression
+list options: screenshot-webp-lossless
+list options: screenshot-webp-quality
+list options: secondary-sid
+list options: secondary-sub-ass-override
+list options: secondary-sub-delay
+list options: secondary-sub-pos
+list options: secondary-sub-scale
+list options: secondary-sub-visibility
+list options: show-dependent-tracks
+list options: show-in-taskbar
+list options: show-profile
+list options: shuffle
+list options: sid
+list options: slang
+list options: snap-window
+list options: speed
+list options: sstep
+list options: start
+list options: stop-playback-on-init-failure
+list options: stop-screensaver
+list options: stream-buffer-size
+list options: stream-dump
+list options: stream-lavf-o
+list options: stream-record
+list options: stretch-dvd-subs
+list options: stretch-image-subs-to-screen
+list options: sub
+list options: sub-align-x
+list options: sub-align-y
+list options: sub-ass
+list options: sub-ass-force-margins
+list options: sub-ass-force-style
+list options: sub-ass-hinting
+list options: sub-ass-justify
+list options: sub-ass-line-spacing
+list options: sub-ass-override
+list options: sub-ass-prune-delay
+list options: sub-ass-scale-with-window
+list options: sub-ass-shaper
+list options: sub-ass-style-overrides
+list options: sub-ass-styles
+list options: sub-ass-use-video-data
+list options: sub-ass-video-aspect-override
+list options: sub-ass-vsfilter-aspect-compat
+list options: sub-ass-vsfilter-blur-compat
+list options: sub-ass-vsfilter-color-compat
+list options: sub-auto
+list options: sub-auto-exts
+list options: sub-back-color
+list options: sub-bitmap-max-size
+list options: sub-blur
+list options: sub-bold
+list options: sub-border-color
+list options: sub-border-size
+list options: sub-border-style
+list options: sub-clear-on-seek
+list options: sub-codepage
+list options: sub-color
+list options: sub-create-cc-track
+list options: sub-delay
+list options: sub-demuxer
+list options: sub-file
+list options: sub-file-paths
+list options: sub-files
+list options: sub-filter-jsre
+list options: sub-filter-regex
+list options: sub-filter-regex-enable
+list options: sub-filter-regex-plain
+list options: sub-filter-regex-warn
+list options: sub-filter-sdh
+list options: sub-filter-sdh-enclosures
+list options: sub-filter-sdh-harder
+list options: sub-fix-timing
+list options: sub-fix-timing-keep
+list options: sub-fix-timing-threshold
+list options: sub-font
+list options: sub-font-provider
+list options: sub-font-size
+list options: sub-fonts-dir
+list options: sub-forced-events-only
+list options: sub-fps
+list options: sub-gauss
+list options: sub-glyph-limit
+list options: sub-gray
+list options: sub-hinting
+list options: sub-italic
+list options: sub-justify
+list options: sub-lavc-o
+list options: sub-line-spacing
+list options: sub-margin-x
+list options: sub-margin-y
+list options: sub-margin-y-offset
+list options: sub-outline-color
+list options: sub-outline-size
+list options: sub-past-video-end
+list options: sub-pos
+list options: sub-scale
+list options: sub-scale-by-window
+list options: sub-scale-signs
+list options: sub-scale-with-window
+list options: sub-shadow-color
+list options: sub-shadow-offset
+list options: sub-shaper
+list options: sub-spacing
+list options: sub-speed
+list options: sub-stretch-durations
+list options: sub-use-margins
+list options: sub-visibility
+list options: sub-vsfilter-bidi-compat
+list options: subs-fallback
+list options: subs-fallback-forced
+list options: subs-match-os-language
+list options: subs-with-matching-audio
+list options: swapchain-depth
+list options: sws-allow-zimg
+list options: sws-bitexact
+list options: sws-cgb
+list options: sws-chs
+list options: sws-cs
+list options: sws-cvs
+list options: sws-fast
+list options: sws-lgb
+list options: sws-ls
+list options: sws-scaler
+list options: taskbar-progress
+list options: teletext-page
+list options: term-osd
+list options: term-osd-bar
+list options: term-osd-bar-chars
+list options: term-playing-msg
+list options: term-status-msg
+list options: term-title
+list options: terminal
+list options: title
+list options: title-bar
+list options: tls-ca-file
+list options: tls-cert-file
+list options: tls-key-file
+list options: tls-verify
+list options: track-auto-selection
+list options: untimed
+list options: use-filedir-conf
+list options: user-agent
+list options: v
+list options: vd
+list options: vd-apply-cropping
+list options: vd-lavc-assume-old-x264
+list options: vd-lavc-bitexact
+list options: vd-lavc-check-hw-profile
+list options: vd-lavc-dr
+list options: vd-lavc-fast
+list options: vd-lavc-film-grain
+list options: vd-lavc-framedrop
+list options: vd-lavc-o
+list options: vd-lavc-show-all
+list options: vd-lavc-skipframe
+list options: vd-lavc-skipidct
+list options: vd-lavc-skiploopfilter
+list options: vd-lavc-software-fallback
+list options: vd-lavc-threads
+list options: vd-queue-enable
+list options: vd-queue-max-bytes
+list options: vd-queue-max-samples
+list options: vd-queue-max-secs
+list options: version
+list options: vf
+list options: vid
+list options: video
+list options: video-align-x
+list options: video-align-y
+list options: video-aspect-method
+list options: video-aspect-override
+list options: video-backward-batch
+list options: video-backward-overlap
+list options: video-crop
+list options: video-exts
+list options: video-latency-hacks
+list options: video-margin-ratio-bottom
+list options: video-margin-ratio-left
+list options: video-margin-ratio-right
+list options: video-margin-ratio-top
+list options: video-osd
+list options: video-output-levels
+list options: video-pan-x
+list options: video-pan-y
+list options: video-recenter
+list options: video-reversal-buffer
+list options: video-rotate
+list options: video-scale-x
+list options: video-scale-y
+list options: video-sync
+list options: video-sync-max-audio-change
+list options: video-sync-max-factor
+list options: video-sync-max-video-change
+list options: video-timing-offset
+list options: video-unscaled
+list options: video-zoom
+list options: vlang
+list options: vo
+list options: vo-null-fps
+list options: volume
+list options: volume-gain
+list options: volume-gain-max
+list options: volume-gain-min
+list options: volume-max
+list options: watch-history-path
+list options: watch-later-dir
+list options: watch-later-directory
+list options: watch-later-options
+list options: waveform-duration-hint
+list options: wayland-app-id
+list options: wid
+list options: window-dragging
+list options: window-maximized
+list options: window-minimized
+list options: window-scale
+list options: write-filename-in-watch-later-config
+list options: x11-name
+list options: {
+list options: }
+list property-list: ab-loop-a
+list property-list: ab-loop-b
+list property-list: ab-loop-count
+list property-list: access-references
+list property-list: ad
+list property-list: ad-lavc-ac3drc
+list property-list: ad-lavc-downmix
+list property-list: ad-lavc-o
+list property-list: ad-lavc-threads
+list property-list: ad-queue-enable
+list property-list: ad-queue-max-bytes
+list property-list: ad-queue-max-samples
+list property-list: ad-queue-max-secs
+list property-list: af
+list property-list: af-command-replays-graphs
+list property-list: af-command-saves-args
+list property-list: af-metadata
+list property-list: aid
+list property-list: alang
+list property-list: alsa-buffer-time
+list property-list: alsa-ignore-chmap
+list property-list: alsa-mixer-device
+list property-list: alsa-mixer-index
+list property-list: alsa-mixer-name
+list property-list: alsa-non-interleaved
+list property-list: alsa-periods
+list property-list: alsa-resample
+list property-list: ambient-light
+list property-list: analyzer-taps
+list property-list: ao
+list property-list: ao-mute
+list property-list: ao-null-broken-delay
+list property-list: ao-null-broken-eof
+list property-list: ao-null-buffer
+list property-list: ao-null-channel-layouts
+list property-list: ao-null-format
+list property-list: ao-null-latency
+list property-list: ao-null-outburst
+list property-list: ao-null-speed
+list property-list: ao-null-untimed
+list property-list: ao-pcm-append
+list property-list: ao-pcm-file
+list property-list: ao-pcm-waveheader
+list property-list: ao-volume
+list property-list: archive-exts
+list property-list: audio
+list property-list: audio-backward-batch
+list property-list: audio-backward-overlap
+list property-list: audio-bitrate
+list property-list: audio-buffer
+list property-list: audio-channels
+list property-list: audio-client-name
+list property-list: audio-codec
+list property-list: audio-codec-name
+list property-list: audio-delay
+list property-list: audio-demuxer
+list property-list: audio-device
+list property-list: audio-device-list
+list property-list: audio-display
+list property-list: audio-exclusive
+list property-list: audio-exts
+list property-list: audio-fallback-to-null
+list property-list: audio-file-auto
+list property-list: audio-file-auto-exts
+list property-list: audio-file-paths
+list property-list: audio-files
+list property-list: audio-format
+list property-list: audio-normalize-downmix
+list property-list: audio-out-params
+list property-list: audio-output-state
+list property-list: audio-params
+list property-list: audio-pitch-correction
+list property-list: audio-pts
+list property-list: audio-resample-cutoff
+list property-list: audio-resample-filter-size
+list property-list: audio-resample-linear
+list property-list: audio-resample-max-output-size
+list property-list: audio-resample-phase-shift
+list property-list: audio-reversal-buffer
+list property-list: audio-samplerate
+list property-list: audio-set-media-role
+list property-list: audio-spdif
+list property-list: audio-speed-correction
+list property-list: audio-stream-silence
+list property-list: audio-swresample-o
+list property-list: audio-tap-frames
+list property-list: audio-wait-open
+list property-list: auto-window-resize
+list property-list: autocreate-playlist
+list property-list: autofit
+list property-list: autofit-larger
+list property-list: autofit-smaller
+list property-list: autoload-files
+list property-list: autosync
+list property-list: avsync
+list property-list: border
+list property-list: brightness
+list property-list: cache
+list property-list: cache-buffering-state
+list property-list: cache-on-disk
+list property-list: cache-pause
+list property-list: cache-pause-initial
+list property-list: cache-pause-wait
+list property-list: cache-secs
+list property-list: cache-speed
+list property-list: chapter
+list property-list: chapter-list
+list property-list: chapter-merge-threshold
+list property-list: chapter-metadata
+list property-list: chapter-seek-threshold
+list property-list: chapters
+list property-list: chapters-file
+list property-list: clipboard
+list property-list: clipboard-backends
+list property-list: clipboard-monitor
+list property-list: clipboard-xwayland
+list property-list: clock
+list property-list: colormatrix
+list property-list: colormatrix-gamma
+list property-list: colormatrix-input-range
+list property-list: colormatrix-primaries
+list property-list: command-list
+list property-list: config
+list property-list: config-dir
+list property-list: container-fps
+list property-list: container-fps-override
+list property-list: contrast
+list property-list: cookies
+list property-list: cookies-file
+list property-list: core-idle
+list property-list: correct-pts
+list property-list: cover-art-auto
+list property-list: cover-art-auto-exts
+list property-list: cover-art-files
+list property-list: cover-art-whitelist
+list property-list: current-ao
+list property-list: current-clipboard-backend
+list property-list: current-demuxer
+list property-list: current-edition
+list property-list: current-gpu-context
+list property-list: current-tracks
+list property-list: current-vo
+list property-list: current-watch-later-dir
+list property-list: current-window-scale
+list property-list: cursor-autohide
+list property-list: cursor-autohide-fs-only
+list property-list: decoder-frame-drop-count
+list property-list: decoder-list
+list property-list: default-menu
+list property-list: deinterlace
+list property-list: deinterlace-active
+list property-list: deinterlace-field-parity
+list property-list: demuxer
+list property-list: demuxer-backward-playback-step
+list property-list: demuxer-cache-dir
+list property-list: demuxer-cache-duration
+list property-list: demuxer-cache-idle
+list property-list: demuxer-cache-state
+list property-list: demuxer-cache-time
+list property-list: demuxer-cache-unlink-files
+list property-list: demuxer-cache-wait
+list property-list: demuxer-donate-buffer
+list property-list: demuxer-hysteresis-bytes
+list property-list: demuxer-hysteresis-secs
+list property-list: demuxer-lavf-allow-mimetype
+list property-list: demuxer-lavf-analyzeduration
+list property-list: demuxer-lavf-buffersize
+list property-list: demuxer-lavf-format
+list property-list: demuxer-lavf-hacks
+list property-list: demuxer-lavf-linearize-timestamps
+list property-list: demuxer-lavf-list
+list property-list: demuxer-lavf-o
+list property-list: demuxer-lavf-probe-info
+list property-list: demuxer-lavf-probescore
+list property-list: demuxer-lavf-probesize
+list property-list: demuxer-lavf-propagate-opts
+list property-list: demuxer-max-back-bytes
+list property-list: demuxer-max-bytes
+list property-list: demuxer-mkv-crop-compat
+list property-list: demuxer-mkv-probe-start-time
+list property-list: demuxer-mkv-probe-video-duration
+list property-list: demuxer-mkv-subtitle-preroll
+list property-list: demuxer-mkv-subtitle-preroll-secs
+list property-list: demuxer-mkv-subtitle-preroll-secs-index
+list property-list: demuxer-rawaudio-channels
+list property-list: demuxer-rawaudio-format
+list property-list: demuxer-rawaudio-rate
+list property-list: demuxer-rawvideo-codec
+list property-list: demuxer-rawvideo-format
+list property-list: demuxer-rawvideo-fps
+list property-list: demuxer-rawvideo-h
+list property-list: demuxer-rawvideo-mp-format
+list property-list: demuxer-rawvideo-size
+list property-list: demuxer-rawvideo-w
+list property-list: demuxer-read-cause
+list property-list: demuxer-read-error
+list property-list: demuxer-read-retry
+list property-list: demuxer-readahead-secs
+list property-list: demuxer-retry-after
+list property-list: demuxer-seekable-cache
+list property-list: demuxer-skipped-segments
+list property-list: demuxer-start-time
+list property-list: demuxer-termination-timeout
+list property-list: demuxer-thread
+list property-list: demuxer-via-network
+list property-list: dheight
+list property-list: directory-filter-types
+list property-list: directory-mode
+list property-list: disc-menu
+list property-list: disc-menu-active
+list property-list: display-fps
+list property-list: display-fps-override
+list property-list: display-height
+list property-list: display-hidpi-scale
+list property-list: display-names
+list property-list: display-swapchain
+list property-list: display-sync-active
+list property-list: display-tags
+list property-list: display-width
+list property-list: drag-and-drop
+list property-list: dropped-files
+list property-list: dump-stats
+list property-list: duration
+list property-list: duration-estimated
+list property-list: dwidth
+list property-list: edition
+list property-list: edition-list
+list property-list: editions
+list property-list: embedded-cover-art-data
+list property-list: embedded-cover-art-mime
+list property-list: embeddedfonts
+list property-list: encoder-list
+list property-list: end
+list property-list: eof-reached
+list property-list: estimated-display-fps
+list property-list: estimated-frame-count
+list property-list: estimated-frame-number
+list property-list: estimated-vf-fps
+list property-list: external-files
+list property-list: ffmpeg-version
+list property-list: file-format
+list property-list: file-local-options
+list property-list: file-size
+list property-list: filename
+list property-list: filtered-metadata
+list property-list: flatten-editions
+list property-list: focus-on
+list property-list: focused
+list property-list: force-media-title
+list property-list: force-render
+list property-list: force-rgba-osd-rendering
+list property-list: force-seekable
+list property-list: force-window
+list property-list: force-window-position
+list property-list: frame-drop-count
+list property-list: framedrop
+list property-list: frames
+list property-list: fs
+list property-list: fs-screen
+list property-list: fs-screen-name
+list property-list: fullscreen
+list property-list: gamma
+list property-list: gapless-audio
+list property-list: geometry
+list property-list: height
+list property-list: hidpi-window-scale
+list property-list: hls-bitrate
+list property-list: hr-seek
+list property-list: hr-seek-demuxer-offset
+list property-list: hr-seek-framedrop
+list property-list: http-header-fields
+list property-list: http-proxy
+list property-list: hue
+list property-list: hwdec
+list property-list: hwdec-codecs
+list property-list: hwdec-current
+list property-list: hwdec-extra-frames
+list property-list: hwdec-image-format
+list property-list: hwdec-interop
+list property-list: hwdec-software-fallback
+list property-list: hwdec-threads
+list property-list: idle
+list property-list: idle-active
+list property-list: ignore-path-in-watch-later-config
+list property-list: image-display-duration
+list property-list: image-exts
+list property-list: image-subs-video-resolution
+list property-list: include
+list property-list: index
+list property-list: initial-audio-sync
+list property-list: input-ar-delay
+list property-list: input-ar-rate
+list property-list: input-bindings
+list property-list: input-builtin-bindings
+list property-list: input-builtin-drag-and-drop
+list property-list: input-builtin-dragging
+list property-list: input-commands
+list property-list: input-conf
+list property-list: input-cursor
+list property-list: input-cursor-passthrough
+list property-list: input-default-bindings
+list property-list: input-doubleclick-time
+list property-list: input-dragging-deadzone
+list property-list: input-ime
+list property-list: input-ipc-client
+list property-list: input-ipc-server
+list property-list: input-key-fifo-size
+list property-list: input-key-list
+list property-list: input-media-keys
+list property-list: input-preprocess-wheel
+list property-list: input-right-alt-gr
+list property-list: input-tablet-emulate-mouse
+list property-list: input-terminal
+list property-list: input-test
+list property-list: input-touch-emulate-mouse
+list property-list: input-vo-keyboard
+list property-list: keep-open
+list property-list: keep-open-parked
+list property-list: keep-open-pause
+list property-list: keepaspect
+list property-list: keepaspect-window
+list property-list: lavfi-complex
+list property-list: length
+list property-list: libass-version
+list property-list: libplacebo-version
+list property-list: load-unsafe-playlists
+list property-list: log-file
+list property-list: loop
+list property-list: loop-file
+list property-list: loop-playlist
+list property-list: loudness-scan-data
+list property-list: loudness-scan-enabled
+list property-list: mak-end-file-fields
+list property-list: mc
+list property-list: media-controls
+list property-list: media-title
+list property-list: menu-data
+list property-list: merge-files
+list property-list: metadata
+list property-list: metadata-codepage
+list property-list: mf-fps
+list property-list: mf-type
+list property-list: mistimed-frame-count
+list property-list: mixer-active
+list property-list: monitoraspect
+list property-list: monitorpixelaspect
+list property-list: mouse-pos
+list property-list: mpv-configuration
+list property-list: mpv-version
+list property-list: msg-color
+list property-list: msg-level
+list property-list: msg-module
+list property-list: msg-time
+list property-list: mute
+list property-list: native-fs
+list property-list: native-keyrepeat
+list property-list: native-touch
+list property-list: network-held
+list property-list: network-hold
+list property-list: network-timeout
+list property-list: network-unresolved
+list property-list: o
+list property-list: oac
+list property-list: oacopts
+list property-list: ocopy-metadata
+list property-list: of
+list property-list: ofopts
+list property-list: on-all-workspaces
+list property-list: ontop
+list property-list: ontop-level
+list property-list: option-info
+list property-list: options
+list property-list: orawts
+list property-list: ordered-chapters
+list property-list: ordered-chapters-files
+list property-list: oremove-metadata
+list property-list: osd-align-x
+list property-list: osd-align-y
+list property-list: osd-ass-cc
+list property-list: osd-back-color
+list property-list: osd-bar
+list property-list: osd-bar-align-x
+list property-list: osd-bar-align-y
+list property-list: osd-bar-border-size
+list property-list: osd-bar-h
+list property-list: osd-bar-marker-min-size
+list property-list: osd-bar-marker-scale
+list property-list: osd-bar-marker-style
+list property-list: osd-bar-outline-size
+list property-list: osd-bar-w
+list property-list: osd-bitmap-max-size
+list property-list: osd-blur
+list property-list: osd-bold
+list property-list: osd-border-color
+list property-list: osd-border-size
+list property-list: osd-border-style
+list property-list: osd-color
+list property-list: osd-dimensions
+list property-list: osd-duration
+list property-list: osd-font
+list property-list: osd-font-provider
+list property-list: osd-font-size
+list property-list: osd-fonts-dir
+list property-list: osd-fractions
+list property-list: osd-glyph-limit
+list property-list: osd-height
+list property-list: osd-italic
+list property-list: osd-justify
+list property-list: osd-level
+list property-list: osd-margin-x
+list property-list: osd-margin-y
+list property-list: osd-margin-y-offset
+list property-list: osd-msg1
+list property-list: osd-msg2
+list property-list: osd-msg3
+list property-list: osd-on-seek
+list property-list: osd-outline-color
+list property-list: osd-outline-size
+list property-list: osd-par
+list property-list: osd-playing-msg
+list property-list: osd-playing-msg-duration
+list property-list: osd-playlist-entry
+list property-list: osd-prune-delay
+list property-list: osd-scale
+list property-list: osd-scale-by-window
+list property-list: osd-selected-color
+list property-list: osd-selected-outline-color
+list property-list: osd-shadow-color
+list property-list: osd-shadow-offset
+list property-list: osd-shaper
+list property-list: osd-spacing
+list property-list: osd-status-msg
+list property-list: osd-sym-cc
+list property-list: osd-width
+list property-list: oset-metadata
+list property-list: ovc
+list property-list: ovcopts
+list property-list: override-display-fps
+list property-list: panscan
+list property-list: partially-seekable
+list property-list: path
+list property-list: pause
+list property-list: paused-for-cache
+list property-list: pcm-tap-frame
+list property-list: percent-pos
+list property-list: perf-info
+list property-list: pid
+list property-list: pipewire-buffer
+list property-list: pipewire-remote
+list property-list: pipewire-volume-mode
+list property-list: pitch
+list property-list: platform
+list property-list: play-dir
+list property-list: play-direction
+list property-list: playback-abort
+list property-list: playback-time
+list property-list: player-operation-mode
+list property-list: playlist
+list property-list: playlist-count
+list property-list: playlist-current-pos
+list property-list: playlist-exts
+list property-list: playlist-inherit-options
+list property-list: playlist-path
+list property-list: playlist-playing-pos
+list property-list: playlist-pos
+list property-list: playlist-pos-1
+list property-list: playlist-start
+list property-list: playtime-remaining
+list property-list: prefetch-cache-duration
+list property-list: prefetch-open-filename
+list property-list: prefetch-playlist
+list property-list: prefetch-playlist-entry-id
+list property-list: prefetch-state
+list property-list: profile
+list property-list: profile-list
+list property-list: property-list
+list property-list: protocol-list
+list property-list: pulse-allow-suspended
+list property-list: pulse-buffer
+list property-list: pulse-host
+list property-list: pulse-latency-hacks
+list property-list: quiet
+list property-list: really-quiet
+list property-list: rebase-start-time
+list property-list: referrer
+list property-list: remaining-ab-loops
+list property-list: remaining-file-loops
+list property-list: replaygain
+list property-list: replaygain-clip
+list property-list: replaygain-fallback
+list property-list: replaygain-preamp
+list property-list: reset-on-next-file
+list property-list: resume-playback
+list property-list: resume-playback-check-mtime
+list property-list: rtsp-transport
+list property-list: saturation
+list property-list: save-position-on-quit
+list property-list: save-watch-history
+list property-list: screen
+list property-list: screen-name
+list property-list: screenshot-avif-encoder
+list property-list: screenshot-avif-opts
+list property-list: screenshot-avif-pixfmt
+list property-list: screenshot-dir
+list property-list: screenshot-directory
+list property-list: screenshot-format
+list property-list: screenshot-high-bit-depth
+list property-list: screenshot-jpeg-quality
+list property-list: screenshot-jpeg-source-chroma
+list property-list: screenshot-jxl-distance
+list property-list: screenshot-jxl-effort
+list property-list: screenshot-png-compression
+list property-list: screenshot-png-filter
+list property-list: screenshot-sw
+list property-list: screenshot-tag-colorspace
+list property-list: screenshot-template
+list property-list: screenshot-webp-compression
+list property-list: screenshot-webp-lossless
+list property-list: screenshot-webp-quality
+list property-list: secondary-sid
+list property-list: secondary-sub-ass-override
+list property-list: secondary-sub-delay
+list property-list: secondary-sub-end
+list property-list: secondary-sub-lines
+list property-list: secondary-sub-pos
+list property-list: secondary-sub-scale
+list property-list: secondary-sub-start
+list property-list: secondary-sub-text
+list property-list: secondary-sub-visibility
+list property-list: seekable
+list property-list: seeking
+list property-list: show-dependent-tracks
+list property-list: show-in-taskbar
+list property-list: shuffle
+list property-list: sid
+list property-list: slang
+list property-list: snap-window
+list property-list: speed
+list property-list: sstep
+list property-list: start
+list property-list: stop-playback-on-init-failure
+list property-list: stop-screensaver
+list property-list: stream-buffer-size
+list property-list: stream-dump
+list property-list: stream-end
+list property-list: stream-lavf-o
+list property-list: stream-open-filename
+list property-list: stream-path
+list property-list: stream-pos
+list property-list: stream-record
+list property-list: stretch-dvd-subs
+list property-list: stretch-image-subs-to-screen
+list property-list: sub
+list property-list: sub-align-x
+list property-list: sub-align-y
+list property-list: sub-ass
+list property-list: sub-ass-extradata
+list property-list: sub-ass-force-margins
+list property-list: sub-ass-force-style
+list property-list: sub-ass-hinting
+list property-list: sub-ass-justify
+list property-list: sub-ass-line-spacing
+list property-list: sub-ass-override
+list property-list: sub-ass-prune-delay
+list property-list: sub-ass-scale-with-window
+list property-list: sub-ass-shaper
+list property-list: sub-ass-style-overrides
+list property-list: sub-ass-styles
+list property-list: sub-ass-use-video-data
+list property-list: sub-ass-video-aspect-override
+list property-list: sub-ass-vsfilter-color-compat
+list property-list: sub-auto
+list property-list: sub-auto-exts
+list property-list: sub-back-color
+list property-list: sub-bitmap-max-size
+list property-list: sub-bitrate
+list property-list: sub-blur
+list property-list: sub-bold
+list property-list: sub-border-color
+list property-list: sub-border-size
+list property-list: sub-border-style
+list property-list: sub-clear-on-seek
+list property-list: sub-codepage
+list property-list: sub-color
+list property-list: sub-create-cc-track
+list property-list: sub-delay
+list property-list: sub-demuxer
+list property-list: sub-end
+list property-list: sub-file-paths
+list property-list: sub-files
+list property-list: sub-filter-jsre
+list property-list: sub-filter-regex
+list property-list: sub-filter-regex-enable
+list property-list: sub-filter-regex-plain
+list property-list: sub-filter-regex-warn
+list property-list: sub-filter-sdh
+list property-list: sub-filter-sdh-enclosures
+list property-list: sub-filter-sdh-harder
+list property-list: sub-fix-timing
+list property-list: sub-fix-timing-keep
+list property-list: sub-fix-timing-threshold
+list property-list: sub-font
+list property-list: sub-font-provider
+list property-list: sub-font-size
+list property-list: sub-fonts-dir
+list property-list: sub-forced-events-only
+list property-list: sub-forced-only-cur
+list property-list: sub-fps
+list property-list: sub-gauss
+list property-list: sub-glyph-limit
+list property-list: sub-gray
+list property-list: sub-hinting
+list property-list: sub-italic
+list property-list: sub-justify
+list property-list: sub-lavc-o
+list property-list: sub-line-spacing
+list property-list: sub-lines
+list property-list: sub-margin-x
+list property-list: sub-margin-y
+list property-list: sub-margin-y-offset
+list property-list: sub-outline-color
+list property-list: sub-outline-size
+list property-list: sub-past-video-end
+list property-list: sub-pos
+list property-list: sub-scale
+list property-list: sub-scale-by-window
+list property-list: sub-scale-signs
+list property-list: sub-scale-with-window
+list property-list: sub-shadow-color
+list property-list: sub-shadow-offset
+list property-list: sub-shaper
+list property-list: sub-spacing
+list property-list: sub-speed
+list property-list: sub-start
+list property-list: sub-stretch-durations
+list property-list: sub-text
+list property-list: sub-text-ass
+list property-list: sub-use-margins
+list property-list: sub-visibility
+list property-list: sub-vsfilter-bidi-compat
+list property-list: subrandr-version
+list property-list: subs-fallback
+list property-list: subs-fallback-forced
+list property-list: subs-match-os-language
+list property-list: subs-with-matching-audio
+list property-list: swapchain-depth
+list property-list: sws-allow-zimg
+list property-list: sws-bitexact
+list property-list: sws-cgb
+list property-list: sws-chs
+list property-list: sws-cs
+list property-list: sws-cvs
+list property-list: sws-fast
+list property-list: sws-lgb
+list property-list: sws-ls
+list property-list: sws-scaler
+list property-list: tablet-pos
+list property-list: taskbar-progress
+list property-list: teletext-page
+list property-list: term-clip-cc
+list property-list: term-osd
+list property-list: term-osd-bar
+list property-list: term-osd-bar-chars
+list property-list: term-playing-msg
+list property-list: term-size
+list property-list: term-status-msg
+list property-list: term-title
+list property-list: terminal
+list property-list: time-pos
+list property-list: time-remaining
+list property-list: title
+list property-list: title-bar
+list property-list: tls-ca-file
+list property-list: tls-cert-file
+list property-list: tls-key-file
+list property-list: tls-verify
+list property-list: total-avsync-change
+list property-list: touch-pos
+list property-list: track-auto-selection
+list property-list: track-list
+list property-list: untimed
+list property-list: use-filedir-conf
+list property-list: user-agent
+list property-list: user-data
+list property-list: vd
+list property-list: vd-apply-cropping
+list property-list: vd-lavc-assume-old-x264
+list property-list: vd-lavc-bitexact
+list property-list: vd-lavc-check-hw-profile
+list property-list: vd-lavc-dr
+list property-list: vd-lavc-fast
+list property-list: vd-lavc-film-grain
+list property-list: vd-lavc-framedrop
+list property-list: vd-lavc-o
+list property-list: vd-lavc-show-all
+list property-list: vd-lavc-skipframe
+list property-list: vd-lavc-skipidct
+list property-list: vd-lavc-skiploopfilter
+list property-list: vd-lavc-software-fallback
+list property-list: vd-lavc-threads
+list property-list: vd-queue-enable
+list property-list: vd-queue-max-bytes
+list property-list: vd-queue-max-samples
+list property-list: vd-queue-max-secs
+list property-list: vf
+list property-list: vf-metadata
+list property-list: vid
+list property-list: video
+list property-list: video-align-x
+list property-list: video-align-y
+list property-list: video-aspect-method
+list property-list: video-aspect-override
+list property-list: video-backward-batch
+list property-list: video-backward-overlap
+list property-list: video-bitrate
+list property-list: video-codec
+list property-list: video-crop
+list property-list: video-dec-params
+list property-list: video-exts
+list property-list: video-format
+list property-list: video-frame-info
+list property-list: video-latency-hacks
+list property-list: video-margin-ratio-bottom
+list property-list: video-margin-ratio-left
+list property-list: video-margin-ratio-right
+list property-list: video-margin-ratio-top
+list property-list: video-osd
+list property-list: video-out-params
+list property-list: video-output-levels
+list property-list: video-pan-x
+list property-list: video-pan-y
+list property-list: video-params
+list property-list: video-recenter
+list property-list: video-reversal-buffer
+list property-list: video-rotate
+list property-list: video-scale-x
+list property-list: video-scale-y
+list property-list: video-speed-correction
+list property-list: video-sync
+list property-list: video-sync-max-audio-change
+list property-list: video-sync-max-factor
+list property-list: video-sync-max-video-change
+list property-list: video-target-params
+list property-list: video-timing-offset
+list property-list: video-unscaled
+list property-list: video-zoom
+list property-list: vlang
+list property-list: vo
+list property-list: vo-configured
+list property-list: vo-delayed-frame-count
+list property-list: vo-null-fps
+list property-list: vo-passes
+list property-list: volume
+list property-list: volume-gain
+list property-list: volume-gain-max
+list property-list: volume-gain-min
+list property-list: volume-max
+list property-list: vsync-jitter
+list property-list: vsync-ratio
+list property-list: watch-history-path
+list property-list: watch-later-dir
+list property-list: watch-later-directory
+list property-list: watch-later-options
+list property-list: waveform-data
+list property-list: waveform-duration-hint
+list property-list: waveform-enabled
+list property-list: wayland-app-id
+list property-list: wid
+list property-list: width
+list property-list: window-dragging
+list property-list: window-id
+list property-list: window-maximized
+list property-list: window-minimized
+list property-list: window-scale
+list property-list: working-directory
+list property-list: write-filename-in-watch-later-config
+list property-list: x11-name
+list protocol-list: aes-ctr
+list protocol-list: appending
+list protocol-list: async
+list protocol-list: av
+list protocol-list: avdevice
+list protocol-list: cache
+list protocol-list: crypto
+list protocol-list: data
+list protocol-list: dav
+list protocol-list: davs
+list protocol-list: edl
+list protocol-list: fd
+list protocol-list: fdclose
+list protocol-list: ffmpeg
+list protocol-list: file
+list protocol-list: hex
+list protocol-list: http
+list protocol-list: httpproxy
+list protocol-list: https
+list protocol-list: lavf
+list protocol-list: mak-pcm
+list protocol-list: memory
+list protocol-list: mf
+list protocol-list: mpv
+list protocol-list: null
+list protocol-list: pipe
+list protocol-list: rtp
+list protocol-list: rtsp
+list protocol-list: rtsps
+list protocol-list: slice
+list protocol-list: smb2
+list protocol-list: subfile
+list protocol-list: tcp
+list protocol-list: tls
+list protocol-list: udp
+list protocol-list: webdav
+list protocol-list: webdavs
+option V: Print |  |  |  | 
+option ab-loop-a: Time | no |  |  | 
+option ab-loop-b: Time | no |  |  | 
+option ab-loop-count: Choice | inf | 0.000000 | 2147483647.000000 | inf
+option access-references: Flag | yes |  |  | 
+option ad-lavc-ac3drc: Float | 0.000000 | 0.000000 | 6.000000 | 
+option ad-lavc-downmix: Flag | no |  |  | 
+option ad-lavc-o: Key/value list |  |  |  | 
+option ad-lavc-threads: Integer | 1 | 0.000000 | 16.000000 | 
+option ad-queue-enable: Flag | no |  |  | 
+option ad-queue-max-bytes: ByteSize | 1048576 | 0.000000 | 4611686018427387904.000000 | 
+option ad-queue-max-samples: Integer64 | 48000 | 0.000000 |  | 
+option ad-queue-max-secs: Double | 1.000000 | 0.000000 |  | 
+option ad: String |  |  |  | 
+option af: Object settings list |  |  |  | lavfi,lavfi-bridge,scaletempo,scaletempo2,lavfi-tempo,format,lavcac3enc,drop,acompressor,acontrast,acrusher,adeclick,adeclip,adecorrelate,adelay,adenorm,aderivative,adrc,adynamicequalizer,adynamicsmooth,aecho,aemphasis,aeval,aexciter,afade,afftdn,afftfilt,afir,aformat,afreqshift,afwtdn,agate,aiir,aintegral,alimiter,allpass,amix,anequalizer,anlmdn,apad,aphaser,aphaseshift,apsyclip,apulsator,aresample,arnndn,asetrate,asoftclip,asplit,asubboost,asubcut,asupercut,asuperpass,asuperstop,atempo,atilt,bandpass,bandreject,bass,biquad,channelmap,chorus,compand,compensationdelay,crossfeed,crystalizer,dcshift,deesser,dialoguenhance,drmeter,dynaudnorm,earwax,ebur128,equalizer,extrastereo,firequalizer,flanger,haas,hdcd,headphone,highpass,highshelf,loudnorm,lowpass,lowshelf,mcompand,pan,silenceremove,speechnorm,stereotools,stereowiden,superequalizer,surround,tiltshelf,treble,tremolo,vibrato,virtualbass
+option aid: Choice | auto | 0.000000 | 8190.000000 | no,auto
+option alang: String list |  |  |  | 
+option alsa-buffer-time: Integer | 100000 | 0.000000 | 2147483647.000000 | 
+option alsa-ignore-chmap: Flag | no |  |  | 
+option alsa-mixer-device: String | default |  |  | 
+option alsa-mixer-index: Integer | 0 | 0.000000 | 99.000000 | 
+option alsa-mixer-name: String | Master |  |  | 
+option alsa-non-interleaved: Flag | no |  |  | 
+option alsa-periods: Integer | 4 | 0.000000 | 2147483647.000000 | 
+option alsa-resample: Flag | no |  |  | 
+option ao-null-broken-delay: Flag | no |  |  | 
+option ao-null-broken-eof: Flag | no |  |  | 
+option ao-null-buffer: Float | 0.200000 | 0.000000 | 100.000000 | 
+option ao-null-channel-layouts: Audio channels or channel map |  |  |  | 
+option ao-null-format: Audio format | no |  |  | 
+option ao-null-latency: Float | 0.000000 | 0.000000 | 100.000000 | 
+option ao-null-outburst: Integer | 256 | 1.000000 | 100000.000000 | 
+option ao-null-speed: Float | 1.000000 | 0.000000 | 10000.000000 | 
+option ao-null-untimed: Flag | no |  |  | 
+option ao-pcm-append: Flag | no |  |  | 
+option ao-pcm-file: String |  |  |  | 
+option ao-pcm-waveheader: Flag | yes |  |  | 
+option ao: Object settings list |  |  |  | pipewire,pulse,alsa,null,pcm
+option archive-exts: String list | zip,rar,7z,cbz,cbr |  |  | 
+option audio-backward-batch: Integer | 10 | 0.000000 | 1024.000000 | 
+option audio-backward-overlap: Choice | auto | 0.000000 | 1024.000000 | auto
+option audio-buffer: Double | 0.200000 | 0.000000 | 10.000000 | 
+option audio-channels: Audio channels or channel map | auto-safe |  |  | 
+option audio-client-name: String | mpv |  |  | 
+option audio-delay: Double | 0.000000 |  |  | 
+option audio-demuxer: String |  |  |  | 
+option audio-device: String | auto |  |  | 
+option audio-display: Choice | embedded-first |  |  | no,embedded-first,external-first
+option audio-exclusive: Flag | no |  |  | 
+option audio-exts: String list | aac,ac3,aiff,ape,au,dff,dsf,dts,eac3,flac,m4a,mka,mp1,mp2,mp3,mpc,oga,ogg,ogm,opus,tak,thd,tta,wav,wma,wv |  |  | 
+option audio-fallback-to-null: Flag | no |  |  | 
+option audio-file-auto-exts: String list | aac,ac3,aiff,ape,au,dff,dsf,dts,eac3,flac,m4a,mka,mp1,mp2,mp3,mpc,oga,ogg,ogm,opus,tak,thd,tta,wav,wma,wv |  |  | 
+option audio-file-auto: Choice | no |  |  | no,exact,fuzzy,all
+option audio-file-paths: String list |  |  |  | 
+option audio-file:  |  |  |  | 
+option audio-files: String list |  |  |  | 
+option audio-format: Audio format | no |  |  | 
+option audio-normalize-downmix: Flag | no |  |  | 
+option audio-pitch-correction: Flag | yes |  |  | 
+option audio-resample-cutoff: Double | 0.000000 | 0.000000 | 1.000000 | 
+option audio-resample-filter-size: Integer | 16 | 0.000000 | 32.000000 | 
+option audio-resample-linear: Flag | no |  |  | 
+option audio-resample-max-output-size: Double | 40.000000 |  |  | 
+option audio-resample-phase-shift: Integer | 10 | 0.000000 | 30.000000 | 
+option audio-reversal-buffer: ByteSize | 67108864 | 0.000000 | 4611686018427387904.000000 | 
+option audio-samplerate: Integer | 0 | 0.000000 | 768000.000000 | 
+option audio-set-media-role: Flag | no |  |  | 
+option audio-spdif: String |  |  |  | 
+option audio-stream-silence: Flag | no |  |  | 
+option audio-swresample-o: Key/value list |  |  |  | 
+option audio-wait-open: Float | 0.000000 | 0.000000 | 60.000000 | 
+option audio: Choice | auto | 0.000000 | 8190.000000 | no,auto
+option auto-window-resize: Flag | yes |  |  | 
+option autocreate-playlist: Choice | no |  |  | no,filter,same
+option autofit-larger: Window size |  |  |  | 
+option autofit-smaller: Window size |  |  |  | 
+option autofit: Window size |  |  |  | 
+option autoload-files: Flag | yes |  |  | 
+option autosync: Choice | 0 | 0.000000 | 10000.000000 | no
+option border: Flag | yes |  |  | 
+option brightness: Float | 0.000000 | -100.000000 | 100.000000 | 
+option cache-on-disk: Flag | no |  |  | 
+option cache-pause-initial: Flag | no |  |  | 
+option cache-pause-wait: Float | 1.000000 | 0.000000 | 340282346638528859811704183484516925440.000000 | 
+option cache-pause: Flag | yes |  |  | 
+option cache-secs: Double | 3600000.000000 | 0.000000 |  | 
+option cache: Choice | auto |  |  | no,auto,yes
+option chapter-merge-threshold: Integer | 100 | 0.000000 | 10000.000000 | 
+option chapter-seek-threshold: Double | 5.000000 |  |  | 
+option chapters-file: String |  |  |  | 
+option clipboard-backends: Object settings list | win32,mac,wayland,x11,vo |  |  | vo
+option clipboard-monitor: Flag | no |  |  | 
+option clipboard-xwayland: Flag | no |  |  | 
+option config-dir: String |  |  |  | 
+option config: Flag | yes |  |  | 
+option container-fps-override: Double | 0.000000 | 0.000000 |  | 
+option contrast: Float | 0.000000 | -100.000000 | 100.000000 | 
+option cookies-file: String |  |  |  | 
+option cookies: Flag | no |  |  | 
+option correct-pts: Flag | yes |  |  | 
+option cover-art-auto-exts: String list | avif,bmp,gif,heic,heif,j2k,jp2,jpeg,jpg,jxl,png,qoi,svg,tga,tif,tiff,webp |  |  | 
+option cover-art-auto: Choice | exact |  |  | no,exact,fuzzy,all
+option cover-art-file:  |  |  |  | 
+option cover-art-files: String list |  |  |  | 
+option cover-art-whitelist: String list | AlbumArt,Album,cover,front,AlbumArtSmall,Folder,.folder,thumb |  |  | 
+option cursor-autohide-fs-only: Flag | no |  |  | 
+option cursor-autohide: Choice | 1000 | 0.000000 | 30000.000000 | no,always
+option deinterlace-field-parity: Choice | auto |  |  | tff,bff,auto
+option deinterlace: Choice | no |  |  | no,yes,auto
+option demuxer-backward-playback-step: Double | 60.000000 | 0.000000 |  | 
+option demuxer-cache-dir: String |  |  |  | 
+option demuxer-cache-unlink-files: Choice | immediate |  |  | immediate,whendone,no
+option demuxer-cache-wait: Flag | no |  |  | 
+option demuxer-donate-buffer: Flag | yes |  |  | 
+option demuxer-hysteresis-bytes: ByteSize | 0 | 0.000000 | 4611686018427387904.000000 | 
+option demuxer-hysteresis-secs: Double | 0.000000 | 0.000000 |  | 
+option demuxer-lavf-allow-mimetype: Flag | yes |  |  | 
+option demuxer-lavf-analyzeduration: Float | 0.000000 | 0.000000 | 3600.000000 | 
+option demuxer-lavf-buffersize: ByteSize | 32768 | 1.000000 | 10485760.000000 | 
+option demuxer-lavf-format: String |  |  |  | 
+option demuxer-lavf-hacks: Flag | yes |  |  | 
+option demuxer-lavf-linearize-timestamps: Choice | auto |  |  | no,auto,yes
+option demuxer-lavf-o: Key/value list |  |  |  | 
+option demuxer-lavf-probe-info: Choice | auto |  |  | no,yes,auto,nostreams
+option demuxer-lavf-probescore: Integer | 26 | 1.000000 | 100.000000 | 
+option demuxer-lavf-probesize: ByteSize | 0 | 32.000000 | 4611686018427387904.000000 | 
+option demuxer-lavf-propagate-opts: Flag | yes |  |  | 
+option demuxer-max-back-bytes: ByteSize | 52428800 | 0.000000 | 4611686018427387904.000000 | 
+option demuxer-max-bytes: ByteSize | 157286400 | 0.000000 | 4611686018427387904.000000 | 
+option demuxer-mkv-crop-compat: Flag | yes |  |  | 
+option demuxer-mkv-probe-start-time: Flag | yes |  |  | 
+option demuxer-mkv-probe-video-duration: Choice | no |  |  | no,yes,full
+option demuxer-mkv-subtitle-preroll-secs-index: Double | 10.000000 | 0.000000 |  | 
+option demuxer-mkv-subtitle-preroll-secs: Double | 1.000000 | 0.000000 |  | 
+option demuxer-mkv-subtitle-preroll: Choice | index |  |  | no,yes,index
+option demuxer-rawaudio-channels: Audio channels or channel map | stereo |  |  | 
+option demuxer-rawaudio-format: Choice | s16le |  |  | u8,s8,u16le,u16be,s16le,s16be,u24le,u24be,s24le,s24be,u32le,u32be,s32le,s32be,floatle,floatbe,doublele,doublebe,u16,s16,u24,s24,u32,s32,float,double
+option demuxer-rawaudio-rate: Integer | 44100 | 1000.000000 | 384000.000000 | 
+option demuxer-rawvideo-codec: String |  |  |  | 
+option demuxer-rawvideo-format: FourCC | 30323449 |  |  | 
+option demuxer-rawvideo-fps: Float | 25.000000 | 0.001000 | 1000.000000 | 
+option demuxer-rawvideo-h: Integer | 720 | 1.000000 | 8192.000000 | 
+option demuxer-rawvideo-mp-format: Image format | no |  |  | 
+option demuxer-rawvideo-size: Integer | 0 | 1.000000 | 268435456.000000 | 
+option demuxer-rawvideo-w: Integer | 1280 | 1.000000 | 8192.000000 | 
+option demuxer-readahead-secs: Double | 1.000000 | 0.000000 |  | 
+option demuxer-seekable-cache: Choice | auto |  |  | auto,no,yes
+option demuxer-termination-timeout: Double | 0.100000 |  |  | 
+option demuxer-thread: Flag | yes |  |  | 
+option demuxer: String |  |  |  | 
+option directory-filter-types: String list | video,audio,image,archive,playlist |  |  | 
+option directory-mode: Choice | auto |  |  | auto,lazy,recursive,ignore
+option disc-menu: Flag | no |  |  | 
+option display-fps-override: Double | 0.000000 | 0.000000 |  | 
+option display-tags: String list | Artist,Album,Album_Artist,Comment,Composer,Date,Description,Genre,Performer,Rating,Series,Title,Track,icy-title,service_name,Uploader,Channel_URL |  |  | 
+option drag-and-drop: Choice | auto |  |  | no,auto,replace,append,insert-next
+option dump-stats: String |  |  |  | 
+option edition: Choice | auto | 0.000000 | 8190.000000 | auto
+option embeddedfonts: Flag | yes |  |  | 
+option end: Relative time or percent position | none |  |  | 
+option external-file:  |  |  |  | 
+option external-files: String list |  |  |  | 
+option flatten-editions: Flag | no |  |  | 
+option focus-on-open:  |  |  |  | 
+option focus-on: Choice | open |  |  | never,open,all
+option force-media-title: String |  |  |  | 
+option force-render: Flag | no |  |  | 
+option force-rgba-osd-rendering: Flag | no |  |  | 
+option force-seekable: Flag | no |  |  | 
+option force-window-position: Flag | no |  |  | 
+option force-window: Choice | no |  |  | no,yes,immediate
+option framedrop: Choice | vo |  |  | no,vo,decoder,decoder+vo
+option frames: Choice | all | 0.000000 | 2147483647.000000 | all
+option fs-screen-name: String |  |  |  | 
+option fs-screen: Choice | current | 0.000000 | 32.000000 | all,current
+option fs: Flag | no |  |  | 
+option fullscreen: Flag | no |  |  | 
+option gamma: Float | 0.000000 | -100.000000 | 100.000000 | 
+option gapless-audio: Choice | weak |  |  | no,yes,weak
+option geometry: Window geometry |  |  |  | 
+option h: String |  |  |  | 
+option help: String |  |  |  | 
+option hidpi-window-scale: Flag | no |  |  | 
+option hls-bitrate: Choice | max | 0.000000 | 2147483647.000000 | no,min,max
+option hr-seek-demuxer-offset: Float | 0.000000 |  |  | 
+option hr-seek-framedrop: Flag | yes |  |  | 
+option hr-seek: Choice | default |  |  | no,absolute,yes,always,default
+option http-header-fields: String list |  |  |  | 
+option http-proxy: String |  |  |  | 
+option hue: Float | 0.000000 | -100.000000 | 100.000000 | 
+option hwdec-codecs: String | h264,vc1,hevc,vp8,vp9,av1,prores,prores_raw,ffv1,dpx,apv |  |  | 
+option hwdec-extra-frames: Choice | auto | 0.000000 | 256.000000 | auto
+option hwdec-image-format: Image format | no |  |  | 
+option hwdec-software-fallback: Choice | 3 | 1.000000 | 2147483647.000000 | no,yes
+option hwdec-threads: Integer | 4 | 0.000000 |  | 
+option hwdec: String list | no |  |  | 
+option idle: Choice | no |  |  | no,once,yes
+option ignore-path-in-watch-later-config: Flag | no |  |  | 
+option image-display-duration: Double | 5.000000 | 0.000000 | inf | 
+option image-exts: String list | avif,bmp,gif,heic,heif,j2k,jp2,jpeg,jpg,jxl,png,qoi,svg,tga,tif,tiff,webp |  |  | 
+option image-subs-video-resolution: Flag | no |  |  | 
+option include: String |  |  |  | 
+option index: Choice | default |  |  | default,recreate
+option initial-audio-sync: Flag | yes |  |  | 
+option input-ar-delay: Integer | 200 |  |  | 
+option input-ar-rate: Integer | 40 |  |  | 
+option input-builtin-bindings: Flag | yes |  |  | 
+option input-builtin-drag-and-drop: Flag | yes |  |  | 
+option input-builtin-dragging: Flag | yes |  |  | 
+option input-cmdlist: Print |  |  |  | 
+option input-commands: String list |  |  |  | 
+option input-conf: String |  |  |  | 
+option input-cursor-passthrough: Flag | no |  |  | 
+option input-cursor: Flag | yes |  |  | 
+option input-default-bindings: Flag | yes |  |  | 
+option input-doubleclick-time: Integer | 300 | 0.000000 | 1000.000000 | 
+option input-dragging-deadzone: Integer | 3 |  |  | 
+option input-ime: Flag | no |  |  | 
+option input-ipc-client: String |  |  |  | 
+option input-ipc-server: String |  |  |  | 
+option input-key-fifo-size: Integer | 7 | 2.000000 | 65000.000000 | 
+option input-keylist: Print |  |  |  | 
+option input-media-keys: Flag | yes |  |  | 
+option input-preprocess-wheel: Flag | yes |  |  | 
+option input-right-alt-gr: Flag | yes |  |  | 
+option input-tablet-emulate-mouse: Flag | yes |  |  | 
+option input-terminal: Flag | yes |  |  | 
+option input-test: Flag | no |  |  | 
+option input-touch-emulate-mouse: Flag | yes |  |  | 
+option input-vo-keyboard: Flag | yes |  |  | 
+option keep-open-pause: Flag | yes |  |  | 
+option keep-open: Choice | no |  |  | no,yes,always
+option keepaspect-window: Flag | yes |  |  | 
+option keepaspect: Flag | yes |  |  | 
+option lavfi-complex: String |  |  |  | 
+option length: Relative time or percent position | none |  |  | 
+option list-options: Flag |  |  |  | 
+option list-properties: Flag | no |  |  | 
+option list-protocols: Print |  |  |  | 
+option load-unsafe-playlists: Flag | no |  |  | 
+option log-file: String |  |  |  | 
+option loop-file: Choice | no | 0.000000 | 10000.000000 | no,inf,yes
+option loop-playlist: Choice | no | 1.000000 | 10000.000000 | no,inf,yes,force
+option loop: Choice | no | 0.000000 | 10000.000000 | no,inf,yes
+option mc: Float | -1.000000 | 0.000000 | 100.000000 | 
+option media-controls: Flag | yes |  |  | 
+option merge-files: Flag | no |  |  | 
+option metadata-codepage: String | auto |  |  | 
+option mf-fps: Double | 1.000000 |  |  | 
+option mf-type: String |  |  |  | 
+option monitoraspect: Float | 0.000000 | 0.000000 | 9.000000 | 
+option monitorpixelaspect: Float | 1.000000 | 0.031250 | 32.000000 | 
+option msg-color: Flag | yes |  |  | 
+option msg-level: Output verbosity levels |  |  |  | 
+option msg-module: Flag | no |  |  | 
+option msg-time: Flag | no |  |  | 
+option mute: Flag | no |  |  | 
+option native-fs: Flag | yes |  |  | 
+option native-keyrepeat: Flag | no |  |  | 
+option native-touch: Flag | no |  |  | 
+option network-timeout: Double | 60.000000 | 0.000000 |  | 
+option o: String |  |  |  | 
+option oac: String |  |  |  | 
+option oacopts: Key/value list |  |  |  | 
+option ocopy-metadata: Flag | yes |  |  | 
+option of: String |  |  |  | 
+option ofopts: Key/value list |  |  |  | 
+option on-all-workspaces: Flag | no |  |  | 
+option ontop-level: Choice | window | 0.000000 | 2147483647.000000 | window,system,desktop
+option ontop: Flag | no |  |  | 
+option orawts: Flag | no |  |  | 
+option ordered-chapters-files: String |  |  |  | 
+option ordered-chapters: Flag | yes |  |  | 
+option oremove-metadata: String list |  |  |  | 
+option osd-align-x: Choice | left |  |  | left,center,right
+option osd-align-y: Choice | top |  |  | top,center,bottom
+option osd-back-color: Color | #AF000000 |  |  | 
+option osd-bar-align-x: Float | 0.000000 | -1.000000 | 1.000000 | 
+option osd-bar-align-y: Float | 0.500000 | -1.000000 | 1.000000 | 
+option osd-bar-border-size: Float | 0.500000 | 0.000000 | 1000.000000 | 
+option osd-bar-h: Float | 3.125000 | 0.100000 | 50.000000 | 
+option osd-bar-marker-min-size: Float | 1.600000 | 0.000000 | 1000.000000 | 
+option osd-bar-marker-scale: Float | 1.300000 | 0.000000 | 100.000000 | 
+option osd-bar-marker-style: Choice | triangle |  |  | none,triangle,line
+option osd-bar-outline-size: Float | 0.500000 | 0.000000 | 1000.000000 | 
+option osd-bar-w: Float | 75.000000 | 1.000000 | 100.000000 | 
+option osd-bar: Flag | yes |  |  | 
+option osd-bitmap-max-size: Integer | 0 |  |  | 
+option osd-blur: Float | 0.000000 | 0.000000 | 20.000000 | 
+option osd-bold: Flag | no |  |  | 
+option osd-border-color: Color | #FF000000 |  |  | 
+option osd-border-size: Float | 1.650000 |  |  | 
+option osd-border-style: Choice | outline-and-shadow |  |  | outline-and-shadow,opaque-box,background-box
+option osd-color: Color | #FFFFFFFF |  |  | 
+option osd-duration: Integer | 1000 | 0.000000 | 3600000.000000 | 
+option osd-font-provider: Choice | auto |  |  | auto,none,fontconfig
+option osd-font-size: Float | 30.000000 | 1.000000 | 9000.000000 | 
+option osd-font: String | sans-serif |  |  | 
+option osd-fonts-dir: String |  |  |  | 
+option osd-fractions: Flag | no |  |  | 
+option osd-glyph-limit: Integer | 0 |  |  | 
+option osd-italic: Flag | no |  |  | 
+option osd-justify: Choice | auto |  |  | auto,left,center,right
+option osd-level: Choice | 1 |  |  | 0,1,2,3
+option osd-margin-x: Integer | 16 | 0.000000 | 2147483647.000000 | 
+option osd-margin-y-offset: Integer | 0 |  |  | 
+option osd-margin-y: Integer | 16 | 0.000000 | 2147483647.000000 | 
+option osd-msg1: String |  |  |  | 
+option osd-msg2: String |  |  |  | 
+option osd-msg3: String |  |  |  | 
+option osd-on-seek: Choice | bar |  |  | no,bar,msg,msg-bar
+option osd-outline-color: Color | #FF000000 |  |  | 
+option osd-outline-size: Float | 1.650000 |  |  | 
+option osd-playing-msg-duration: Integer | 0 | 0.000000 | 3600000.000000 | 
+option osd-playing-msg: String |  |  |  | 
+option osd-playlist-entry: Choice | title |  |  | title,filename,both
+option osd-prune-delay: Double | -1.000000 | -1.000000 | 10000.000000 | 
+option osd-scale-by-window: Flag | yes |  |  | 
+option osd-scale: Float | 1.000000 | 0.000000 | 100.000000 | 
+option osd-selected-color: Color | #FFFABD2F |  |  | 
+option osd-selected-outline-color: Color | #FF000000 |  |  | 
+option osd-shadow-color: Color | #AF000000 |  |  | 
+option osd-shadow-offset: Float | 0.000000 |  |  | 
+option osd-shaper: Choice | complex |  |  | simple,complex
+option osd-spacing: Float | 0.000000 | -10.000000 | 10.000000 | 
+option osd-status-msg: String |  |  |  | 
+option oset-metadata: Key/value list |  |  |  | 
+option ovc: String |  |  |  | 
+option ovcopts: Key/value list |  |  |  | 
+option override-display-fps: Double | 0.000000 | 0.000000 |  | 
+option panscan: Float | 0.000000 | 0.000000 | 1.000000 | 
+option pause: Flag | no |  |  | 
+option pipewire-buffer: Choice | native | 1.000000 | 2000.000000 | native
+option pipewire-remote: String |  |  |  | 
+option pipewire-volume-mode: Choice | channel |  |  | channel,global
+option pitch: Double | 1.000000 | 0.010000 | 100.000000 | 
+option play-dir: Choice | forward |  |  | forward,+,backward,-
+option play-direction: Choice | forward |  |  | forward,+,backward,-
+option player-operation-mode: Choice | cplayer |  |  | cplayer,pseudo-gui
+option playlist-exts: String list | cue,edl,m3u,m3u8,pls,strm |  |  | 
+option playlist-inherit-options: Choice | no |  |  | no,yes,current
+option playlist-start: Choice | auto | 0.000000 | 2147483647.000000 | auto,no
+option playlist: String |  |  |  | 
+option prefetch-playlist: Flag | no |  |  | 
+option profile: String list |  |  |  | 
+option pulse-allow-suspended: Flag | no |  |  | 
+option pulse-buffer: Choice | 100 | 1.000000 | 2000.000000 | native
+option pulse-host: String |  |  |  | 
+option pulse-latency-hacks: Flag | yes |  |  | 
+option quiet: Flag | no |  |  | 
+option really-quiet: Flag | no |  |  | 
+option rebase-start-time: Flag | yes |  |  | 
+option referrer: String |  |  |  | 
+option replaygain-clip: Flag | no |  |  | 
+option replaygain-fallback: Float | 0.000000 | -200.000000 | 60.000000 | 
+option replaygain-preamp: Float | 0.000000 | -150.000000 | 150.000000 | 
+option replaygain: Choice | no |  |  | no,track,album
+option reset-on-next-file: String list |  |  |  | 
+option resume-playback-check-mtime: Flag | no |  |  | 
+option resume-playback: Flag | yes |  |  | 
+option rtsp-transport: Choice | tcp |  |  | lavf,udp,tcp,http,udp_multicast
+option saturation: Float | 0.000000 | -100.000000 | 100.000000 | 
+option save-position-on-quit: Flag | no |  |  | 
+option save-watch-history: Flag | no |  |  | 
+option screen-name: String |  |  |  | 
+option screen: Choice | default | 0.000000 | 32.000000 | default
+option screenshot-avif-encoder: String | libaom-av1 |  |  | 
+option screenshot-avif-opts: Key/value list | usage=allintra,crf=0,cpu-used=8 |  |  | 
+option screenshot-avif-pixfmt: String |  |  |  | 
+option screenshot-dir: String |  |  |  | 
+option screenshot-directory: String |  |  |  | 
+option screenshot-format: Choice | jpg |  |  | jpg,jpeg,png,webp,jxl,avif
+option screenshot-high-bit-depth: Flag | yes |  |  | 
+option screenshot-jpeg-quality: Integer | 90 | 0.000000 | 100.000000 | 
+option screenshot-jpeg-source-chroma: Flag | yes |  |  | 
+option screenshot-jxl-distance: Double | 1.000000 | 0.000000 | 15.000000 | 
+option screenshot-jxl-effort: Integer | 4 | 1.000000 | 9.000000 | 
+option screenshot-png-compression: Integer | 7 | 0.000000 | 9.000000 | 
+option screenshot-png-filter: Integer | 5 | 0.000000 | 5.000000 | 
+option screenshot-sw: Flag | no |  |  | 
+option screenshot-tag-colorspace: Flag | yes |  |  | 
+option screenshot-template: String | mpv-shot%n |  |  | 
+option screenshot-webp-compression: Integer | 4 | 0.000000 | 6.000000 | 
+option screenshot-webp-lossless: Flag | no |  |  | 
+option screenshot-webp-quality: Integer | 75 | 0.000000 | 100.000000 | 
+option secondary-sid: Choice | no | 0.000000 | 8190.000000 | no,auto
+option secondary-sub-ass-override: Choice | strip |  |  | no,yes,scale,force,strip
+option secondary-sub-delay: Double | 0.000000 |  |  | 
+option secondary-sub-pos: Float | 0.000000 | 0.000000 | 150.000000 | 
+option secondary-sub-scale: Float | 1.000000 | 0.000000 | 100.000000 | 
+option secondary-sub-visibility: Flag | yes |  |  | 
+option show-dependent-tracks: Flag | no |  |  | 
+option show-in-taskbar: Flag | yes |  |  | 
+option show-profile: String |  |  |  | 
+option shuffle: Flag | no |  |  | 
+option sid: Choice | auto | 0.000000 | 8190.000000 | no,auto
+option slang: String list |  |  |  | 
+option snap-window: Flag | no |  |  | 
+option speed: Double | 1.000000 | 0.010000 | 100.000000 | 
+option sstep: Double | 0.000000 | 0.000000 |  | 
+option start: Relative time or percent position | none |  |  | 
+option stop-playback-on-init-failure: Flag | no |  |  | 
+option stop-screensaver: Choice | yes |  |  | no,yes,always
+option stream-buffer-size: ByteSize | 131072 | 4096.000000 | 536870912.000000 | 
+option stream-dump: String |  |  |  | 
+option stream-lavf-o: Key/value list |  |  |  | 
+option stream-record: String |  |  |  | 
+option stretch-dvd-subs: Flag | no |  |  | 
+option stretch-image-subs-to-screen: Flag | no |  |  | 
+option sub-align-x: Choice | center |  |  | left,center,right
+option sub-align-y: Choice | bottom |  |  | top,center,bottom
+option sub-ass-force-margins: Flag | no |  |  | 
+option sub-ass-force-style: String list |  |  |  | 
+option sub-ass-hinting: Choice | none |  |  | none,light,normal,native
+option sub-ass-justify: Flag | no |  |  | 
+option sub-ass-line-spacing: Float | 0.000000 | -1000.000000 | 1000.000000 | 
+option sub-ass-override: Choice | scale |  |  | no,yes,scale,force,strip
+option sub-ass-prune-delay: Double | -1.000000 | -1.000000 | 10000.000000 | 
+option sub-ass-scale-with-window: Flag | no |  |  | 
+option sub-ass-shaper: Choice | complex |  |  | simple,complex
+option sub-ass-style-overrides: String list |  |  |  | 
+option sub-ass-styles: String |  |  |  | 
+option sub-ass-use-video-data: Choice | all |  |  | none,aspect-ratio,all
+option sub-ass-video-aspect-override: Aspect | 0.000000 | 0.000000 | 10.000000 | 
+option sub-ass-vsfilter-aspect-compat:  |  |  |  | 
+option sub-ass-vsfilter-blur-compat:  |  |  |  | 
+option sub-ass-vsfilter-color-compat: Choice | basic |  |  | no,basic,full,force-601
+option sub-ass: Flag | yes |  |  | 
+option sub-auto-exts: String list | ass,idx,lrc,mks,pgs,rt,sbv,scc,smi,srt,srv3,ssa,sub,sup,utf,utf-8,utf8,vtt,ytt |  |  | 
+option sub-auto: Choice | exact |  |  | no,exact,fuzzy,all
+option sub-back-color: Color | #AF000000 |  |  | 
+option sub-bitmap-max-size: Integer | 0 |  |  | 
+option sub-blur: Float | 0.000000 | 0.000000 | 20.000000 | 
+option sub-bold: Flag | no |  |  | 
+option sub-border-color: Color | #FF000000 |  |  | 
+option sub-border-size: Float | 1.650000 |  |  | 
+option sub-border-style: Choice | outline-and-shadow |  |  | outline-and-shadow,opaque-box,background-box
+option sub-clear-on-seek: Flag | no |  |  | 
+option sub-codepage: String | auto |  |  | 
+option sub-color: Color | #FFFFFFFF |  |  | 
+option sub-create-cc-track: Flag | no |  |  | 
+option sub-delay: Double | 0.000000 |  |  | 
+option sub-demuxer: String |  |  |  | 
+option sub-file-paths: String list |  |  |  | 
+option sub-file:  |  |  |  | 
+option sub-files: String list |  |  |  | 
+option sub-filter-jsre: String list |  |  |  | 
+option sub-filter-regex-enable: Flag | yes |  |  | 
+option sub-filter-regex-plain: Flag | no |  |  | 
+option sub-filter-regex-warn: Flag | no |  |  | 
+option sub-filter-regex: String list |  |  |  | 
+option sub-filter-sdh-enclosures: String list | (),[],（） |  |  | 
+option sub-filter-sdh-harder: Flag | no |  |  | 
+option sub-filter-sdh: Flag | no |  |  | 
+option sub-fix-timing-keep: Integer | 400 |  |  | 
+option sub-fix-timing-threshold: Integer | 210 |  |  | 
+option sub-fix-timing: Flag | no |  |  | 
+option sub-font-provider: Choice | auto |  |  | auto,none,fontconfig
+option sub-font-size: Float | 38.000000 | 1.000000 | 9000.000000 | 
+option sub-font: String | sans-serif |  |  | 
+option sub-fonts-dir: String |  |  |  | 
+option sub-forced-events-only: Flag | no |  |  | 
+option sub-fps: Float | 0.000000 |  |  | 
+option sub-gauss: Float | 0.000000 | 0.000000 | 3.000000 | 
+option sub-glyph-limit: Integer | 0 |  |  | 
+option sub-gray: Flag | no |  |  | 
+option sub-hinting: Choice | none |  |  | none,light,normal,native
+option sub-italic: Flag | no |  |  | 
+option sub-justify: Choice | auto |  |  | auto,left,center,right
+option sub-lavc-o: Key/value list |  |  |  | 
+option sub-line-spacing: Float | 0.000000 | -1000.000000 | 1000.000000 | 
+option sub-margin-x: Integer | 19 | 0.000000 | 2147483647.000000 | 
+option sub-margin-y-offset: Integer | 0 |  |  | 
+option sub-margin-y: Integer | 34 | 0.000000 | 2147483647.000000 | 
+option sub-outline-color: Color | #FF000000 |  |  | 
+option sub-outline-size: Float | 1.650000 |  |  | 
+option sub-past-video-end: Flag | no |  |  | 
+option sub-pos: Float | 100.000000 | 0.000000 | 150.000000 | 
+option sub-scale-by-window: Flag | yes |  |  | 
+option sub-scale-signs: Flag | no |  |  | 
+option sub-scale-with-window: Flag | yes |  |  | 
+option sub-scale: Float | 1.000000 | 0.000000 | 100.000000 | 
+option sub-shadow-color: Color | #AF000000 |  |  | 
+option sub-shadow-offset: Float | 0.000000 |  |  | 
+option sub-shaper: Choice | complex |  |  | simple,complex
+option sub-spacing: Float | 0.000000 | -10.000000 | 10.000000 | 
+option sub-speed: Float | 1.000000 |  |  | 
+option sub-stretch-durations: Flag | no |  |  | 
+option sub-use-margins: Flag | yes |  |  | 
+option sub-visibility: Flag | yes |  |  | 
+option sub-vsfilter-bidi-compat: Flag | no |  |  | 
+option sub: Choice | auto | 0.000000 | 8190.000000 | no,auto
+option subs-fallback-forced: Choice | yes |  |  | no,yes,always
+option subs-fallback: Choice | default |  |  | no,default,yes
+option subs-match-os-language: Flag | yes |  |  | 
+option subs-with-matching-audio: Choice | yes |  |  | no,forced,yes
+option swapchain-depth: Integer | 2 | 1.000000 | 8.000000 | 
+option sws-allow-zimg: Flag | yes |  |  | 
+option sws-bitexact: Flag | no |  |  | 
+option sws-cgb: Float | 0.000000 | 0.000000 | 100.000000 | 
+option sws-chs: Integer | 0 | -100.000000 | 100.000000 | 
+option sws-cs: Float | 0.000000 | -100.000000 | 100.000000 | 
+option sws-cvs: Integer | 0 | -100.000000 | 100.000000 | 
+option sws-fast: Flag | no |  |  | 
+option sws-lgb: Float | 0.000000 | 0.000000 | 100.000000 | 
+option sws-ls: Float | 0.000000 | -100.000000 | 100.000000 | 
+option sws-scaler: Choice | lanczos |  |  | fast-bilinear,bilinear,bicubic,x,point,area,bicublin,gauss,sinc,lanczos,spline
+option taskbar-progress: Flag | yes |  |  | 
+option teletext-page: Integer | 0 | -1.000000 | 999.000000 | 
+option term-osd-bar-chars: String | [-+-] |  |  | 
+option term-osd-bar: Flag | no |  |  | 
+option term-osd: Choice | auto |  |  | force,auto,no
+option term-playing-msg: String |  |  |  | 
+option term-status-msg: String |  |  |  | 
+option term-title: String |  |  |  | 
+option terminal: Flag | yes |  |  | 
+option title-bar: Flag | yes |  |  | 
+option title: String | ${?media-title:${media-title}}${!media-title:No file} - mpv |  |  | 
+option tls-ca-file: String |  |  |  | 
+option tls-cert-file: String |  |  |  | 
+option tls-key-file: String |  |  |  | 
+option tls-verify: Flag | yes |  |  | 
+option track-auto-selection: Flag | yes |  |  | 
+option untimed: Flag | no |  |  | 
+option use-filedir-conf: Flag | no |  |  | 
+option user-agent: String | libmpv |  |  | 
+option v: Flag |  |  |  | 
+option vd-apply-cropping: Flag | yes |  |  | 
+option vd-lavc-assume-old-x264: Flag | no |  |  | 
+option vd-lavc-bitexact: Flag | no |  |  | 
+option vd-lavc-check-hw-profile: Flag | yes |  |  | 
+option vd-lavc-dr: Choice | auto |  |  | auto,no,yes
+option vd-lavc-fast: Flag | no |  |  | 
+option vd-lavc-film-grain: Choice | auto |  |  | auto,cpu,gpu
+option vd-lavc-framedrop: Choice | nonref |  |  | none,default,nonref,bidir,nonkey,all
+option vd-lavc-o: Key/value list |  |  |  | 
+option vd-lavc-show-all: Flag | no |  |  | 
+option vd-lavc-skipframe: Choice | default |  |  | none,default,nonref,bidir,nonkey,all
+option vd-lavc-skipidct: Choice | default |  |  | none,default,nonref,bidir,nonkey,all
+option vd-lavc-skiploopfilter: Choice | default |  |  | none,default,nonref,bidir,nonkey,all
+option vd-lavc-software-fallback: Choice | 3 | 1.000000 | 2147483647.000000 | no,yes
+option vd-lavc-threads: Integer | 0 | 0.000000 |  | 
+option vd-queue-enable: Flag | no |  |  | 
+option vd-queue-max-bytes: ByteSize | 536870912 | 0.000000 | 4611686018427387904.000000 | 
+option vd-queue-max-samples: Integer64 | 50 | 0.000000 |  | 
+option vd-queue-max-secs: Double | 2.000000 | 0.000000 |  | 
+option vd: String |  |  |  | 
+option version: Print |  |  |  | 
+option vf: Object settings list |  |  |  | format,lavfi,lavfi-bridge,sub
+option vid: Choice | auto | 0.000000 | 8190.000000 | no,auto
+option video-align-x: Float | 0.000000 | -1.000000 | 1.000000 | 
+option video-align-y: Float | 0.000000 | -1.000000 | 1.000000 | 
+option video-aspect-method: Choice | container |  |  | bitstream,container,ignore
+option video-aspect-override: Aspect | -2.000000 | -2.000000 | 10.000000 | 
+option video-backward-batch: Integer | 1 | 0.000000 | 1024.000000 | 
+option video-backward-overlap: Choice | auto | 0.000000 | 1024.000000 | auto
+option video-crop: Video rect |  |  |  | 
+option video-exts: String list | 3g2,3gp,avi,flv,ivf,m2ts,m4v,mj2,mkv,mov,mp4,mpeg,mpg,mxf,ogv,rmvb,ts,webm,wmv,y4m |  |  | 
+option video-latency-hacks: Flag | no |  |  | 
+option video-margin-ratio-bottom: Float | 0.000000 | 0.000000 | 1.000000 | 
+option video-margin-ratio-left: Float | 0.000000 | 0.000000 | 1.000000 | 
+option video-margin-ratio-right: Float | 0.000000 | 0.000000 | 1.000000 | 
+option video-margin-ratio-top: Float | 0.000000 | 0.000000 | 1.000000 | 
+option video-osd: Flag | yes |  |  | 
+option video-output-levels: Choice | auto |  |  | auto,limited,full
+option video-pan-x: Float | 0.000000 |  |  | 
+option video-pan-y: Float | 0.000000 |  |  | 
+option video-recenter: Flag | no |  |  | 
+option video-reversal-buffer: ByteSize | 1073741824 | 0.000000 | 4611686018427387904.000000 | 
+option video-rotate: Choice | 0 | 0.000000 | 359.000000 | no
+option video-scale-x: Float | 1.000000 | 0.000000 | 10000.000000 | 
+option video-scale-y: Float | 1.000000 | 0.000000 | 10000.000000 | 
+option video-sync-max-audio-change: Double | 0.125000 | 0.000000 | 1.000000 | 
+option video-sync-max-factor: Integer | 5 | 1.000000 | 10.000000 | 
+option video-sync-max-video-change: Double | 1.000000 | 0.000000 |  | 
+option video-sync: Choice | audio |  |  | audio,display-resample,display-resample-vdrop,display-resample-desync,display-tempo,display-adrop,display-vdrop,display-desync,desync
+option video-timing-offset: Double | 0.050000 | 0.000000 | 1.000000 | 
+option video-unscaled: Choice | no |  |  | no,yes,downscale-big
+option video-zoom: Float | 0.000000 | -20.000000 | 20.000000 | 
+option video: Choice | auto | 0.000000 | 8190.000000 | no,auto
+option vlang: String list |  |  |  | 
+option vo-null-fps: Double | 0.000000 | 0.000000 | 10000.000000 | 
+option vo: Object settings list |  |  |  | libmpv,null
+option volume-gain-max: Float | 12.000000 | 0.000000 | 150.000000 | 
+option volume-gain-min: Float | -96.000000 | -150.000000 | 0.000000 | 
+option volume-gain: Float | 0.000000 | -150.000000 | 150.000000 | 
+option volume-max: Float | 130.000000 | 100.000000 | 1000.000000 | 
+option volume: Float | 100.000000 | -1.000000 | 1000.000000 | 
+option watch-history-path: String | ~~state/watch_history.jsonl |  |  | 
+option watch-later-dir: String |  |  |  | 
+option watch-later-directory: String |  |  |  | 
+option watch-later-options: String list | start,speed,pitch,edition,volume,mute,audio-delay,gamma,brightness,contrast,saturation,hue,deinterlace,vf,af,panscan,aid,vid,sid,sub-delay,sub-speed,sub-pos,sub-visibility,sub-scale,sub-use-margins,sub-ass-force-margins,sub-ass-use-video-data,sub-ass-override,secondary-sid,secondary-sub-delay,secondary-sub-pos,secondary-sub-scale,secondary-sub-ass-override,secondary-sub-visibility,ab-loop-a,ab-loop-b,video-aspect-override,video-aspect-method,video-unscaled,video-pan-x,video-pan-y,video-rotate,video-crop,video-zoom,video-scale-x,video-scale-y,video-align-x,video-align-y |  |  | 
+option waveform-duration-hint: Double | 0.000000 | 0.000000 | 5000000.000000 | 
+option wayland-app-id: String | mpv |  |  | 
+option wid: Integer64 | -1 |  |  | 
+option window-dragging: Flag | yes |  |  | 
+option window-maximized: Flag | no |  |  | 
+option window-minimized: Flag | no |  |  | 
+option window-scale: Double | 1.000000 | 0.001000 | 100.000000 | 
+option write-filename-in-watch-later-config: Flag | no |  |  | 
+option x11-name: String |  |  |  | 
+option {: Flag |  |  |  | 
+option }: Flag |  |  |  | 
