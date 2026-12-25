@@ -1,3 +1,21 @@
+## [0.5.4] - 25-12-2026
+
+**Added**
+- The check before a release also compares the Linux library with a list of its formats, filters, protocols and options kept in the repository.
+
+**Changed**
+- The libraries say `mpv v0.42.0+r34`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r33.
+
+**Fixed**
+- Audio filters go on without a break between entries cut from one file with `start` and `end`.
+- An entry cut with `end` is no longer skipped after a filter that looks ahead, such as `superequalizer`.
+- An entry cut with `end` keeps its last sample when a filter is on.
+- An MP3, AAC or Opus entry with `start` is right from its first sample, where up to 0.35 seconds were wrong.
+- A limiter taken out during playback plays the samples it holds, where the sound jumped by 5 ms.
+- The waveform and the loudness of a file longer than it declares reach its end over HTTP too, with a `start` or a small cache.
+- A gzip reply served in ranges, or made of several parts, plays to its end.
+- `arnndn` reads no memory past its last block.
+
 ## [0.5.3] - 25-12-2026
 
 **Changed**
