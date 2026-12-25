@@ -25,6 +25,8 @@
 //   short      a first entry of 50 ms, over before the output is open
 //   last       the last entry has an `end`: the filters give out what they
 //              hold up to it, and nothing past it
+//   round      lowpass, whose times are not whole samples: 24 entries with an
+//              `end`, none short of a sample
 //   endset, endback  `end` of the first entry moved forward and back after
 //              the entry loaded
 //   endclear   `end` of the first entry removed after it loaded
@@ -48,6 +50,7 @@
 // The cuts moved while the output is paused, which holds 1.4 s of ao=pcm.
 #define E0 144000
 #define E1 168000
+#define ROUNDS 24
 
 static double at(long sample) { return (double)sample / RATE; }
 
@@ -159,7 +162,7 @@ int main(int argc, char **argv)
     const char *af = "lavfi-alimiter=limit=0.1";
     if (IS("none")) {
         af = NULL;
-    } else if (IS("lowpass") || IS("prefetch") || IS("fail")) {
+    } else if (IS("lowpass") || IS("round") || IS("prefetch") || IS("fail")) {
         af = "lavfi-lowpass=f=300";
     } else if (IS("equalizer")) {
         af = "lavfi-equalizer=f=200:t=q:w=1:g=6";
@@ -250,6 +253,14 @@ int main(int argc, char **argv)
         load(h, full, 0, 0, RATE / 2);
         extra = RATE / 2;
         ends = 2;
+    } else if (IS("round")) {
+        // The first one is the reference, the others the extra.
+        for (int i = 0; i < ROUNDS; i++) {
+            load(h, full, i == 0, 0, 12000 + 137 * i);
+            extra += i ? 12000 + 137 * i : 0;
+        }
+        to = 12000;
+        ends = ROUNDS;
     } else if (IS("last")) {
         load(h, full, 1, 0, X);
         load(h, full, 0, X, Y);
@@ -337,6 +348,8 @@ int main(int argc, char **argv)
     if (IS("speed")) {
         mt_check(labs(ng - nr) <= 2, "same length at speed 1.5: %ld, whole %ld", ng, nr);
     } else {
+        if (IS("round"))
+            nr = to;
         mt_check(ng == nr + extra, "same length: %ld in entries, want %ld", ng, nr + extra);
         if (!extra && !loops && !IS("past"))
             same(g, r, ng < nr ? ng : nr, 1e-5, "the entries play as the whole file");

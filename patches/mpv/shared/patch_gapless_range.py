@@ -41,6 +41,10 @@ from the file before); any other playback is cut where upstream cuts it.
     filters rounds as without it. The taps read the times of the file.
   - ao_process does not cut those samples at `start`.
 
+Every cut of mpv (mp_aframe_clip_timestamps) now goes to the nearest sample:
+rounded down, a time a hair below a whole sample, as those out of a lavfi
+filter are, cost the last sample before an `end`.
+
 A seek resets the chain, and with it the shift. A seek before the first frame
 of the new entry leaves a kept chain alone, but the decoder forgets what the
 chain asked it: the chain must ask again, or the entry never starts.
@@ -50,6 +54,7 @@ Needs gapless_chain.
 Files patched
 =============
 
+    audio/aframe.c            mp_aframe_clip_timestamps: the rounding
     filters/filter.c          mp_filter_reset: the pins of a kept chain
     filters/f_output_chain.h  struct mp_output_chain: the range and the shift
     filters/f_output_chain.c  mak_range_in, mak_file_time; the input, the
@@ -158,6 +163,13 @@ HOLD_END = """\
 
 
 def apply(p):
+    p.edits("audio/aframe.c", [(
+        "                int new = (end - f->pts) * rate;\n",
+        f"                int new = lrint((end - f->pts) * rate); // {MARKER}\n",
+    ), (
+        "                int skip = (start - f->pts) * rate;\n",
+        f"                int skip = lrint((start - f->pts) * rate); // {MARKER}\n",
+    )])
     p.edits("filters/filter.c", [(
         "    if (!filter || filter->mak_keep_state) /* MAK_GAPLESS_CHAIN_PATCH_V1 */\n"
         "        return;\n",

@@ -178,7 +178,7 @@ CASES=(
   "lib pcm_tap_test playback - ch up rate idle"
   "lib gapless_tail_test playback - park gyes last idle nogapless realtime pull tap start failed failedstop failedpause failedload failedquit skip startpos"
   "lib gapless_chain_test playback - none lowpass equalizer alimiter afir two fail prefetch dynaudnorm last rate stop timepos"
-  "lib gapless_range_test playback - none lowpass equalizer alimiter afir two superequalizer skipped ahead past prefetch fail short last endset endback endclear speed abloop loopfile keepopen seek timepos"
+  "lib gapless_range_test playback - none lowpass equalizer alimiter afir two superequalizer skipped ahead past prefetch fail short round last endset endback endclear speed abloop loopfile keepopen seek timepos"
   "lib start_preroll_test playback - mp3 low adts opus flac seek"
   "lib af_switch_test playback - control off offlatency onlatency change format apad aecho"
   "lib keep_open_park_test playback - pause park nopause stop unload afterend seekend position"
