@@ -38,6 +38,10 @@
 //   seek       a seek in the second entry before its first sample: it plays
 //              from there to its end
 //   timepos    the position never goes back nor below `start`
+//   fadeout, fadein, enable, rate   filters that read the time, or change it
+//              (afade, a filter with `enable`, asetrate), over two whole files
+//              then one with an `end`: each one sounds as when played alone
+//   fadecut    afade over entries that all have an `end`
 #include <math.h>
 #include <stdlib.h>
 
@@ -146,6 +150,61 @@ static void same(const float *g, const float *r, long n, double tol, const char 
              "(the cuts are at %d and %d)", what, worst, worst_at, bad, X, Y);
 }
 
+// Entries through a filter that reads the time: each one is as loud, every
+// quarter of a second, as the same entry played alone.
+static int timed(const char *mode, const char *full, const char *out)
+{
+    int cut = !strcmp(mode, "fadecut");
+    const char *af = !strcmp(mode, "fadein") ? "lavfi-afade=t=in:d=1"
+                   : !strcmp(mode, "enable") ? "lavfi=[volume=0:enable='lt(t,1)']"
+                   : !strcmp(mode, "rate") ? "lavfi=[asetrate=38400]"
+                   : cut ? "lavfi-afade=t=out:st=1:d=0.5"
+                   : "lavfi-afade=t=out:st=1.5:d=0.5";
+    long to[3] = {cut ? 96000 : TOTAL, cut ? 96000 : TOTAL, 96000};
+    float *all = NULL;
+    long total = 0, at_frame = 0;
+    for (int run = 0; run < 4; run++) { // the playlist, then each one alone
+        struct pb_ev ev = {0};
+        mpv_handle *h = create(af, out);
+        mt_check(mpv_initialize(h) >= 0, "initialized");
+        for (int i = 0; i < 3; i++) {
+            if (!run || run == i + 1)
+                load(h, full, run ? 1 : i == 0, 0, to[i]);
+        }
+        mt_check(finish(h, &ev, run ? 1 : 3), "played to the end");
+        mpv_terminate_destroy(h);
+        long n, bad = 0, first = -1;
+        float *g = slurp(out, &n);
+        if (!run) {
+            all = g;
+            total = n;
+            continue;
+        }
+        for (long i = 0; i + 12000 <= n; i += 12000) {
+            double a = 0, b = 0;
+            for (long k = 2 * i; k < 2 * (i + 12000); k++) {
+                b += (double)g[k] * g[k];
+                if (k + 2 * at_frame < 2 * total)
+                    a += (double)all[k + 2 * at_frame] * all[k + 2 * at_frame];
+            }
+            a = sqrt(a / 24000);
+            b = sqrt(b / 24000);
+            if (fabs(a - b) > 0.05 * b + 0.0005) {
+                bad++;
+                if (first < 0)
+                    first = i;
+            }
+        }
+        mt_check(n > 0 && !bad, "entry %d sounds as alone: %ld quarters of a second "
+                 "differ, the first at %.2f s", run, bad, at(first));
+        at_frame += n;
+        free(g);
+    }
+    mt_check(labs(total - at_frame) <= 3, "%ld samples in all, want %ld", total, at_frame);
+    free(all);
+    return mt_result();
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -158,6 +217,9 @@ int main(int argc, char **argv)
     snprintf(missing, sizeof missing, "%s/no_such_file.flac", fx);
     snprintf(out, sizeof out, "%s/cut.raw", tmp);
     snprintf(ref, sizeof ref, "%s/whole.raw", tmp);
+
+    if (IS("fadeout") || IS("fadein") || IS("enable") || IS("rate") || IS("fadecut"))
+        return timed(mode, full, out);
 
     const char *af = "lavfi-alimiter=limit=0.1";
     if (IS("none")) {

@@ -14,8 +14,8 @@ first samples heard were wrong: some 60 ms of an MP3 at 128 kbit/s, 0.4 s at
 A seek made before the playback starts (`start`, or one sent while the file
 opened) now asks the demuxer for a point 0.5 s earlier, as a frame step does,
 and not before the start of the file; the audio up to the target is decoded
-and thrown away, as it already was from the packet to the target. A seek during
-the playback is not touched.
+and thrown away, as it already was from the packet to the target, before the
+filters (patch_gapless_range.py). A seek during the playback is not touched.
 
 Test: verify/tests/native/start_preroll_test.c.
 

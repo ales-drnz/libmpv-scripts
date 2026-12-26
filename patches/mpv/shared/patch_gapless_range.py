@@ -40,6 +40,14 @@ from the file before); any other playback is cut where upstream cuts it.
     shift is a whole number of samples, so the cut at an `end` after the
     filters rounds as without it. The taps read the times of the file.
   - ao_process does not cut those samples at `start`.
+  - An entry with no `start` nor `end` keeps its own times, as before: a fade
+    out (afade) placed on the time of the file must come at every file.
+  - A chain with a filter that reads or changes the times (afade, asetrate,
+    atempo, `enable`...: mak_reads_time) is never shifted nor cut at `end`
+    before the filters: it is freed there, as without this patch.
+  - `start` cuts the input of a new chain too: the filters do not hear the
+    audio decoded before it (patch_start_preroll.py), which an echo repeats
+    and a loudness meter counts.
 
 Every cut of mpv (mp_aframe_clip_timestamps) now goes to the nearest sample:
 rounded down, a time a hair below a whole sample, as those out of a lavfi
@@ -56,10 +64,13 @@ Files patched
 
     audio/aframe.c            mp_aframe_clip_timestamps: the rounding
     filters/filter.c          mp_filter_reset: the pins of a kept chain
+    filters/filter.h          MP_FILTER_COMMAND_MAK_TIMED
+    filters/f_lavfi.c         mak_reads_time
     filters/f_output_chain.h  struct mp_output_chain: the range and the shift
     filters/f_output_chain.c  mak_range_in, mak_file_time; the input, the
                               output, the reset, the taps
     player/audio.c            mak_update_hold, the start, ao_process
+    player/playloop.c         the start of a new chain
 
 Test: verify/tests/native/gapless_range_test.c (DISABLED_PATCHES=
 gapless_range turns it red).
@@ -77,7 +88,49 @@ import anchor  # noqa: E402
 
 MARKER = "MAK_GAPLESS_RANGE_PATCH_V1"
 
+TIMED = f"""\
+// {MARKER}: whether a filter of the graph reads the time of the audio, or
+// changes it.
+static bool mak_reads_time(struct lavfi *c)
+{{
+    static const char *const names[] = {{
+        "acue", "adrc", "aeval", "afade", "afftfilt", "arealtime", "aselect",
+        "asendcmd", "asetpts", "asetrate", "ashowinfo", "atempo", "atrim",
+        "rubberband", "silenceremove", NULL
+    }};
+    for (int n = 0; c->graph && n < c->graph->nb_filters; n++) {{
+        AVFilterContext *flt = c->graph->filters[n];
+        for (int i = 0; names[i]; i++) {{
+            if (!strcmp(flt->filter->name, names[i]))
+                return true;
+        }}
+        uint8_t *enable = NULL;
+        bool timed = av_opt_get(flt, "enable", 0, &enable) >= 0 &&
+                     enable && enable[0];
+        av_free(enable);
+        int64_t eval = 0; // 1: at every frame
+        timed |= !strcmp(flt->filter->name, "volume") &&
+                 av_opt_get_int(flt->priv, "eval", 0, &eval) >= 0 && eval == 1;
+        if (timed)
+            return true;
+    }}
+    return false;
+}}
+
+"""
+
 HELPERS = f"""\
+// {MARKER}: whether a user filter reads the time, or changes it.
+static bool mak_chain_timed(struct chain *p)
+{{
+    for (int n = 0; n < p->num_user_filters; n++) {{
+        struct mp_filter_command cmd = {{.type = MP_FILTER_COMMAND_MAK_TIMED}};
+        if (mp_filter_command(p->user_filters[n]->f, &cmd))
+            return true;
+    }}
+    return false;
+}}
+
 // {MARKER}: moves the time of an audio frame by secs.
 static void mak_move_time(struct mp_frame frame, double secs)
 {{
@@ -106,9 +159,11 @@ static bool mak_range_in(struct chain *p, struct mp_aframe *af)
                   c->mak_out_end == MP_NOPTS_VALUE ? 0 :
                   c->mak_in_end - c->mak_out_end;
     bool over = c->mak_clip_end != MP_NOPTS_VALUE && end >= c->mak_clip_end;
+    bool timed = (over || c->mak_join) && mak_chain_timed(p);
     bool cut = over && c->mak_hold_eof && p->num_user_filters > 0 &&
-               held < 1.0 && !c->mak_past_end;
-    mp_aframe_clip_timestamps(af, c->mak_join ? c->mak_clip_start : MP_NOPTS_VALUE,
+               held < 1.0 && !c->mak_past_end && !timed;
+    mp_aframe_clip_timestamps(af, c->mak_join || c->mak_cut_start ?
+                                  c->mak_clip_start : MP_NOPTS_VALUE,
                               cut ? c->mak_clip_end : MP_NOPTS_VALUE);
     c->mak_past_end |= over && !cut;
     if (cut) {{
@@ -117,11 +172,14 @@ static bool mak_range_in(struct chain *p, struct mp_aframe *af)
     }}
     if (!mp_aframe_get_size(af))
         return false;
+    c->mak_cut_start = false;
     if (c->mak_join) {{
         c->mak_join = false;
+        c->mak_shift = 0;
         pts = mp_aframe_get_pts(af);
         double rate = mp_aframe_get_effective_rate(af);
-        if (c->mak_in_end != MP_NOPTS_VALUE && rate > 0) {{
+        bool whole = c->mak_from_start && c->mak_clip_end == MP_NOPTS_VALUE;
+        if (!whole && !timed && c->mak_in_end != MP_NOPTS_VALUE && rate > 0) {{
             c->mak_shift = rint((c->mak_in_end - pts) * rate) / rate;
             c->mak_joined = true;
         }}
@@ -186,6 +244,27 @@ def apply(p):
         "    }\n",
     )])
 
+    p.edits("filters/filter.h", [(
+        "    MP_FILTER_COMMAND_IS_ACTIVE,\n",
+        f"    MP_FILTER_COMMAND_MAK_TIMED, // {MARKER}: whether it reads the time\n"
+        "    MP_FILTER_COMMAND_IS_ACTIVE,\n",
+    )])
+
+    p.edits("filters/f_lavfi.c", [(
+        "static bool lavfi_command(struct mp_filter *f, struct mp_filter_command *cmd)\n"
+        "{\n"
+        "    struct lavfi *c = f->priv;\n"
+        "\n",
+        TIMED +
+        "static bool lavfi_command(struct mp_filter *f, struct mp_filter_command *cmd)\n"
+        "{\n"
+        "    struct lavfi *c = f->priv;\n"
+        "\n"
+        f"    if (cmd->type == MP_FILTER_COMMAND_MAK_TIMED) // {MARKER}\n"
+        "        return mak_reads_time(c);\n"
+        "\n",
+    )])
+
     p.edits("filters/f_output_chain.h", [(
         "    bool mak_hold_eof;\n"
         "    bool mak_eof_held;\n",
@@ -198,6 +277,9 @@ def apply(p):
         "    // mak_wait_start. Set by the player.\n"
         "    double mak_clip_start, mak_clip_end;\n"
         "    bool mak_join, mak_wait_start;\n"
+        "    // The start cuts the first frame of a new chain too; the entry\n"
+        "    // plays from the start of its file.\n"
+        "    bool mak_cut_start, mak_from_start;\n"
         "    // What the times in the chain are ahead of the file's, and the ends\n"
         "    // of the last frames that went in and out. mak_joined: the chain went on from\n"
         "    // the file before, so what it gives before the start is that file's\n"
@@ -332,6 +414,8 @@ def apply(p):
             "            ao_c->start_pts = pts;\n"
             f"            if (ok) {{ // {MARKER}\n"
             "                ao_c->filter->mak_clip_start = pts;\n"
+            "                ao_c->filter->mak_from_start = get_play_start_pts(mpctx) <=\n"
+            "                    get_start_time(mpctx, mpctx->play_dir) + 1e-6;\n"
             "                ao_c->filter->mak_wait_start = false;\n"
             "                mp_filter_wakeup(ao_c->filter->f);\n"
             "            }\n"
@@ -358,6 +442,21 @@ def apply(p):
             "                          !ao_c->filter->mak_joined ?\n",
         ),
     ])
+
+    p.edits("player/playloop.c", [(
+        "    if (hr_seek) {\n"
+        "        mpctx->hrseek_active = true;\n",
+        f"    // {MARKER}: the filters start from the target.\n"
+        "    if (mpctx->ao_chain) {\n"
+        "        struct mp_output_chain *mak_c = mpctx->ao_chain->filter;\n"
+        "        mak_c->mak_cut_start = hr_seek && !mpctx->in_playloop && play_dir > 0;\n"
+        "        if (mak_c->mak_cut_start)\n"
+        "            mak_c->mak_clip_start = seek_pts;\n"
+        "    }\n"
+        "\n"
+        "    if (hr_seek) {\n"
+        "        mpctx->hrseek_active = true;\n",
+    )])
 
 
 anchor.main(apply, "patch_gapless_range", marker=MARKER)

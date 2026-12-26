@@ -9,6 +9,7 @@
 //   mp3, low   MP3 at 128 and at 8 kbit/s: 60 and 330 ms wrong without it
 //   adts, opus AAC in ADTS and Opus
 //   flac       lossless (control)
+//   echo       an echo does not repeat what comes before `start`
 // g_adts.aac has no noise substitution: its decoder makes that noise from all
 // the packets before, so no seek gives the samples of the file played whole.
 //   seek       mp3, the start being an exact seek sent while the file opens
@@ -16,6 +17,8 @@
 #include <stdlib.h>
 
 #include "playback_test.h"
+
+static const char *filters = "";
 
 static float *play(const char *file, const char *out, double start, int seek, long *frames)
 {
@@ -27,6 +30,7 @@ static float *play(const char *file, const char *out, double start, int seek, lo
     mpv_set_option_string(h, "audio-format", "float");
     mpv_set_option_string(h, "audio-channels", "mono");
     mpv_set_option_string(h, "idle", "yes");
+    mpv_set_option_string(h, "af", filters);
     mt_check(mpv_initialize(h) >= 0, "initialized");
     char v[64] = "", at[64];
     snprintf(at, sizeof at, "%.6f", start);
@@ -72,12 +76,32 @@ static long wrong_to(const float *whole, long nw, const float *g, long n, long f
     return wrong;
 }
 
+static int echo(const char *fixtures, const char *tmp)
+{
+    char file[4096], out[4096];
+    snprintf(file, sizeof file, "%s/loud_silent.flac", fixtures);
+    snprintf(out, sizeof out, "%s/echo.raw", tmp);
+    long n;
+    const char *no = filters;
+    filters = "lavfi=[aecho=0.8:0.9:300:0.5]";
+    float *g = play(file, out, 2, 0, &n), peak = 0;
+    filters = no;
+    for (long i = 0; i < n; i++)
+        peak = fmaxf(peak, fabsf(g[i]));
+    mt_check(n > 40000 && peak < 1e-4,
+             "silence from start=2, where a loud part ends: %ld samples up to %.4f", n, peak);
+    free(g);
+    return mt_result();
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
         return 2;
     const char *mode = argv[1];
 #define IS(m) (!strcmp(mode, m))
+    if (IS("echo"))
+        return echo(argv[2], argv[3]);
     char file[4096], out[4096];
     snprintf(file, sizeof file, "%s/%s", argv[2],
              IS("low") ? "g_low.mp3" : IS("adts") ? "g_adts.aac" :

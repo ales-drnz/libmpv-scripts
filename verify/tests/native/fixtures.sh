@@ -278,6 +278,7 @@ fi
 [[ -f "$d/g_low.mp3" ]] || ff -i "$d/g_full.flac" -ar 8000 -ac 1 -c:a libmp3lame -b:a 8k "$d/g_low.mp3"
 [[ -f "$d/g_adts.aac" ]] || ff -i "$d/g_full.flac" -c:a aac -aac_pns 0 -b:a 128k "$d/g_adts.aac"
 [[ -f "$d/g_opus.opus" ]] || ff -i "$d/g_full.flac" -c:a libopus -b:a 96k "$d/g_opus.opus"
+[[ -f "$d/loud_silent.flac" ]] || ff -f lavfi -i "sine=frequency=400:sample_rate=48000:duration=2,volume=6,apad=pad_dur=1" -ac 2 -c:a flac "$d/loud_silent.flac"
 [[ -f "$d/g_ir.wav" ]] || ff -f lavfi -i "aevalsrc=exp(-n/400)*(random(0)-0.5)/40:s=48000:d=0.05" -ac 2 -c:a pcm_f32le "$d/g_ir.wav"
 
 d="$D/readerror"; mkdir -p "$d"
