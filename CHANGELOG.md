@@ -1,4 +1,4 @@
-## [0.5.4] - 26-12-2026
+## [0.5.4] - 27-12-2026
 
 **Added**
 - The check before a release also compares the Linux library with a list of its formats, filters, protocols and options kept in the repository.
