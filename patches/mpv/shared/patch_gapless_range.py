@@ -99,7 +99,7 @@ static bool mak_reads_time(struct lavfi *c)
     static const char *const names[] = {{
         "acue", "adrc", "aeval", "afade", "afftfilt", "arealtime", "aselect",
         "asendcmd", "asetpts", "asetrate", "ashowinfo", "atempo", "atrim",
-        "rubberband", "silenceremove", NULL
+        "silenceremove", NULL
     }};
     for (int n = 0; c->graph && n < c->graph->nb_filters; n++) {{
         AVFilterContext *flt = c->graph->filters[n];
