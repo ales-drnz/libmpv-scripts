@@ -45,6 +45,8 @@ from the file before); any other playback is cut where upstream cuts it.
   - A chain with a filter that reads or changes the times (afade, asetrate,
     atempo, `enable`...: mak_reads_time) is never shifted nor cut at `end`
     before the filters: it is freed there, as without this patch.
+  - A filter put in while such an entry plays hears that entry's own times
+    (mak_own), until the next entry that is not shifted.
   - `start` cuts the input of a new chain too: the filters do not hear the
     audio decoded before it (patch_start_preroll.py), which an echo repeats
     and a loudness meter counts.
@@ -120,6 +122,13 @@ static bool mak_reads_time(struct lavfi *c)
 """
 
 HELPERS = f"""\
+// {MARKER}: the filters hear the times of the file, as they are.
+static void mak_own_times(struct chain *p)
+{{
+    for (int n = 0; n < p->num_user_filters; n++)
+        p->user_filters[n]->mak_own = 0;
+}}
+
 // {MARKER}: whether a user filter reads the time, or changes it.
 static bool mak_chain_timed(struct chain *p)
 {{
@@ -182,6 +191,8 @@ static bool mak_range_in(struct chain *p, struct mp_aframe *af)
         if (!whole && !timed && c->mak_in_end != MP_NOPTS_VALUE && rate > 0) {{
             c->mak_shift = rint((c->mak_in_end - pts) * rate) / rate;
             c->mak_joined = true;
+        }} else {{
+            mak_own_times(p);
         }}
     }}
     mak_move_time((struct mp_frame){{MP_FRAME_AUDIO, af}}, c->mak_shift);
@@ -296,6 +307,32 @@ def apply(p):
         ("#include \"audio/aframe.h\"\n",
          "#include <math.h>\n\n#include \"audio/aframe.h\"\n"),
         (
+            "    bool last_is_active;\n",
+            "    bool last_is_active;\n"
+            f"    double mak_own; // {MARKER}: what its times are behind the chain's\n",
+        ),
+        (
+            "static void user_wrapper_process(struct mp_filter *f)\n{\n",
+            "static void mak_move_time(struct mp_frame frame, double secs);\n"
+            "\n"
+            "static void user_wrapper_process(struct mp_filter *f)\n{\n",
+        ),
+        (
+            "        mp_pin_in_write(u->f->pins[0], frame);\n",
+            f"        mak_move_time(frame, -u->mak_own); // {MARKER}\n"
+            "        mp_pin_in_write(u->f->pins[0], frame);\n",
+        ),
+        (
+            "        struct mp_frame frame = mp_pin_out_read(u->f->pins[1]);\n",
+            "        struct mp_frame frame = mp_pin_out_read(u->f->pins[1]);\n"
+            f"        mak_move_time(frame, u->mak_own); // {MARKER}\n",
+        ),
+        (
+            "                                         entry->attribs);\n",
+            "                                         entry->attribs);\n"
+            f"            u->mak_own = c->mak_shift; // {MARKER}\n",
+        ),
+        (
             "static void output_chain_process(struct mp_filter *f)\n{\n",
             HELPERS + "static void output_chain_process(struct mp_filter *f)\n{\n",
         ),
@@ -338,6 +375,7 @@ def apply(p):
             f"    p->public.mak_joined = false; // {MARKER}\n"
             "    p->public.mak_past_end = false;\n"
             "    p->public.mak_shift = 0;\n"
+            "    mak_own_times(p);\n"
             "    p->public.mak_in_end = MP_NOPTS_VALUE;\n"
             "    p->public.mak_out_end = MP_NOPTS_VALUE;\n",
         ),
@@ -380,12 +418,6 @@ def apply(p):
                 "            mak_tap_write(u->label, true, frame.data);\n"
                 "            mak_move_time(frame, mak_shift);\n"
                 "        }\n",
-            ),
-            (
-                "static void user_wrapper_process(struct mp_filter *f)\n{\n",
-                "static void mak_move_time(struct mp_frame frame, double secs);\n"
-                "\n"
-                "static void user_wrapper_process(struct mp_filter *f)\n{\n",
             ),
         ]
     p.edits(chain, edits)

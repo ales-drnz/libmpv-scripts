@@ -373,7 +373,13 @@ def apply(p):
         ),
     ])
 
-    p.edits("filters/f_output_chain.c", [
+    # What a filter gives comes on its own times (patch_gapless_range.py).
+    chain, leave = "filters/f_output_chain.c", LEAVE
+    if "mak_own" in p.text(chain):
+        read = "        struct mp_frame frame = mp_pin_out_read(u->f->pins[1]);\n"
+        leave = leave.replace(read, read + "        mak_move_time(frame, u->mak_own);\n")
+
+    p.edits(chain, [
         (
             "    int num_user_filters;\n",
             "    int num_user_filters;\n"
@@ -391,7 +397,7 @@ def apply(p):
         ),
         (
             "static void user_wrapper_process(struct mp_filter *f)\n{\n",
-            LEAVE,
+            leave,
         ),
         (
             "            u->last_in_pts = pts;\n",

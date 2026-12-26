@@ -41,6 +41,8 @@
 //   fadeout, fadein, enable, rate   filters that read the time, or change it
 //              (afade, a filter with `enable`, asetrate), over two whole files
 //              then one with an `end`: each one sounds as when played alone
+//   added      a filter that reads the time, put in while the second of two
+//              such entries plays: it reads the time of that entry
 //   fadecut    afade over entries that all have an `end`
 #include <math.h>
 #include <stdlib.h>
@@ -205,6 +207,43 @@ static int timed(const char *mode, const char *full, const char *out)
     return mt_result();
 }
 
+// In real time. The filter mutes from 2 s on: no entry gets there.
+static int added(const char *full)
+{
+    struct pb_ev ev = {0};
+    mpv_handle *h = create("lavfi-lowpass=f=18000", NULL);
+    mpv_set_option_string(h, "ao", "null");
+    mt_check(mpv_initialize(h) >= 0, "initialized");
+    load(h, full, 1, 0, 96000);
+    load(h, full, 0, 0, 96000);
+    double pos = -1;
+    int second = 0;
+    mt_wait_until(20, second && pos > 0.4, {
+        pb_pump(h, 5, &ev);
+        char *v = mt_str(h, "playlist-pos");
+        second = v && !strcmp(v, "1");
+        mpv_free(v);
+        v = mt_str(h, "time-pos");
+        pos = second && v ? atof(v) : -1;
+        mpv_free(v);
+    });
+    mt_cmd(h, "af", "add", "@m:lavfi=[volume=0:enable='gte(t,2)',"
+           "astats=metadata=1:reset=1]", NULL);
+    double until = mt_now() + 0.6;
+    while (mt_now() < until)
+        pb_pump(h, 5, &ev);
+    char *rms = mt_str(h, "af-metadata/m/by-key/lavfi.astats.Overall.RMS_level");
+    char *v = mt_str(h, "time-pos");
+    double now = v ? atof(v) : -1;
+    mt_check(rms && atof(rms) > -60 && strcmp(rms, "-inf"),
+             "the filter does not mute (%s dB)", rms ? rms : "none");
+    mt_check(now > pos && now < 2, "the position goes on (%.2f, %.2f)", pos, now);
+    mpv_free(rms);
+    mpv_free(v);
+    mpv_terminate_destroy(h);
+    return mt_result();
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -220,6 +259,8 @@ int main(int argc, char **argv)
 
     if (IS("fadeout") || IS("fadein") || IS("enable") || IS("rate") || IS("fadecut"))
         return timed(mode, full, out);
+    if (IS("added"))
+        return added(full);
 
     const char *af = "lavfi-alimiter=limit=0.1";
     if (IS("none")) {
