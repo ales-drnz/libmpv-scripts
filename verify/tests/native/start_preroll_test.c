@@ -9,6 +9,8 @@
 //   mp3, low   MP3 at 128 and at 8 kbit/s: 60 and 330 ms wrong without it
 //   adts, opus AAC in ADTS and Opus
 //   flac       lossless (control)
+// g_adts.aac has no noise substitution: its decoder makes that noise from all
+// the packets before, so no seek gives the samples of the file played whole.
 //   seek       mp3, the start being an exact seek sent while the file opens
 #include <math.h>
 #include <stdlib.h>
@@ -53,6 +55,23 @@ static float *play(const char *file, const char *out, double start, int seek, lo
     return d;
 }
 
+// The last sample of g, played from sample `from` of the whole file, that is
+// not the one there, give or take the rounding of the start; 0 for none.
+static long wrong_to(const float *whole, long nw, const float *g, long n, long from)
+{
+    long wrong = n + 1;
+    for (long a = from - 1; a <= from + 1; a++) {
+        long last = 0;
+        for (long i = 0; i < n && a + i < nw; i++) {
+            if (fabs((double)whole[a + i] - g[i]) > 1e-4)
+                last = i + 1;
+        }
+        if (last < wrong)
+            wrong = last;
+    }
+    return wrong;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -68,20 +87,24 @@ int main(int argc, char **argv)
     long nw, n;
     float *whole = play(file, out, 0, 0, &nw);
     const double starts[] = {0.02, 0.1, 0.3, 0.45, 0.7, 1.0, 1.5, 2.5};
+    // Played whole, an MP3 of 8 kHz may begin up to 0.1 s before the time 0 of
+    // its header (LAME 3.100, 529 samples). One shift for every start.
+    long shift = 0;
+    if (IS("low")) {
+        float *g = play(file, out, starts[0], 0, &n);
+        while (shift < rate / 10 &&
+               wrong_to(whole, nw, g, n, lrint(starts[0] * rate) + shift))
+            shift++;
+        shift += shift > 0; // wrong_to() takes one sample less too
+        printf("     the file begins %ld samples before its time 0\n", shift);
+        mt_check(shift < rate / 10, "a start agrees with the whole file");
+        free(g);
+    }
     for (int s = 0; s < 8; s++) {
         float *g = play(file, out, starts[s], IS("seek"), &n);
-        // The first sample is the one at start, give or take the rounding.
-        long wrong = n + 1;
-        for (int lag = -1; lag <= 1; lag++) {
-            long a = lrint(starts[s] * rate) + lag, last = 0;
-            for (long i = 0; i < n && a + i < nw; i++) {
-                if (fabs((double)whole[a + i] - g[i]) > 1e-4)
-                    last = i + 1;
-            }
-            if (last < wrong)
-                wrong = last;
-        }
-        mt_check(n > rate && labs(n - (nw - lrint(starts[s] * rate))) <= 2,
+        long from = lrint(starts[s] * rate) + shift;
+        long wrong = wrong_to(whole, nw, g, n, from);
+        mt_check(n > rate && labs(n - (nw - from)) <= 2,
                  "start %.2f: %ld samples of %ld", starts[s], n, nw);
         mt_check(wrong == 0, "start %.2f: right from the first sample (%.1f ms wrong)",
                  starts[s], wrong * 1000.0 / rate);
