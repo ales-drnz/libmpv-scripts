@@ -278,6 +278,12 @@ fi
 [[ -f "$d/g_low.mp3" ]] || ff -i "$d/g_full.flac" -ar 8000 -ac 1 -c:a libmp3lame -b:a 8k "$d/g_low.mp3"
 [[ -f "$d/g_adts.aac" ]] || ff -i "$d/g_full.flac" -c:a aac -aac_pns 0 -b:a 128k "$d/g_adts.aac"
 [[ -f "$d/g_opus.opus" ]] || ff -i "$d/g_full.flac" -c:a libopus -b:a 96k "$d/g_opus.opus"
+[[ -f "$d/g_block.flac" ]] || ff -i "$d/g_full.flac" -af asetnsamples=4608:p=0 -c:a flac -frame_size 4608 "$d/g_block.flac"
+if [[ ! -f "$d/rates.cue" ]]; then
+  ff -f lavfi -i "sine=sample_rate=22050:duration=5" "$d/rate_a.wav"
+  ff -f lavfi -i "sine=sample_rate=96000:duration=5" -ac 2 "$d/rate_b.wav"
+  printf 'FILE "rate_%s.wav" WAVE\n  TRACK 0%d AUDIO\n    INDEX 01 00:00:00\n' a 1 b 2 > "$d/rates.cue"
+fi
 [[ -f "$d/loud_silent.flac" ]] || ff -f lavfi -i "sine=frequency=400:sample_rate=48000:duration=2,volume=6,apad=pad_dur=1" -ac 2 -c:a flac "$d/loud_silent.flac"
 [[ -f "$d/g_ir.wav" ]] || ff -f lavfi -i "aevalsrc=exp(-n/400)*(random(0)-0.5)/40:s=48000:d=0.05" -ac 2 -c:a pcm_f32le "$d/g_ir.wav"
 

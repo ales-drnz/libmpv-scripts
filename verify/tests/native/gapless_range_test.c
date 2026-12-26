@@ -23,6 +23,8 @@
 //   prefetch   lowpass with prefetch-playlist
 //   fail       an entry that does not open between the first two
 //   short      a first entry of 50 ms, over before the output is open
+//   block      the same in a file whose frames are longer than that entry, so
+//              the filters start again: no silence and no other sound there
 //   last       the last entry has an `end`: the filters give out what they
 //              hold up to it, and nothing past it
 //   round      lowpass, whose times are not whole samples: 24 entries with an
@@ -251,7 +253,7 @@ int main(int argc, char **argv)
     const char *mode = argv[1], *fx = argv[2], *tmp = argv[3];
 #define IS(m) (!strcmp(mode, m))
     char full[4096], ir[4096], missing[4096], out[4096], ref[4096], graph[8192];
-    snprintf(full, sizeof full, "%s/g_full.flac", fx);
+    snprintf(full, sizeof full, "%s/%s.flac", fx, strcmp(mode, "block") ? "g_full" : "g_block");
     snprintf(ir, sizeof ir, "%s/g_ir.wav", fx);
     snprintf(missing, sizeof missing, "%s/no_such_file.flac", fx);
     snprintf(out, sizeof out, "%s/cut.raw", tmp);
@@ -347,7 +349,7 @@ int main(int argc, char **argv)
     int ends = 3;
     if (IS("endset") || IS("endback") || IS("endclear") || IS("seek"))
         mpv_set_property_string(h, "pause", "yes");
-    if (IS("short")) {
+    if (IS("short") || IS("block")) {
         load(h, full, 1, 0, 2400);
         load(h, full, 0, 2400, Y);
         load(h, full, 0, Y, TOTAL);

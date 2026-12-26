@@ -47,9 +47,10 @@ from the file before); any other playback is cut where upstream cuts it.
     before the filters: it is freed there, as without this patch.
   - A filter put in while such an entry plays hears that entry's own times
     (mak_own), until the next entry that is not shifted.
-  - `start` cuts the input of a new chain too: the filters do not hear the
-    audio decoded before it (patch_start_preroll.py), which an echo repeats
-    and a loudness meter counts.
+  - A new chain does not hear the half second decoded before `start`
+    (patch_start_preroll.py), which an echo repeats and a loudness meter
+    counts. It hears whole the frame that holds `start`, as without these
+    patches: cut there, a limiter that starts gives 5 ms of silence.
 
 Every cut of mpv (mp_aframe_clip_timestamps) now goes to the nearest sample:
 rounded down, a time a hair below a whole sample, as those out of a lavfi
@@ -167,12 +168,15 @@ static bool mak_range_in(struct chain *p, struct mp_aframe *af)
     double held = c->mak_in_end == MP_NOPTS_VALUE ||
                   c->mak_out_end == MP_NOPTS_VALUE ? 0 :
                   c->mak_in_end - c->mak_out_end;
+    if (c->mak_cut_start && !c->mak_join && c->mak_clip_start != MP_NOPTS_VALUE &&
+        end - c->mak_clip_start < 0.5 / mp_aframe_get_effective_rate(af))
+        return false;
+    c->mak_cut_start = false;
     bool over = c->mak_clip_end != MP_NOPTS_VALUE && end >= c->mak_clip_end;
     bool timed = (over || c->mak_join) && mak_chain_timed(p);
     bool cut = over && c->mak_hold_eof && p->num_user_filters > 0 &&
                held < 1.0 && !c->mak_past_end && !timed;
-    mp_aframe_clip_timestamps(af, c->mak_join || c->mak_cut_start ?
-                                  c->mak_clip_start : MP_NOPTS_VALUE,
+    mp_aframe_clip_timestamps(af, c->mak_join ? c->mak_clip_start : MP_NOPTS_VALUE,
                               cut ? c->mak_clip_end : MP_NOPTS_VALUE);
     c->mak_past_end |= over && !cut;
     if (cut) {{
@@ -181,7 +185,6 @@ static bool mak_range_in(struct chain *p, struct mp_aframe *af)
     }}
     if (!mp_aframe_get_size(af))
         return false;
-    c->mak_cut_start = false;
     if (c->mak_join) {{
         c->mak_join = false;
         c->mak_shift = 0;
@@ -288,8 +291,8 @@ def apply(p):
         "    // mak_wait_start. Set by the player.\n"
         "    double mak_clip_start, mak_clip_end;\n"
         "    bool mak_join, mak_wait_start;\n"
-        "    // The start cuts the first frame of a new chain too; the entry\n"
-        "    // plays from the start of its file.\n"
+        "    // A new chain hears no frame before the start; the entry plays\n"
+        "    // from the start of its file.\n"
         "    bool mak_cut_start, mak_from_start;\n"
         "    // What the times in the chain are ahead of the file's, and the ends\n"
         "    // of the last frames that went in and out. mak_joined: the chain went on from\n"

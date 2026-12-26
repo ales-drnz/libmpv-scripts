@@ -9,6 +9,8 @@
 //   mp3, low   MP3 at 128 and at 8 kbit/s: 60 and 330 ms wrong without it
 //   adts, opus AAC in ADTS and Opus
 //   flac       lossless (control)
+//   cue        a track of a .cue whose file before has another rate: the
+//              output opens at the rate of the track
 //   echo       an echo does not repeat what comes before `start`
 // g_adts.aac has no noise substitution: its decoder makes that noise from all
 // the packets before, so no seek gives the samples of the file played whole.
@@ -76,6 +78,33 @@ static long wrong_to(const float *whole, long nw, const float *g, long n, long f
     return wrong;
 }
 
+static int cue(const char *fixtures)
+{
+    char file[4096];
+    snprintf(file, sizeof file, "%s/rates.cue", fixtures);
+    mpv_handle *h = mpv_create();
+    mpv_set_option_string(h, "vid", "no");
+    mpv_set_option_string(h, "ao", "null");
+    mpv_set_option_string(h, "start", "#2");
+    mt_check(mpv_initialize(h) >= 0, "initialized");
+    mt_cmd(h, "loadfile", file, NULL, NULL);
+    // The rate of the output each time it is read, the first one included.
+    int64_t rate = 0;
+    int other = 0, right = 0;
+    double t0 = mt_now();
+    while (mt_now() - t0 < (right ? 1 : mt_ceil(15)) && right < 100) {
+        mpv_wait_event(h, 0.002);
+        if (mt_int(h, "audio-out-params/samplerate", &rate) < 0 || !rate)
+            continue;
+        other += rate != 96000;
+        right += rate == 96000;
+    }
+    mt_check(right && !other, "the output opens at 96000 Hz (read %d times, "
+             "another rate %d)", right, other);
+    mpv_terminate_destroy(h);
+    return mt_result();
+}
+
 static int echo(const char *fixtures, const char *tmp)
 {
     char file[4096], out[4096];
@@ -84,12 +113,12 @@ static int echo(const char *fixtures, const char *tmp)
     long n;
     const char *no = filters;
     filters = "lavfi=[aecho=0.8:0.9:300:0.5]";
-    float *g = play(file, out, 2, 0, &n), peak = 0;
+    float *g = play(file, out, 2.1, 0, &n), peak = 0;
     filters = no;
     for (long i = 0; i < n; i++)
         peak = fmaxf(peak, fabsf(g[i]));
     mt_check(n > 40000 && peak < 1e-4,
-             "silence from start=2, where a loud part ends: %ld samples up to %.4f", n, peak);
+             "silence from start=2.1, 0.1 s after a loud part: %ld samples up to %.4f", n, peak);
     free(g);
     return mt_result();
 }
@@ -100,6 +129,8 @@ int main(int argc, char **argv)
         return 2;
     const char *mode = argv[1];
 #define IS(m) (!strcmp(mode, m))
+    if (IS("cue"))
+        return cue(argv[2]);
     if (IS("echo"))
         return echo(argv[2], argv[3]);
     char file[4096], out[4096];
