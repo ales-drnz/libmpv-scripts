@@ -133,6 +133,17 @@ static bool worker_swr_for(SwrContext **swr, AVChannelLayout *layout,
     return true;
 }
 
+/* Past the declared length the pass only looks for more audio: an error there
+ * (a tag after the last frame, which the decoder refuses, or a connection
+ * that drops) is the end of it, and what was read holds. */
+static bool past_declared(const struct worker_chunk *a, bool anchored,
+                          int64_t samples)
+{
+    return anchored && samples >= a->total_samples &&
+           mak_waveform_current_gen() == a->my_gen &&
+           !atomic_load_explicit(a->abort, memory_order_relaxed);
+}
+
 /* Decodes on from [pos], past the axis, to the end of the file and returns
  * the sample the audio ends at: 0 when the scan stops, a read fails, or a
  * frame has another rate than the axis counts. Nothing is converted. */
@@ -300,6 +311,8 @@ reseek:
             draining = true;
             ret = avcodec_send_packet(dec, NULL);
         } else {
+            if (ret < 0 && past_declared(a, anchored, emitted_samples))
+                goto done_decode;
             if (ret < 0) goto cleanup;
             if (pkt->stream_index != a->audio_idx) {
                 av_packet_unref(pkt);
@@ -315,6 +328,8 @@ reseek:
             if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) break;
             /* What the decoder cannot give at the end fails nothing. */
             if (ret < 0 && draining) break;
+            if (ret < 0 && past_declared(a, anchored, emitted_samples))
+                goto done_decode;
             if (ret < 0) goto cleanup;
 
             /* Compute the absolute source-sample position of this

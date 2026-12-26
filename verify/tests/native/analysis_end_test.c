@@ -22,6 +22,10 @@
 //   tail, tailhttp, tailstarthttp  tail.flac declares 2.6 of its 3 s, and
 //              only the last 0.4 s are loud: too little to count as a wrong
 //              length, the waveform ends with them and the loudness has them.
+//   tagged, taggedstarthttp  tagged.flac declares its 3 s, and has an ID3v1
+//              tag after them.
+//   unsized    under.flac over HTTP from start=1, from a server that takes
+//              ranges and never tells the size.
 // The files that declare too little: ready, the axis is the audio's length
 // within 0.1 s, every bin filled, the quiet part and the loud one where they
 // are, and the loudness is the loud part's (-20.3 LUFS for the FLAC). The
@@ -83,11 +87,16 @@ int main(int argc, char **argv)
         mode[len - 5] = 0;
         start = "1";
     }
-    int tail = !strcmp(mode, "tail");
-    int flac = !strcmp(mode, "underflac");
+    int unsized = !strcmp(mode, "unsized");
+    if (unsized) {
+        http = from_start = 1;
+        start = "1";
+    }
+    int tail = !strcmp(mode, "tail"), tagged = !strcmp(mode, "tagged");
+    int flac = !strcmp(mode, "underflac") || tagged || unsized;
     const char *name = !strcmp(mode, "drainwma") ? "loudend.wma"
                      : !strcmp(mode, "drainopus") ? "silk.opus"
-                     : tail ? "tail.flac" : flac ? "under.flac"
+                     : tail ? "tail.flac" : tagged ? "tagged.flac" : flac ? "under.flac"
                      : !strcmp(mode, "under") ? "under.mp3" : NULL;
     if (!name) {
         fprintf(stderr, "unknown mode %s\n", argv[1]);

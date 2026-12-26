@@ -238,6 +238,8 @@ if [[ ! -f "$d/under.flac" ]]; then
      -c:a flac -sample_fmt s16 "$d/step3.flac"
   python3 -B "$HOSTILE" declare "$d/step3.flac" 48000 "$d/under.flac"
 fi
+# 128 bytes of ID3v1 after the last frame, which the decoder refuses.
+[[ -f "$d/tagged.flac" ]] || { cat "$d/step3.flac"; printf 'TAG%0125d' 0; } > "$d/tagged.flac"
 if [[ ! -f "$d/tail.flac" ]]; then
   ff -f lavfi -i "sine=frequency=1000:sample_rate=48000:duration=3,volume='if(lt(t,2.6),0.08,0.8)':eval=frame" \
     -ac 2 -c:a flac "$d/tailstep.flac"
