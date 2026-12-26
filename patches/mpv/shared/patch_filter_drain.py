@@ -32,7 +32,11 @@ Fix
     (an equalizer switched on before it): its graph starts over, and what it
     held was lost.
   - The frames in a link that changes go to the filter before it, which gives
-    them first.
+    them first; if that one goes too, to the one before the next that stays,
+    or the new one in its place would change them again.
+  - What a filter holds goes through the filter after it also when that one is
+    replaced by the same change (a preset with another gain after the
+    limiter): the new one takes it.
 
 A limiter put in without latency=1 still starts with 5 ms of silence, as its
 option says.
@@ -182,6 +186,14 @@ static bool mak_has(struct mp_user_filter **list, int num, struct mp_user_filter
     return false;
 }}
 
+// {MARKER}: whether a new filter takes the place of an old one.
+static bool mak_same_place(struct mp_user_filter *a, struct mp_user_filter *b)
+{{
+    const char *la = a->label && !a->generated_label ? a->label : "";
+    const char *lb = b->label && !b->generated_label ? b->label : "";
+    return !strcmp(a->name, b->name) && !strcmp(la, lb);
+}}
+
 // {MARKER}: replaces the user filters with res. Those that hold samples stay
 // for a while (p->mak_leaving), and no frame between two filters is lost.
 static void mak_replace_filters(struct mp_output_chain *c,
@@ -209,8 +221,19 @@ static void mak_replace_filters(struct mp_output_chain *c,
         }}
         u->mak_next = NULL;
         for (int i = n + 1; i < num_old && !u->mak_next; i++) {{
-            if (mak_has(res, num_res, old[i]))
+            if (mak_has(res, num_res, old[i])) {{
                 u->mak_next = old[i];
+                break;
+            }}
+            // Or the one that takes its place: what u holds goes through it.
+            // At the same distance from the end first.
+            for (int k = 0; k < num_res && !u->mak_next; k++) {{
+                int at = (num_res - num_old + i + k) % num_res;
+                at += at < 0 ? num_res : 0;
+                if (!mak_has(old, num_old, res[at]) &&
+                    mak_same_place(res[at], old[i]))
+                    u->mak_next = res[at];
+            }}
         }}
         MP_TARRAY_APPEND(p, leaving, num_leaving, u);
     }}
@@ -238,8 +261,24 @@ static void mak_replace_filters(struct mp_output_chain *c,
         for (int i = 0; i < a->num_mak_queue; i++)
             MP_TARRAY_APPEND(tmp, frames, num_frames, a->mak_queue[i]);
         a->num_mak_queue = 0;
-        if (mak_has(drop, num_drop, a))
+        if (mak_has(drop, num_drop, a)) {{
+            // They had the effect of a, so not again of the filter in its
+            // place: they go in front of the first filter that stays after a.
+            struct mp_user_filter *next = NULL, *to = NULL;
+            for (int i = n; i < num_old && !next; i++) {{
+                if (!mak_has(drop, num_drop, old[i]))
+                    next = old[i];
+            }}
+            for (int i = 1; i < p->num_all_filters && !to; i++) {{
+                if (p->all_filters[i] == next)
+                    to = p->all_filters[i - 1];
+            }}
+            for (int i = 0; to && i < num_frames; i++)
+                MP_TARRAY_APPEND(to, to->mak_queue, to->num_mak_queue, frames[i]);
+            if (to)
+                num_frames = 0;
             continue;
+        }}
         for (int i = 0; i < num_frames; i++)
             MP_TARRAY_APPEND(a, a->mak_queue, a->num_mak_queue, frames[i]);
         num_frames = 0;

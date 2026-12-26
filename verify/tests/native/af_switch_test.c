@@ -15,6 +15,8 @@
 //   change     a limiter with latency=1 replaced by one with another release
 //   format     a filter that changes the sample format goes in before a
 //              limiter with latency=1 that stays
+//   preset     a limiter with latency=1 and the gain after it, both replaced at
+//              once: what the limiter holds goes through the new gain
 //   apad, aecho  taken out: what they play at an EOF stays out of the track
 #include <math.h>
 #include <stdlib.h>
@@ -98,6 +100,10 @@ int main(int argc, char **argv)
         af = LIMITER ":latency=1";
         then = "lavfi-aformat=sample_fmts=s32," LIMITER ":latency=1";
         late = 0;
+    } else if (IS("preset")) {
+        af = LIMITER ":latency=1,lavfi=[volume=0.1]";
+        then = LIMITER ":latency=1:release=80,lavfi=[volume=0.11]";
+        late = 0;
     } else if (IS("apad") || IS("aecho")) {
         af = IS("apad") ? "lavfi-apad" : "lavfi-aecho=1:1:900:0.00001";
         late = 0;
@@ -106,6 +112,14 @@ int main(int argc, char **argv)
     float *r = play(full, ref, "", NULL, &nr), *g = play(full, out, af, then, &ng);
     // A limiter that stays to the end without latency=1 keeps its last samples.
     long want = IS("control") ? nr : nr + late;
+    if (IS("preset")) {
+        long loud = 0;
+        for (long i = 0; i < ng && i < nr; i++)
+            loud += fabs(g[2 * i]) > 0.111 * fabs(r[2 * i]) + 1e-4;
+        mt_check(!loud, "never louder than the gain: %ld samples are", loud);
+        for (long i = 0; i < 2 * nr; i++)
+            r[i] = i / 2 < ng ? g[i] : r[i];
+    }
     mt_check(ng == want, "%ld samples heard, want %ld", ng, want);
     long bad = 0, first = -1;
     for (long i = 0; i + late < ng && i < nr; i++) {
