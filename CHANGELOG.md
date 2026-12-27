@@ -1,3 +1,18 @@
+## [0.6.0] - 28-12-2026
+
+**Added**
+- The commands `mak-track-open`, `mak-track-read`, `mak-track-bins`, `mak-track-measure` and `mak-track-close` read the exact samples of a playlist entry, its waveform, its silences, its energy and its loudness.
+- The property `source-live` tells a stream with no end known from a file.
+- `scripts/prepush.sh` runs the light checks before a push, and the native tests of what changed.
+
+**Changed**
+- The waveform, the loudness scan, the output samples and the filter taps belong to each mpv core, where all the cores of a process shared one.
+- The libraries say `mpv v0.42.0+r35`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r34.
+- The memcheck job runs in four parts, and the checks of a release start with one command.
+
+**Fixed**
+- The waveform and the loudness of AC-3 and E-AC-3 files no longer count the dynamic range compression, which playback leaves out.
+
 ## [0.5.4] - 27-12-2026
 
 **Added**
