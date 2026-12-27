@@ -123,6 +123,8 @@ jobs:
         run: bash verify/tests/release_gate_test.sh
       - name: apt-get with a bound, in every workflow
         run: bash verify/tests/apt_install_test.sh
+      - name: Android in a container
+        run: bash verify/tests/android_container_test.sh
       - name: Device files that never started, in the check of the kit
         run: bash verify/tests/device_files_test.sh
       - name: Struct layout

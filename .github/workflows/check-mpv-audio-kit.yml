@@ -878,8 +878,9 @@ jobs:
           if-no-files-found: ignore
 
   # The same on Android: arm64 on an arm64 CPU, with Android 10, 13 and 16
-  # in a container (redroid), and armv7 through the translation of the
-  # API 30 emulator, since no hosted runner has a CPU with 32-bit ARM.
+  # in a container (redroid, 64only from 13 on: see android_container.sh),
+  # and armv7 through the translation of the API 30 emulator, since no
+  # hosted runner has a CPU with 32-bit ARM.
   # The arm64 runner has no NDK that runs there, so the client comes from here.
   compare-client:
     needs: plan
@@ -908,8 +909,8 @@ jobs:
       matrix:
         include:
           - {name: 10 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:e8961d954d38eb05485077f91118f893b6ca6800b48a1005c4763d06e3b14fc9'}
-          - {name: 13 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:41e5f0c1ff27a4a474c474e5595168cedf6c40fc5dd102c5617f48c80f511e9e'}
-          - {name: 16 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f'}
+          - {name: 13 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:5a42a569ee1d7c71796c0385e906cbaa4c3e0a162a56d9f26b29bdb1befac13b'}
+          - {name: 16 arm64, os: ubuntu-24.04-arm, abi: arm64-v8a, image: 'redroid/redroid@sha256:7b1e389bd15f37af3bcd06138f5b2ffa7cfba4332bd5ef54c53e99c2f160a15b'}
           - {name: 11 armv7, os: ubuntu-24.04, abi: armeabi-v7a}
     # Named, bash runs with pipefail: a loss fails through the tee.
     defaults:
