@@ -8,6 +8,14 @@
 
 #include "audio/mak_scan_internal.h"
 #include "misc/thread_tools.h"
+#include "osdep/timer.h"
+
+#if __has_include("audio/mak_loudness.h")
+#include "audio/mak_loudness.h"
+#define MAK_READER_LOUDNESS 1
+#else
+#define MAK_READER_LOUDNESS 0
+#endif
 
 /* How far back of the first sample wanted a read starts after a seek. An MP3
  * frame takes bits from the frames before it: at 8 kbit/s up to 5 s of them.
@@ -38,6 +46,8 @@ struct mak_reader {
 
     /* Of the first frame, for good. */
     int     rate, channels;
+    double  start_secs;   /* the file's own start */
+    double  duration_secs;
     int64_t origin;       /* the timestamp of sample 0, in samples */
     bool    has_origin;
     int64_t preroll;      /* of a seek, in samples; -1: from the start */
@@ -53,6 +63,14 @@ struct mak_reader {
     size_t  buf_size;
     int64_t buf_first;
     int     buf_n;
+
+    /* The measure, from the first call to mak_reader_measure. */
+    struct mak_levels *levels;
+    bool    spent;        /* it failed, or was aborted */
+#if MAK_READER_LOUDNESS
+    struct mak_loud_worker *meter;
+#endif
+    struct mak_loud loud;
 };
 
 /* ─── lifetime ───────────────────────────────────────────────────── */
@@ -93,6 +111,11 @@ void mak_reader_unref(struct mak_reader *r)
     av_packet_free(&r->pkt);
     av_frame_free(&r->frame);
     av_free(r->buf);
+    mak_levels_free(r->levels);
+#if MAK_READER_LOUDNESS
+    if (r->meter)
+        mak_loud_worker_destroy(r->meter);
+#endif
     free(r->src.url);
     mak_scan_close_fd(r->src.fd);
     av_dict_free(&r->src.net_opts);
@@ -164,6 +187,30 @@ static void forget_position(struct mak_reader *r, int64_t next)
     r->broken = r->draining = r->ended = false;
 }
 
+/* Whether the address leads to a playlist of segments, or to a stream that
+ * cannot seek. Reads its first bytes alone: to open it would load the first
+ * segments, which starts a transcode. */
+static bool is_stream(struct mak_reader *r)
+{
+    AVIOContext *pb = NULL;
+    const AVInputFormat *format = NULL;
+    AVDictionary *opts = NULL;
+    AVIOInterruptCB cb = {stopped, r};
+    if (!strstr(r->src.url, "://"))
+        return false;
+    av_dict_copy(&opts, r->src.net_opts, 0);
+    av_dict_set(&opts, "rw_timeout", "5000000", 0);
+    bool stream = false;
+    if (avio_open2(&pb, r->src.url, AVIO_FLAG_READ, &cb, &opts) >= 0) {
+        stream = !(pb->seekable & AVIO_SEEKABLE_NORMAL) ||
+            (av_probe_input_buffer2(pb, &format, r->src.url, NULL, 0, 0) >= 0 &&
+             (strstr(format->name, "hls") || strstr(format->name, "dash")));
+    }
+    avio_closep(&pb);
+    av_dict_free(&opts);
+    return stream;
+}
+
 /* Opens the source again, at its start. */
 static enum mak_read_result open_source(struct mak_reader *r)
 {
@@ -186,6 +233,10 @@ static enum mak_read_result open_source(struct mak_reader *r)
     r->stream = mak_scan_pick_stream(r->fmt, &r->src.track);
     if (r->stream < 0)
         return MAK_READ_FAILED;
+    r->start_secs = r->fmt->start_time == AV_NOPTS_VALUE ? 0
+                  : r->fmt->start_time / (double)AV_TIME_BASE;
+    r->duration_secs = r->fmt->duration > 0
+                     ? r->fmt->duration / (double)AV_TIME_BASE : 0;
     AVStream *st = r->fmt->streams[r->stream];
     for (unsigned i = 0; i < r->fmt->nb_streams; i++)
         r->fmt->streams[i]->discard = (int)i == r->stream ? AVDISCARD_DEFAULT
@@ -309,14 +360,26 @@ static enum mak_read_result next_frame(struct mak_reader *r)
 
 /* ─── reads ──────────────────────────────────────────────────────── */
 
+static void store_bin(struct mak_range *bin, int channels, int64_t samples,
+                      int at, float *min, float *max, float *rms)
+{
+    for (int c = 0; c < channels; c++) {
+        min[at * channels + c] = bin[c].min;
+        max[at * channels + c] = bin[c].max;
+        rms[at * channels + c] = sqrt(bin[c].sum / samples);
+    }
+    mak_range_clear(bin, channels);
+}
+
 enum mak_read_result mak_reader_open(struct mak_reader *r,
                                      struct mp_cancel *cancel)
 {
     r->cancel = cancel;
     r->pkt = av_packet_alloc();
     r->frame = av_frame_alloc();
-    enum mak_read_result res = r->pkt && r->frame ? open_source(r)
-                                                  : MAK_READ_FAILED;
+    enum mak_read_result res = !r->pkt || !r->frame ? MAK_READ_FAILED
+        : r->src.unknown && r->src.fd < 0 && is_stream(r) ? MAK_READ_UNSEEKABLE
+        : open_source(r);
     if (res == MAK_READ_OK)
         res = next_frame(r);
     if (res == MAK_READ_OK && !r->buf_n)
@@ -329,11 +392,17 @@ enum mak_read_result mak_reader_open(struct mak_reader *r,
 
 struct mak_reader_info mak_reader_info(struct mak_reader *r)
 {
+    /* As demux_lavf.c takes it. */
+    double start = r->src.track.start_secs;
+    if (isnan(start))
+        start = r->start_secs;
     return (struct mak_reader_info){
         .rate = r->rate,
         .channels = r->channels,
-        .offset = r->origin - llround(r->src.track.start_secs * r->rate),
+        .offset = r->origin - llround(start * r->rate),
         .seeks = r->preroll >= 0,
+        .stream = r->stream,
+        .duration = r->duration_secs,
     };
 }
 
@@ -386,6 +455,8 @@ enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
 {
     *got = *silent = 0;
     *end = false;
+    if (r->levels)
+        return MAK_READ_MISUSED;
     r->cancel = cancel;
     memset(out, 0, (size_t)count * r->channels * sizeof(float));
     enum mak_read_result res = go_to(r, first);
@@ -419,13 +490,159 @@ enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
     return res;
 }
 
-void mak_readers_close(struct mpv_global *global)
+enum mak_read_result mak_reader_bins(struct mak_reader *r, int64_t first,
+                                     int64_t per_bin, int bins,
+                                     struct mp_cancel *cancel, float *min,
+                                     float *max, float *rms, int *got)
+{
+    *got = 0;
+    if (r->levels)
+        return MAK_READ_MISUSED;
+    int ch = r->channels;
+    struct mak_range *bin = calloc(ch, sizeof(*bin));
+    if (!bin)
+        return MAK_READ_FAILED;
+    r->cancel = cancel;
+    enum mak_read_result res = go_to(r, first);
+    int64_t at = first, last = first + bins * per_bin;
+    mak_range_clear(bin, ch);
+    while (res == MAK_READ_OK && at < last) {
+        int64_t stop = r->buf_first + r->buf_n;
+        if (!r->buf_n || stop <= at) {
+            if (r->ended)
+                break;
+            res = next_frame(r);
+            continue;
+        }
+        bool hole = r->buf_first > at;
+        int64_t bin_end = first + (*got + 1) * per_bin;
+        int64_t n = MPMIN(hole ? r->buf_first : stop, bin_end) - at;
+        mak_range_add(bin, ch,
+                      hole ? NULL : r->buf + (at - r->buf_first) * ch, n);
+        at += n;
+        if (at == bin_end) {
+            store_bin(bin, ch, per_bin, *got, min, max, rms);
+            ++*got;
+        }
+    }
+    int64_t rest = at - first - *got * per_bin;
+    if (res == MAK_READ_OK && rest > 0) {
+        store_bin(bin, ch, rest, *got, min, max, rms);
+        ++*got;
+    }
+    if (res != MAK_READ_OK)
+        forget_position(r, -1);
+    free(bin);
+    r->cancel = NULL;
+    return res;
+}
+
+/* ─── the measure ────────────────────────────────────────────────── */
+
+/* Feeds the frame in the buffer: its samples, and the frame itself, which the
+ * meter converts on its own. */
+static bool measure_frame(struct mak_reader *r)
+{
+    struct mak_levels *l = r->levels;
+    if (r->buf_first > l->total &&
+        !mak_levels_add(l, NULL, r->buf_first - l->total))
+        return false;
+#if MAK_READER_LOUDNESS
+    if (r->meter)
+        mak_loud_worker_feed(r->meter, r->frame, r->buf_first);
+#endif
+    return mak_levels_add(l, r->buf, r->buf_n);
+}
+
+static void begin_meter(struct mak_reader *r)
+{
+#if MAK_READER_LOUDNESS
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    if (par && avcodec_parameters_from_context(par, r->dec) >= 0 &&
+        av_channel_layout_copy(&par->ch_layout, &r->frame->ch_layout) >= 0) {
+        par->format = r->frame->format;
+        /* A second at first: it goes on to the end of the audio. */
+        r->meter = mak_loud_worker_create(par, r->rate, 0, r->rate, r->rate);
+        mak_loud_worker_open_end(r->meter);
+    }
+    avcodec_parameters_free(&par);
+#endif
+}
+
+static void end_meter(struct mak_reader *r)
+{
+#if MAK_READER_LOUDNESS
+    struct mak_loud_slice slice;
+    if (r->meter && mak_loud_worker_finish(r->meter, &slice))
+        mak_loudness_merge(&slice, 1, r->rate, &r->loud);
+    r->meter = NULL;
+#endif
+}
+
+enum mak_read_result mak_reader_measure(struct mak_reader *r, int64_t until,
+                                        double secs, bool loudness,
+                                        struct mp_cancel *cancel)
+{
+    enum mak_read_result res = r->spent ? MAK_READ_FAILED : MAK_READ_OK;
+    r->cancel = cancel;
+    if (res == MAK_READ_OK && !r->levels) {
+        /* The first frame is in the buffer already, unless it was read. */
+        if (!r->dec || r->next < 0 || !r->buf_n || r->buf_first != 0) {
+            res = open_source(r);
+            if (res == MAK_READ_OK)
+                res = next_frame(r);
+        }
+        if (res == MAK_READ_OK) {
+            r->levels = mak_levels_new(r->rate, r->channels);
+            if (!r->levels)
+                res = MAK_READ_FAILED;
+            else if (loudness)
+                begin_meter(r);
+        }
+    }
+    int64_t deadline = mp_time_ns() + (int64_t)(secs * 1e9);
+    while (res == MAK_READ_OK && !r->levels->ended) {
+        if (r->buf_n) {
+            if (!measure_frame(r))
+                res = MAK_READ_FAILED;
+            r->buf_n = 0;
+        } else if (r->ended) {
+            if (!mak_levels_end(r->levels))
+                res = MAK_READ_FAILED;
+            end_meter(r);
+        }
+        if (res != MAK_READ_OK || r->levels->total >= until ||
+            mp_time_ns() >= deadline)
+            break;
+        if (!r->ended)
+            res = next_frame(r);
+    }
+    /* A measure with a part missing is none, and the frame an abort cut may
+     * be lost: this reader measures no more. */
+    if (res != MAK_READ_OK)
+        r->spent = true;
+    r->cancel = NULL;
+    return res;
+}
+
+const struct mak_levels *mak_reader_levels(struct mak_reader *r)
+{
+    return r->levels;
+}
+
+struct mak_loud mak_reader_loudness(struct mak_reader *r)
+{
+    return r->loud;
+}
+
+void mak_readers_close(struct mpv_global *global, uint64_t entry)
 {
     struct mak_core *core = global->mak_core;
     for (int i = 0; i < MAK_READERS; i++) {
         struct mak_reader_slot *s = &core->readers[i];
-        if (s->reader)
-            mak_reader_close(s->reader);
+        if (!s->reader || (entry && s->entry != entry))
+            continue;
+        mak_reader_close(s->reader);
         mak_reader_unref(s->reader);
         *s = (struct mak_reader_slot){0};
     }

@@ -79,6 +79,9 @@ with Content-Length 0 (a download cut short for good). The options:
                   request for /up: the response from the start goes on, a
                   seek of the client fails
 
+  key             a file is served to a request whose header X-Key is its
+                  name without the extension, any other gets 403
+
   gzip=<what>     every file is sent with Content-Encoding: gzip, without
                   Content-Length: ok, header (its first 10 bytes, then the
                   rest 0.2 s later), bad (the data after that header is
@@ -126,6 +129,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         if name == OPTS.get('live'):
             self.send_live(os.path.join(ROOT, name))
+            return
+        if 'key' in OPTS and self.headers.get('X-Key') != os.path.splitext(name)[0]:
+            sys.stderr.write(f'GET {self.path} key {self.headers.get("X-Key")} 403\n')
+            self.send_response(403); self.send_header('Content-Length', '0'); self.end_headers()
             return
         if (OUTAGE or SEEKFAIL or REFUSE) and self.path == '/up':
             outage_over = True

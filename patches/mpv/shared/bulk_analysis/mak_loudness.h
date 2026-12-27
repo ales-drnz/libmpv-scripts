@@ -44,6 +44,7 @@
 struct mpv_node;
 struct mak_analysis;   /* mak_analysis.h */
 struct mak_core;
+struct mak_loud;       /* mak_analysis.h */
 struct AVCodecParameters;
 struct AVFrame;
 
@@ -138,8 +139,13 @@ void mak_loud_worker_destroy(struct mak_loud_worker *w);
 /* Free a slice extracted by mak_loud_worker_finish. */
 void mak_loud_slice_free(struct mak_loud_slice *s);
 
-/* Merge [n] slices (any order — sorted internally by first_subblock),
- * compute integrated / LRA / peaks and publish the result of [an].
+/* Merges [n] slices (any order, placed by first_subblock) and computes
+ * integrated, LRA and peaks into [out]. False without a sub-block, or out of
+ * memory. Always consumes the slices. */
+bool mak_loudness_merge(struct mak_loud_slice *slices, int n, int sample_rate,
+                        struct mak_loud *out);
+
+/* Merges [n] slices and publishes the result of [an].
  * No-op (slices still freed) once [an] was cancelled or its loudness
  * turned off. Always consumes the slices. */
 void mak_loudness_publish(struct mak_analysis *an,

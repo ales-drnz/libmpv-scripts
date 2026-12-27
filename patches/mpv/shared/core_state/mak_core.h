@@ -25,11 +25,14 @@ struct mak_tap_table;
 struct mak_analysis;
 struct mak_reader;
 
-/* The tracks a player holds open to read their samples (audio/mak_reader.c). */
-#define MAK_READERS 2
+/* The tracks a player holds open to read their samples (audio/mak_reader.c):
+ * two of the app, each with one that measures it, the one that plays and one
+ * of the queue under analysis, and room for those about to close. */
+#define MAK_READERS 8
 struct mak_reader_slot {
     struct mak_reader *reader;   /* one reference, or NULL: free */
     int64_t            id;
+    uint64_t           entry;    /* of the playlist */
     bool               busy;     /* a command reads it */
 };
 

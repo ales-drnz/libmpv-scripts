@@ -120,9 +120,8 @@ static int cmp_double(const void *a, const void *b)
     return (da > db) - (da < db);
 }
 
-void mak_loudness_publish(struct mak_analysis *an,
-                          struct mak_loud_slice *slices, int n,
-                          int sample_rate)
+bool mak_loudness_merge(struct mak_loud_slice *slices, int n, int sample_rate,
+                        struct mak_loud *out)
 {
     /* Concatenate the slices onto one global sub-block array. */
     int64_t first = INT64_MAX, last = INT64_MIN;
@@ -139,16 +138,13 @@ void mak_loudness_publish(struct mak_analysis *an,
             true_peak = slices[i].true_peak;
     }
 
-    bool want = atomic_load(&an->loud_on) &&
-                mak_analysis_live(an);
     /* The slices of one file span MAK_LOUD_MAX_SECS at most (their
      * accumulators refuse more); anything wider is not a grid to merge. */
-    if (!want || first == INT64_MAX || last <= first ||
+    if (first == INT64_MAX || last <= first ||
         last - first > (int64_t)MAK_LOUD_MAX_SECS *
                        MAK_LOUD_SUBBLOCK_HOPS_PER_SEC + 1) {
         for (int i = 0; i < n; i++) mak_loud_slice_free(&slices[i]);
-        if (want) loud_set_state(an, MAK_LOUD_FAILED);
-        return;
+        return false;
     }
 
     int total = (int)(last - first);
@@ -163,8 +159,7 @@ void mak_loudness_publish(struct mak_analysis *an,
         if (mom) av_free(mom);
         if (st) av_free(st);
         for (int i = 0; i < n; i++) mak_loud_slice_free(&slices[i]);
-        loud_set_state(an, MAK_LOUD_FAILED);
-        return;
+        return false;
     }
     for (int i = 0; i < n; i++) {
         struct mak_loud_slice *s = &slices[i];
@@ -272,25 +267,36 @@ void mak_loudness_publish(struct mak_analysis *an,
     av_free(mom);
     av_free(st);
 
-    mp_mutex_lock(&an->loud_lock);
-    if (atomic_load(&an->loud_on) && mak_analysis_live(an)) {
-        if (integrated > -HUGE_VAL) {
-            an->loud.state             = MAK_LOUD_READY;
-            an->loud.integrated_lufs   = integrated;
-            an->loud.lra_lu            = lra;
-            an->loud.sample_peak       = sample_peak;
-            an->loud.true_peak         = true_peak;
-            an->loud.gated_block_count = gated_blocks;
-        } else {
-            /* nothing above the absolute gate — silence-only track */
-            an->loud.state             = MAK_LOUD_READY;
-            an->loud.integrated_lufs   = -70.0;
-            an->loud.lra_lu            = 0;
-            an->loud.sample_peak       = sample_peak;
-            an->loud.true_peak         = true_peak;
-            an->loud.gated_block_count = 0;
-        }
+    /* Nothing above the absolute gate: a silent track. */
+    bool heard = integrated > -HUGE_VAL;
+    *out = (struct mak_loud){
+        .state = MAK_LOUD_READY,
+        .integrated_lufs = heard ? integrated : -70.0,
+        .lra_lu = heard ? lra : 0,
+        .sample_peak = sample_peak,
+        .true_peak = true_peak,
+        .gated_block_count = gated_blocks,
+    };
+    return true;
+}
+
+void mak_loudness_publish(struct mak_analysis *an,
+                          struct mak_loud_slice *slices, int n,
+                          int sample_rate)
+{
+    if (!atomic_load(&an->loud_on) || !mak_analysis_live(an)) {
+        for (int i = 0; i < n; i++)
+            mak_loud_slice_free(&slices[i]);
+        return;
     }
+    struct mak_loud result;
+    if (!mak_loudness_merge(slices, n, sample_rate, &result)) {
+        loud_set_state(an, MAK_LOUD_FAILED);
+        return;
+    }
+    mp_mutex_lock(&an->loud_lock);
+    if (atomic_load(&an->loud_on) && mak_analysis_live(an))
+        an->loud = result;
     mp_mutex_unlock(&an->loud_lock);
 }
 

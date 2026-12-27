@@ -204,6 +204,8 @@ if [[ ! -f "$d/done" ]]; then
   cat "$d/mp3.mp3" "$d/short.mp3" > "$d/mp3cat.mp3"
   cat "$d/vorbis.ogg" "$d/vorbis.ogg" > "$d/oggcat.ogg"
   for f in "$d"/*.*; do ff -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32"; done
+  # An adaptive stream: its one segment is not there, and must not be asked.
+  printf '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nnone.ts\n#EXT-X-ENDLIST\n' > "$d/list.m3u8"
   # The tag of the second MP3 is a frame that does not decode, 1152 samples
   # of the player's clock, which the ffmpeg tool leaves out: it goes at the
   # frame boundary 1105 samples of encoder delay before 920 frames.

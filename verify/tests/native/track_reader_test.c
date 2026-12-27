@@ -22,6 +22,18 @@
 //   stop      the file ends during a read: it answers "closed" at once
 //   destroy   the player goes during a read
 //   core      the core answers while a read decodes the whole file
+//   measure, measureaac, measurecat
+//             mak-track-measure on flac.flac, aac.m4a and mp3cat.mp3: the
+//             points are the lowest, highest and RMS of the reference, the
+//             length its own, and the loudness that of the scan
+//   bins, binsaac
+//             mak-track-bins without a measure: any bin of the reference
+//   entry     an entry that does not play is read and measured, and its
+//             reader stays when the file that plays ends
+//   entrygone an entry that is not in the playlist
+//   entryhttp an entry with headers of its own: they reach its server, those
+//             of the file that plays do not
+//   entrylist an HLS entry is refused before it loads a segment
 //   two       two players read two files: each its own
 //   http      flac.flac over HTTP (served by run.sh), as <file>
 //   cancel    a read over a slow HTTP server, aborted: "cancelled" at once
@@ -30,11 +42,22 @@
 
 struct reply {
     char status[32];
-    int64_t id, rate, channels, offset, count, silent;
+    int64_t id, entry, stream, rate, channels, offset, count, silent;
+    double duration;
     int seeks, end;
     float *data;   // malloc'ed, count * channels
     size_t floats;
+    int64_t bins, samples, base;
+    double lufs, peak;
+    float *min, *max, *rms;   // malloc'ed, bins * channels
 };
+
+static float *copy_floats(mpv_node *v)
+{
+    float *d = malloc(v->u.ba->size + 1);
+    memcpy(d, v->u.ba->data, v->u.ba->size);
+    return d;
+}
 
 static void take(mpv_node *n, struct reply *r)
 {
@@ -47,6 +70,12 @@ static void take(mpv_node *n, struct reply *r)
             snprintf(r->status, sizeof r->status, "%s", v->u.string);
         else if (!strcmp(k, "id"))
             r->id = v->u.int64;
+        else if (!strcmp(k, "entry"))
+            r->entry = v->u.int64;
+        else if (!strcmp(k, "stream"))
+            r->stream = v->u.int64;
+        else if (!strcmp(k, "duration"))
+            r->duration = v->u.double_;
         else if (!strcmp(k, "rate"))
             r->rate = v->u.int64;
         else if (!strcmp(k, "channels"))
@@ -61,6 +90,22 @@ static void take(mpv_node *n, struct reply *r)
             r->seeks = v->u.flag;
         else if (!strcmp(k, "end"))
             r->end = v->u.flag;
+        else if (!strcmp(k, "bins"))
+            r->bins = v->u.int64;
+        else if (!strcmp(k, "samples"))
+            r->samples = v->u.int64;
+        else if (!strcmp(k, "base"))
+            r->base = v->u.int64;
+        else if (!strcmp(k, "integrated_lufs"))
+            r->lufs = v->u.double_;
+        else if (!strcmp(k, "true_peak"))
+            r->peak = v->u.double_;
+        else if (!strcmp(k, "min"))
+            r->min = copy_floats(v);
+        else if (!strcmp(k, "max"))
+            r->max = copy_floats(v);
+        else if (!strcmp(k, "rms"))
+            r->rms = copy_floats(v);
         else if (!strcmp(k, "data")) {
             r->floats = v->u.ba->size / sizeof(float);
             r->data = malloc(v->u.ba->size + 1);
@@ -128,6 +173,78 @@ static void t_close(mpv_handle *h, int64_t id)
     mt_cmd(h, "mak-track-close", i, NULL, NULL);
 }
 
+static struct reply t_open_entry(mpv_handle *h, int64_t entry, const char *url)
+{
+    char e[32];
+    snprintf(e, sizeof e, "%lld", (long long)entry);
+    const char *c[] = {"mak-track-open", "yes", e, url, NULL};
+    mpv_command_async(h, ++last_tag, c);
+    struct reply r;
+    ask(h, last_tag, &r);
+    return r;
+}
+
+static struct reply t_bins(mpv_handle *h, int64_t id, int64_t first, int64_t per_bin,
+                           int64_t bins)
+{
+    char v[4][32];
+    const int64_t n[] = {id, first, per_bin, bins};
+    for (int i = 0; i < 4; i++)
+        snprintf(v[i], sizeof v[i], "%lld", (long long)n[i]);
+    const char *c[] = {"mak-track-bins", v[0], v[1], v[2], v[3], NULL};
+    mpv_command_async(h, ++last_tag, c);
+    struct reply r;
+    ask(h, last_tag, &r);
+    return r;
+}
+
+// Measures to the end; [calls] counts the answers.
+static struct reply t_measure(mpv_handle *h, int64_t id, int *calls)
+{
+    char i[32];
+    snprintf(i, sizeof i, "%lld", (long long)id);
+    const char *c[] = {"mak-track-measure", i, "9000000000000000000", "yes", NULL};
+    struct reply r;
+    *calls = 0;
+    do {
+        mpv_command_async(h, ++last_tag, c);
+        ask(h, last_tag, &r);
+        ++*calls;
+    } while (!strcmp(r.status, "ok") && !r.end);
+    return r;
+}
+
+static void free_bins(struct reply *r)
+{
+    free(r->min);
+    free(r->max);
+    free(r->rms);
+}
+
+// How many of the bins of [r] are not those of the reference.
+static int wrong_bins(const struct reply *r, const float *ref, int64_t total, int ch,
+                      int64_t first, int64_t per_bin)
+{
+    int bad = 0;
+    for (int b = 0; b < r->bins; b++) {
+        int64_t from = first + b * per_bin;
+        int64_t to = from + per_bin < total ? from + per_bin : total;
+        for (int c = 0; c < ch; c++) {
+            float lo = INFINITY, hi = -INFINITY;
+            double sum = 0;
+            for (int64_t i = from; i < to; i++) {
+                float v = ref[i * ch + c];
+                lo = fminf(lo, v);
+                hi = fmaxf(hi, v);
+                sum += (double)v * v;
+            }
+            bad += r->min[b * ch + c] != lo || r->max[b * ch + c] != hi ||
+                   fabs(r->rms[b * ch + c] - sqrt(sum / (to - from))) > 1e-6;
+        }
+    }
+    return bad;
+}
+
 static float *reference(const char *dir, const char *name, size_t *floats)
 {
     char path[1024];
@@ -171,6 +288,13 @@ static void whole_file(mpv_handle *h, const char *dir, const char *name)
     printf("     %lld Hz, %d channels, offset %lld, %s; %lld samples\n",
            (long long)o.rate, ch, (long long)o.offset,
            o.seeks ? "seeks" : "from the start", (long long)total);
+    mt_check(o.entry > 0 && o.stream == 0, "names the entry and the stream "
+             "(%lld, %lld)", (long long)o.entry, (long long)o.stream);
+    // One file after the other in one: the header tells the first alone.
+    if (!strstr(name, "cat"))
+        mt_check(fabs(o.duration - total / (double)o.rate) < 0.2,
+                 "and how long it is (%.3f of %.3f s)", o.duration,
+                 total / (double)o.rate);
     const int64_t len[] = {1, 100, 5000, 60000};
     int bad = 0, told = !strcmp(name, "mp3cat");   // the tag at the joint
     unsigned seed = 11;
@@ -282,6 +406,164 @@ static void inexact(mpv_handle *h, const char *dir)
     free(ref);
 }
 
+static double scan_lufs(mpv_handle *h)
+{
+    double lufs = 0;
+    int ready = 0;
+    for (double t0 = mt_now(); !ready && mt_now() - t0 < mt_ceil(20); usleep(20000)) {
+        mpv_node n;
+        if (mpv_get_property(h, "loudness-scan-data", MPV_FORMAT_NODE, &n) < 0)
+            continue;
+        for (int i = 0; i < n.u.list->num; i++) {
+            if (!strcmp(n.u.list->keys[i], "state"))
+                ready = !strcmp(n.u.list->values[i].u.string, "ready");
+            else if (!strcmp(n.u.list->keys[i], "integrated_lufs"))
+                lufs = n.u.list->values[i].u.double_;
+        }
+        mpv_free_node_contents(&n);
+    }
+    return ready ? lufs : 99;
+}
+
+static void measure(mpv_handle *h, const char *dir, const char *name)
+{
+    size_t floats;
+    float *ref = reference(dir, name, &floats);
+    int64_t total = floats / 2;
+    mpv_set_property_string(h, "loudness-scan-enabled", "yes");
+    mpv_set_property_string(h, "waveform-enabled", "yes");
+    struct reply o = t_open(h, "yes");
+    struct reply r = t_bins(h, o.id, 0, 256, 1);   // of the samples, unmeasured
+    mt_check(!strcmp(r.status, "ok") && r.bins == 1, "a bin before (%s)", r.status);
+    free_bins(&r);
+    // To a sample first: it stops there, and says it is not at the end.
+    char id[32];
+    snprintf(id, sizeof id, "%lld", (long long)o.id);
+    const char *part[] = {"mak-track-measure", id, "100000", "yes", NULL};
+    mpv_command_async(h, ++last_tag, part);
+    ask(h, last_tag, &r);
+    mt_check(!strcmp(r.status, "ok") && !r.end && r.samples >= 100000 &&
+             r.samples < 110000, "to sample 100000 (%s, %lld)", r.status, (long long)r.samples);
+    r = t_bins(h, o.id, 0, 1024, 1000);
+    mt_check(!strcmp(r.status, "not_measured"), "no bins past it: %s", r.status);
+    int calls;
+    r = t_measure(h, o.id, &calls);
+    printf("     %s after %d answers: %lld samples, base %lld, %.3f LUFS, peak %.4f\n",
+           r.status, calls, (long long)r.samples, (long long)r.base, r.lufs, r.peak);
+    mt_check(!strcmp(r.status, "ok") && r.samples == total, "as long as the reference (%lld)",
+             (long long)total);
+    double scan = scan_lufs(h);
+    // The scan counts from the timestamp of the first frame, not from sample
+    // 0: its 100 ms lie elsewhere by some milliseconds.
+    mt_check(fabs(scan - r.lufs) < 0.05, "the loudness of the scan (%.3f)", scan);
+    struct reply b = t_bins(h, o.id, 0, 256, 100000);
+    int bad = wrong_bins(&b, ref, total, 2, 0, 256);
+    mt_check(!strcmp(b.status, "ok") && b.bins == (total + 255) / 256 && !bad,
+             "every point (%s, %lld, %d wrong)", b.status, (long long)b.bins, bad);
+    free_bins(&b);
+    b = t_bins(h, o.id, 25600, 4096, 20);
+    bad = wrong_bins(&b, ref, total, 2, 25600, 4096);
+    mt_check(b.bins == 20 && !bad, "bins of 4096 (%d wrong)", bad);
+    free_bins(&b);
+    b = t_bins(h, o.id, 0, 100, 5);
+    mt_check(!strcmp(b.status, "not_measured"), "finer than it kept: %s", b.status);
+    b = t_read(h, o.id, 0, 10);
+    mt_check(!strcmp(b.status, "misused"), "it does not read any more: %s", b.status);
+    free(ref);
+}
+
+static void bins(mpv_handle *h, const char *dir, const char *name)
+{
+    size_t floats;
+    float *ref = reference(dir, name, &floats);
+    int64_t total = floats / 2;
+    struct reply o = t_open(h, "yes");
+    const int64_t at[][3] = {{0, 1, 500}, {123457, 37, 300}, {90001, 1000, 9},
+                             {total - 1050, 100, 20}, {5000, 100000, 2}};
+    for (int i = 0; i < 5; i++) {
+        struct reply r = t_bins(h, o.id, at[i][0], at[i][1], at[i][2]);
+        int64_t want = i == 3 ? 11 : at[i][2];
+        int bad = wrong_bins(&r, ref, total, 2, at[i][0], at[i][1]);
+        mt_check(!strcmp(r.status, "ok") && r.bins == want && !bad,
+                 "%lld bins of %lld from %lld (%s, %lld, %d wrong)", (long long)want,
+                 (long long)at[i][1], (long long)at[i][0], r.status, (long long)r.bins, bad);
+        free_bins(&r);
+    }
+    free(ref);
+}
+
+// The id of the [n]-th entry.
+static int64_t entry_id(mpv_handle *h, int n)
+{
+    char name[64];
+    int64_t id = 0;
+    snprintf(name, sizeof name, "playlist/%d/id", n);
+    mpv_get_property(h, name, MPV_FORMAT_INT64, &id);
+    return id;
+}
+
+static void entry(mpv_handle *h, const char *dir)
+{
+    char url[1024];
+    size_t floats;
+    float *ref = reference(dir, "wav", &floats);
+    snprintf(url, sizeof url, "%s/wav.wav", dir);
+    mt_cmd(h, "loadfile", url, "append", NULL);   // plays when the first one ends
+    mt_cmd(h, "loadfile", "resolved://by-the-client", "append", NULL);
+    int64_t id = entry_id(h, 2);
+    struct reply a = t_open(h, "yes"), o = t_open_entry(h, id, url);
+    mt_check(!strcmp(a.status, "ok") && !strcmp(o.status, "ok"),
+             "the one that plays and a later one (%s, %s)", a.status, o.status);
+    mpv_set_property_string(h, "pause", "no");
+    mt_cmd(h, "seek", "100", "absolute-percent", NULL);
+    an_wait_event(h, MPV_EVENT_END_FILE, 10);
+    struct reply r = t_read(h, a.id, 0, 10);
+    mt_check(!strcmp(r.status, "closed"), "its file ended: %s", r.status);
+    free(r.data);
+    r = t_read(h, o.id, 70000, 5000);
+    mt_check(!strcmp(r.status, "ok") &&
+             !memcmp(r.data, ref + 140000, 10000 * sizeof(float)), "the later one reads on: %s",
+             r.status);
+    free(r.data);
+    int calls;
+    r = t_measure(h, o.id, &calls);
+    mt_check(!strcmp(r.status, "ok") && r.samples == (int64_t)floats / 2, "and is measured");
+    free(ref);
+}
+
+static void entry_http(const char *mode)
+{
+    char base[64], url[128];
+    snprintf(base, sizeof base, "http://127.0.0.1:%s", getenv("HTTP_PORT"));
+    mpv_handle *h = player(NULL);
+    snprintf(url, sizeof url, "%s/flac.flac", base);
+    const char *a[] = {"loadfile", url, "replace", "-1", "http-header-fields=X-Key: flac", NULL};
+    mpv_command(h, a);
+    mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "plays with its key");
+    int list = !strcmp(mode, "entrylist");
+    snprintf(url, sizeof url, "%s/%s", base, list ? "list.m3u8" : "wav.wav");
+    const char *b[] = {"loadfile", url, "append", "-1",
+                       list ? "http-header-fields=X-Key: list" : "http-header-fields=X-Key: wav",
+                       NULL};
+    mpv_command(h, b);
+    struct reply o = t_open_entry(h, entry_id(h, 1), "");
+    mt_check(!strcmp(o.status, list ? "unseekable" : "ok"), "the next with its own: %s", o.status);
+    if (!list) {
+        // An entry without the header gets none, not that of the one that plays.
+        const char *c[] = {"loadfile", url, "append", NULL};
+        mpv_command(h, c);
+        o = t_open_entry(h, entry_id(h, 2), "");
+        mt_check(!strcmp(o.status, "failed"), "one without: %s", o.status);
+        char *now = mpv_get_property_string(h, "file-local-options/http-header-fields");
+        mt_check(now && !strcmp(now, "X-Key: flac"), "the file that plays keeps its own (%s)",
+                 now ? now : "none");
+        mpv_free(now);
+        o = t_open(h, "yes");
+        mt_check(!strcmp(o.status, "ok"), "and opens again: %s", o.status);
+    }
+    mpv_terminate_destroy(h);
+}
+
 static void commands(const char *dir)
 {
     mpv_handle *h = player(NULL);
@@ -294,9 +576,14 @@ static void commands(const char *dir)
     mt_cmd(h, "loadfile", url, NULL, NULL);
     an_wait_event(h, MPV_EVENT_FILE_LOADED, 15);
     struct reply a = t_open(h, "yes"), b = t_open(h, "yes"), c = t_open(h, "yes");
+    for (int i = 4; i <= 8; i++) {
+        c = t_open(h, "yes");
+        mt_check(!strcmp(c.status, "ok"), "reader %d (%s)", i, c.status);
+    }
+    c = t_open(h, "yes");
     mt_check(!strcmp(a.status, "ok") && !strcmp(b.status, "ok") && a.id != b.id,
              "two readers (%s, %s)", a.status, b.status);
-    mt_check(!strcmp(c.status, "busy"), "not a third (%s)", c.status);
+    mt_check(!strcmp(c.status, "busy"), "not a ninth (%s)", c.status);
     t_close(h, a.id);
     c = t_open(h, "yes");
     mt_check(!strcmp(c.status, "ok"), "one closed makes room (%s)", c.status);
@@ -348,7 +635,10 @@ int main(int argc, char **argv)
         {"wma", "wma.wma"}, {"flacmka", "flacmka.mka"}, {"mp3mp4", "mp3mp4.mp4"},
         {"broken", "broken.mp4"}, {"brokenbare", "brokenbare.mp3"},
         {"mp3cat", "mp3cat.mp3"},
-        {"oggcat", "oggcat.ogg"}, {"destroy", "aac.m4a"}, {"core", "ac3.mka"},
+        {"oggcat", "oggcat.ogg"}, {"destroy", "aac.m4a"},
+        {"measure", "flac.flac"}, {"measureaac", "aac.m4a"}, {"measurecat", "mp3cat.mp3"},
+        {"bins", "flac.flac"}, {"binsaac", "aac.m4a"}, {"entry", "flac.flac"},
+        {"entrygone", "wav.wav"}, {"core", "ac3.mka"},
         {"inexact", "aac.m4a"}, {"stop", "aac.m4a"}, {"two", "wav.wav"},
     };
     char url[1024] = "";
@@ -359,6 +649,10 @@ int main(int argc, char **argv)
     if (http || cancel)
         snprintf(url, sizeof url, "http://127.0.0.1:%s/flac.flac",
                  getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0");
+    if (!strncmp(mode, "entryh", 6) || !strcmp(mode, "entrylist")) {
+        entry_http(mode);
+        return mt_result();
+    }
     if (!strcmp(mode, "commands")) {
         commands(dir);
         return mt_result();
@@ -368,6 +662,15 @@ int main(int argc, char **argv)
     mpv_handle *h = player(url);
     if (!strncmp(mode, "broken", 6)) {
         broken(h, dir, mode[6]);
+    } else if (!strncmp(mode, "measure", 7)) {
+        measure(h, dir, !mode[7] ? "flac" : !strcmp(mode + 7, "aac") ? "aac" : "mp3cat");
+    } else if (!strncmp(mode, "bins", 4)) {
+        bins(h, dir, mode[4] ? "aac" : "flac");
+    } else if (!strcmp(mode, "entry")) {
+        entry(h, dir);
+    } else if (!strcmp(mode, "entrygone")) {
+        struct reply o = t_open_entry(h, 9999, "");
+        mt_check(!strcmp(o.status, "no_track"), "no such entry: %s", o.status);
     } else if (!strcmp(mode, "inexact")) {
         inexact(h, dir);
     } else if (!strcmp(mode, "stop") || cancel) {
