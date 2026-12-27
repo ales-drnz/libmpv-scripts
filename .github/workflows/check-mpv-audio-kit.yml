@@ -34,7 +34,7 @@ name: Check mpv_audio_kit
 # The jobs that run the kit's tests set MAK_LIBMPV_RELEASE to the release
 # of the run's manifest (--dart-define on the devices): a test of a fix up
 # to that release then fails on a binary without it instead of skipping.
-run-name: ${{ github.event_name == 'push' && github.event.head_commit.message || format('Check {0} {1}', inputs.libs_run && format('Build {0}', inputs.libs_run) || 'the latest Build', inputs.tags) }}
+run-name: ${{ github.event_name == 'push' && github.event.head_commit.message || format('Check {0} {1} on the kit at {2}', inputs.libs_run && format('Build {0}', inputs.libs_run) || 'the latest Build', inputs.tags, inputs.kit_ref) }}
 
 on:
   push:

@@ -103,10 +103,10 @@ MEMCHECK=1 bash verify/tests/native/run.sh <memcheck work dir>    # under valgri
 ```
 
 The first run downloads mpv and FFmpeg and builds libmpv, a few minutes;
-`--reuse` keeps them. It keeps the patched libmpv too: after an edit to a
-patch script, delete `<work dir>/build/libmpv.so` so the run patches and
-builds again, or the tests run the old library. `DISABLED_PATCHES` builds without a patch, to see
-its test fail. `UBSAN=1` also builds libmpv and the tests with two checks of
+`--reuse` keeps them. It keeps the patched libmpv too, while the patches
+and `DISABLED_PATCHES` are the ones it was made from, and builds it again
+when they are not. `DISABLED_PATCHES` builds without a patch, to see its
+test fail. `SHARD=2/4` runs one part in four, as the memcheck jobs do. `UBSAN=1` also builds libmpv and the tests with two checks of
 UndefinedBehaviorSanitizer, a signed integer overflow and a float out of
 the range of the integer it is cast to: either stops the test. A work dir
 keeps the setting it was built with, so `--reuse` on one built the other
@@ -282,44 +282,44 @@ in the TUI job of `checks.yml`.
 
 Work goes to `wip/rN-<topic>` branches, and to `release/rN` once its CI is
 green and the change has had a review. A push to `release/rN` builds the
-release: `LIBMPV_RELEASE` must be `rN` there, or the first job stops.
+release: `LIBMPV_RELEASE` must be `rN` there, or the first job stops. Push
+the same commit to its `wip/` branch, so `checks.yml` runs beside the Build.
+
+Before a push, `scripts/prepush.sh` runs what takes CI an hour to say: the
+names the LGPL build refuses, lint, the tests of `verify/tests`, and the
+native tests the change asks for, in a container of Ubuntu 24.04. The kit
+has its own, and its CI runs on the branch before the final Build:
+everything but the pin of the libraries is ready by then.
 
 1. The Build of `release/rN` is green, verify included. Its run id is the
    one of every step below: the libraries published are the ones checked.
-2. A complete check of that Build is green, and so is the CI of the kit,
-   both on the commit of the kit that will be published:
+2. Every check of that Build is green, on the commit of the kit that will
+   be published. One command starts what is missing, follows it and asks
+   the gate:
 
    ```bash
-   gh workflow run check-mpv-audio-kit.yml --ref release/rN \
-     -f libs_run=<Build run id> -f kit_ref=<kit commit> -f tags='[full check]'
-   for w in ci tvos tizen-emulator webos-headless ohos-emulator; do
-     gh workflow run $w.yml -R ales-drnz/mpv_audio_kit --ref <kit branch> \
-       -f libmpv_scripts_run=<Build run id>
-   done
-   .github/ci/release_gate.sh <Build run id> <kit commit>
+   .github/ci/release_checks.py <Build run id> <kit commit> --ref <kit branch>
    ```
 
-   `release_gate.sh` exits 0 only when the newest complete check of that
-   Build on that commit is green, the newest run of the kit's CI on it too,
-   and the newest run on that Build of the kit's tvOS, Tizen, webOS and
-   OpenHarmony workflows, and names each. Every job of a check tests the commit the Plan job
-   found, so a later push to the branch changes nothing in it. A check of
-   `[native]`, of another Build or of another commit does not count.
+   It can be stopped and called again. A red of the machine (a download, a
+   mirror, a container that does not start) runs again by itself, and is
+   written in a register. A red test stops it: read the log, then write the
+   reason with `--explain <job> "<why>"`. It never runs a test again.
 
-   There is no exception for a red whose cause is known, and an older green
-   run does not cover a newer red one. Run the failed jobs alone again,
-   `gh run rerun <run> --failed`: the run counts once it is green.
+   `release_gate.sh <Build run id> <kit commit>` has the last word. It asks
+   for the newest complete check (`[full check]`), the kit's CI, its tvOS,
+   Tizen, webOS and OpenHarmony workflows, all on the libraries of that
+   Build, and for `checks.yml` on the commit of the Build. A run counts for
+   every commit of the kit with the same content, the files of its
+   `.github/not-tested.txt` left out, and for a week. The CI on the commit
+   itself must be green too: for documents and images it takes some
+   minutes. An older green run does not cover a newer red one, and a red
+   of an earlier attempt needs its reason in the register.
 
    A check with a file that never started on the simulator or on an
-   emulator (an install that never ended, an app that never attached) does
-   not count either: its job stays green, the Summary job lists the file
-   under "Never started", raises an error and writes it in `never_started`
-   of the check result, and the check is not green. On the Android 7
-   emulator `adb install` of the test app at times never ends, with no
-   line of the package manager in the log: run the
-   whole check again, since there is no red job to run alone. No release without
-   the gate: a later commit to `release/rN` is a new Build, and needs its
-   own check.
+   emulator does not count: the Summary job lists it under "Never started".
+   Run the whole check again, since there is no red job to run alone. A
+   later commit to `release/rN` is a new Build, and needs its own checks.
 3. The `libmpv-rN` release goes on `mpv_audio_kit` with the libraries,
    `libmpv_web.zip`, `licenses.zip` and `manifest.json` of the
    `libmpv-release` artifact of that run. Its notes come from the

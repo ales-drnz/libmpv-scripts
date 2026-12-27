@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+# All rights reserved.
+# Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+
+# Checks .github/ci/release_checks.py against a made-up GitHub (fake_gh.py).
+# release_gate.sh is stood in for by a script that says yes, but for one
+# case: release_gate_test.sh has its own.
+#
+# Usage: bash verify/tests/release_checks_test.sh
+
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/bin" "$TMP/ci"
+cp "$ROOT/verify/tests/fake_gh.py" "$TMP/bin/gh"
+chmod +x "$TMP/bin/gh"
+cp "$ROOT/.github/ci/release_checks.py" "$ROOT/.github/ci/kit_content.sh" "$TMP/ci/"
+printf '#!/usr/bin/env bash\necho "gate asked"\nexit "${GATE:-0}"\n' > "$TMP/ci/release_gate.sh"
+export PATH="$TMP/bin:$PATH" RELEASE_POLL=0.05
+
+# The state of each case: nothing ran yet but the Build and its Checks, and
+# what a line of Python changes. A run started by hand is green at once
+# unless on_launch says otherwise.
+cat > "$TMP/state.py" <<'PY'
+import json, sys
+A, B, S = (c * 40 for c in 'abe')
+files = {'.github/not-tested.txt': 'README.md\n', 'lib/a.dart': 'code', 'README.md': 'one'}
+SCRIPTS, KIT = 'ales-drnz/libmpv-scripts', 'ales-drnz/mpv_audio_kit'
+def run(id, repo, workflow, head, conclusion='success', title='', event='workflow_dispatch'):
+    s['runs'].append({'id': id, 'repo': repo, 'workflow': workflow, 'head_sha': head, 'event': event, 'title': title,
+                      'status': 'completed' if conclusion else 'in_progress', 'conclusion': conclusion,
+                      'created_at': s['now'], 'run_attempt': 1})
+s = {'trees': {A: files, B: {**files, 'README.md': 'two'}}, 'runs': [], 'artifacts': [], 'jobs': [], 'now': '2026-01-01T00:00:00Z',
+     'refs': {'wip/x': A, 'release/r35': S}, 'compare': 'ahead', 'on_launch': {}, 'launch_jobs': {}, 'on_rerun': {}}
+run(77, SCRIPTS, 'build.yml', S, event='push')
+run(78, SCRIPTS, 'checks.yml', S, event='push')
+def red(workflow, log, name='Test', again=()):
+    """The next run of that workflow has one red job, with that log; again is what its new attempts give."""
+    s['on_launch'][workflow] = ['failure']
+    s['launch_jobs'][workflow] = [{'id': 900, 'name': name, 'conclusion': 'failure', 'log': log}]
+    s['on_rerun']['*'] = [{name: conclusion} for conclusion in again]
+MACHINE = '2026-01-01T00:00:00.0Z ##[error]Android did not stay up in three starts\n'
+exec(sys.argv[1])
+json.dump(s, open(sys.argv[2], 'w'))
+PY
+A="$(printf 'a%.0s' {1..40})"
+failures=0
+fail() { echo "FAIL: $1"; [[ ! -f "$dir/out" ]] || cat "$dir/out"; failures=$((failures + 1)); }
+begin() { # the state: a folder of its own
+  dir="$(mktemp -d -p "$TMP")"
+  export FAKE_GH="$dir/state.json" XDG_STATE_HOME="$dir"
+  python3 "$TMP/state.py" "$1" "$FAKE_GH" || fail "the state $1"
+  : > "$FAKE_GH.calls"
+}
+follow() { # <what> <exit> <a line it prints> [arguments]
+  local got=0 what="$1" want="$2" line="$3"
+  shift 3
+  timeout 30 python3 "$TMP/ci/release_checks.py" 77 "$A" "$@" > "$dir/out" 2>&1 || got=$?
+  [[ $got -eq $want ]] && grep -qF -- "$line" "$dir/out" || fail "$what: want exit $want and \"$line\", got exit $got:"
+}
+calls() { grep -cE "^$1" "$FAKE_GH.calls"; }
+expect() { [[ "$2" == "$3" ]] || fail "$1: expected '$2', found '$3'"; }
+
+begin ''
+follow "everything is started, and the gate says yes" 0 "gate asked" --ref wip/x
+expect "six runs, the Checks of the push taken as they are" 6 "$(calls 'workflow run')"
+follow "called again" 0 "gate asked" --ref wip/x
+expect "nothing is started twice" 6 "$(calls 'workflow run')"
+GATE=1 follow "the no of the gate is the last word" 1 "gate asked" --ref wip/x
+
+begin 's["on_launch"]["tvos.yml"] = [None]'
+follow "--status leaves" 3 "tvos missing" --status
+expect "and starts nothing" 0 "$(calls 'workflow run')"
+timeout 5 python3 "$TMP/ci/release_checks.py" 77 "$A" --ref wip/x > "$dir/out" 2>&1
+follow "a run that goes on is taken up after a stop" 3 "tvos running" --status
+expect "and not started again" 6 "$(calls 'workflow run')"
+
+begin 'red("check-mpv-audio-kit.yml", MACHINE, "Compare Android 13", ["success"])'
+follow "a red of the machine runs again" 0 "is red for the machine (redroid)" --ref wip/x
+expect "once" 1 "$(calls 'run rerun')"
+expect "and is in the register" "900 machine redroid" "$(cut -f1-3 "$dir/mak-release/reds.tsv" | tr '\t' ' ')"
+
+begin 'red("check-mpv-audio-kit.yml", MACHINE, "Compare Android 13", ["failure", "failure"])'
+follow "a machine that always fails is no accident" 3 "failed 2 times for the machine (redroid)" --ref wip/x
+expect "after one more try" 1 "$(calls 'run rerun')"
+
+begin 'red("ci.yml", "x\n00:03 +5 -1: a pause stays a pause [E]\n##[error]Process completed with exit code 1.\n")'
+follow "a red test stops the command" 1 "a pause stays a pause [E]" --ref wip/x
+expect "and is never run again" 0 "$(calls 'run rerun')"
+follow "nor when called again" 1 "--explain 900" --ref wip/x
+explained() { timeout 30 python3 "$TMP/ci/release_checks.py" --explain "$@" > "$dir/out" 2>&1; }
+explained 900 "flaky" && fail "a reason of one word is taken"
+explained 900 "the machine was slow: 0 of 1350 when repeated" || fail "a reason is not taken"
+follow "an explained test is still not run again by itself" 1 "gh run rerun" --ref wip/x
+expect "by itself" 0 "$(calls 'run rerun')"
+
+begin 'red("ci.yml", MACHINE + "00:03 +5 -1: a pause stays a pause [E]\n")'
+follow "a test beside a line of the machine is a test" 1 "is red" --ref wip/x
+begin 'red("ci.yml", "echo Android did not stay up in three starts\n##[error]exit 129\n")'
+follow "a line that is no error is nobody's word" 1 "is red" --ref wip/x
+begin 'red("ci.yml", "")'
+follow "a red without a log is ours" 1 "is red" --ref wip/x
+
+begin 's["refs"]["wip/x"] = B'
+follow "a branch that moved" 2 "wip/x is at bbbbbbbb, not at aaaaaaaa" --ref wip/x
+begin ''
+follow "no branch" 2 "give --ref"
+begin 's["compare"] = "diverged"'
+follow "a main that moved" 2 "cannot move forward" --ref wip/x
+begin 's["runs"][0]["conclusion"] = "failure"'
+follow "a red Build" 2 "is not green" --ref wip/x
+begin 's["down"] = True'
+RELEASE_PATIENCE=0.2 follow "GitHub does not answer" 4 "does not answer" --ref wip/x
+
+if ((failures)); then echo "release_checks_test: $failures failure(s)"; exit 1; fi
+echo "release_checks_test: ok"

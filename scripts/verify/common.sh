@@ -594,13 +594,13 @@ layer_license() {
     fi
   fi
 
-  local n
-  n=$(grep -iE 'rubber ?band' <<<"$str" | grep -cvE -- '-Drubberband=|^List of enabled features: ' || true)
+  local found=0
+  rubberband_code <<<"$str" && found=1
   if gpl_build; then
-    if (( n > 0 )); then pass "license: librubberband linked (GPL build, marker hits=$n)"
+    if (( found )); then pass "license: librubberband linked (GPL build)"
     else warn "license: GPL build but no librubberband marker (LTO may have removed it; the build-time config audit covers it)"; fi
   else
-    if (( n > 0 )); then fail "license: librubberband code in the LGPL build (marker hits=$n)"
+    if (( found )); then fail "license: librubberband code in the LGPL build"
     else pass "license: no librubberband code"; fi
   fi
 

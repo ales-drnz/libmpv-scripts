@@ -14,7 +14,7 @@ The state holds:
   jobs       [{id, run, name, conclusion, run_attempt, log}]
   on_launch  {workflow: [conclusion, ...]}: what each run started by hand
              comes to, null for one that never ends
-  on_rerun   {run id: [{job: conclusion}, ...]}: what each new attempt gives
+  on_rerun   {'*': [{job: conclusion}, ...]}: what each new attempt gives
   down       true when GitHub does not answer
 """
 import hashlib, json, os, re, subprocess, sys
@@ -45,7 +45,7 @@ def run_of(number):
 
 def shown(run):
     return {'id': run['id'], 'head_sha': run['head_sha'], 'event': run['event'],
-            'display_title': run['title'], 'status': run['status'], 'conclusion': run['conclusion'],
+            'display_title': run['title'], 'head_branch': 'release/r35', 'status': run['status'], 'conclusion': run['conclusion'],
             'created_at': run['created_at'], 'run_attempt': run['run_attempt'],
             'path': f".github/workflows/{run['workflow']}"}
 
@@ -133,11 +133,19 @@ elif args[:2] == ['workflow', 'run']:
     conclusion = comes.pop(0) if comes else 'success'
     state['runs'].append({
         'id': number, 'repo': repo, 'workflow': name, 'head_sha': state['refs'][option('--ref')],
-        'event': 'workflow_dispatch', 'title': f"{name}, Build {fields.get('libmpv_scripts_run') or fields.get('libs_run')}, kit {fields.get('kit_ref', '')[:8]}",
+        'event': 'workflow_dispatch', 'title': f"{name} Build {fields.get('libmpv_scripts_run') or fields.get('libs_run')} {fields.get('tags', '')} on the kit at {fields.get('kit_ref', '')}",
         'status': 'completed' if conclusion else 'in_progress', 'conclusion': conclusion,
         'created_at': state['now'], 'run_attempt': 1})
     for job in state.get('launch_jobs', {}).get(name, []):
         state['jobs'].append({**job, 'run': number, 'run_attempt': 1})
+    if name == 'ci.yml' and fields.get('scope') == 'full':
+        # What the changes gate of the kit uploads.
+        tree = state['trees'][state['refs'][option('--ref')]]
+        out = tree['.github/not-tested.txt'].split()
+        lines = sorted(f'100644 blob {hashlib.sha1(c.encode()).hexdigest()}\t{p}\n' for p, c in tree.items() if p not in out)
+        content = hashlib.sha256(''.join(lines).encode()).hexdigest()[:20]
+        state['artifacts'].append({'id': number, 'repo': repo, 'run': number, 'created_at': state['now'],
+                                   'name': f"ci-complete-{content}-{fields['libmpv_scripts_run']}", 'content': ''})
     save()
     print(f'https://github.com/{repo}/actions/runs/{number}')
 elif args[:2] == ['run', 'rerun']:
@@ -147,7 +155,7 @@ elif args[:2] == ['run', 'rerun']:
     run['run_attempt'] += 1
     red = [j for j in state['jobs'] if j['run'] == run['id'] and j['conclusion'] == 'failure'
            and j['run_attempt'] == run['run_attempt'] - 1]
-    again = state.get('on_rerun', {}).get(str(run['id']), [])
+    again = state.get('on_rerun', {}).get('*', [])
     gives = again.pop(0) if again else {}
     run['conclusion'] = 'success'
     for job in red:

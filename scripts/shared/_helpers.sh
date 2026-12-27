@@ -330,3 +330,13 @@ extract() {
     die "$(basename "$archive") did not unpack to $name/ in $dest_parent"
   echo "$dest_parent/$name"
 }
+
+# rubberband_code: whether the strings of a library on its input name
+# librubberband, but for mpv's own build options and feature list: the test
+# of the LGPL build in Verify, in the native tests and in prepush.sh.
+rubberband_code() {
+  # Counted, not grep -q: with pipefail its early exit would fail the pipe.
+  local n
+  n="$(grep -iE 'rubber ?band' | grep -cvE -- '-Drubberband=|^List of enabled features: ')"
+  (( n > 0 ))
+}

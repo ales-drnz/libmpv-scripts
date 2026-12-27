@@ -6,11 +6,14 @@ name: Checks
 # push to any branch but release/ and ci/, on every pull request, and from
 # the workflows that call them: Build on a release branch, and Check
 # mpv_audio_kit for its '[native]' tag. A commit that changes only the
-# documents starts nothing.
+# documents starts nothing: by hand, it runs them all. The release gate asks
+# for a green run on the commit of the Build, so the commit that starts a
+# Build is pushed to a wip/ branch too, and the two run side by side.
 #
 # A pull request from a fork runs them too: they read the repository alone
 # and use no secret.
 on:
+  workflow_dispatch:
   push:
     # Build calls these on release/, and a ci/ branch only starts Check
     # mpv_audio_kit. A filter on branches also leaves the tags out.
@@ -127,6 +130,12 @@ jobs:
         run: bash verify/tests/android_container_test.sh
       - name: Download of a Build, with tries
         run: bash verify/tests/fetch_libs_test.sh
+      - name: The parts of the native tests are the whole
+        run: bash verify/tests/native_parts_test.sh
+      - name: Patch literals and the native tests of a change
+        run: bash verify/tests/prepush_test.sh
+      - name: One command for every check of a release
+        run: bash verify/tests/release_checks_test.sh
       - name: Device files that never started, in the check of the kit
         run: bash verify/tests/device_files_test.sh
       - name: Struct layout
@@ -161,9 +170,8 @@ jobs:
       # run.sh builds the pinned tag from source, as the release builds do.
       - name: Install meson, ninja, cmake, FFmpeg and OpenSSL
         run: |
-          bash .github/ci/apt_install.sh --no-install-recommends meson ninja-build cmake pkg-config ffmpeg \
-            libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswresample-dev \
-            libswscale-dev libsdl2-dev zlib1g-dev libssl-dev libxml2-dev openssl python3-venv g++ git
+          mapfile -t packages < .github/ci/native_packages.txt
+          bash .github/ci/apt_install.sh --no-install-recommends "${packages[@]}" python3-venv
       # The ASan runtime of gcc 13 can crash at start with the 32 bits of
       # mmap randomness of newer kernels.
       - name: Fewer mmap random bits for ASan
@@ -218,9 +226,9 @@ jobs:
   # sanitizer: a read of memory never written, which AddressSanitizer does
   # not see, as the one libmpv-r25 shipped) and with the overflow checks of
   # UndefinedBehaviorSanitizer on top of AddressSanitizer (UBSAN=1). Not in
-  # the needs of Build's release: memcheck takes about an hour on a runner,
-  # more than the whole release, and runs here on the push of every branch
-  # and pull request the release branch comes from. Build can call it with
+  # the needs of Build's release: the release gate asks for them, and they
+  # run beside it. memcheck takes about 50 minutes on a runner, so four of
+  # them share its modes (SHARD of run.sh). Build can call it with
   # only 'sanitizers'. A failure uploads the logs as <mode>-test-logs.
   sanitizers:
     name: Native tests (${{ matrix.name }})
@@ -231,12 +239,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: memcheck
+          - name: memcheck 1/4
             env: MEMCHECK=1
+            shard: 1/4
+            logs: memcheck-1
             extra: valgrind libc6-dbg
-            timeout: 150
+            timeout: 50
+          - name: memcheck 2/4
+            env: MEMCHECK=1
+            shard: 2/4
+            logs: memcheck-2
+            extra: valgrind libc6-dbg
+            timeout: 50
+          - name: memcheck 3/4
+            env: MEMCHECK=1
+            shard: 3/4
+            logs: memcheck-3
+            extra: valgrind libc6-dbg
+            timeout: 50
+          - name: memcheck 4/4
+            env: MEMCHECK=1
+            shard: 4/4
+            logs: memcheck-4
+            extra: valgrind libc6-dbg
+            timeout: 50
           - name: UBSan
             env: UBSAN=1
+            shard: 1/1
+            logs: UBSan
             extra: ''
             timeout: 45
     steps:
@@ -245,10 +275,9 @@ jobs:
         env:
           EXTRA: ${{ matrix.extra }}
         run: |
+          mapfile -t packages < .github/ci/native_packages.txt
           # shellcheck disable=SC2086
-          bash .github/ci/apt_install.sh --no-install-recommends meson ninja-build cmake pkg-config ffmpeg \
-            libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswresample-dev \
-            libswscale-dev libsdl2-dev zlib1g-dev libssl-dev libxml2-dev openssl g++ git $EXTRA
+          bash .github/ci/apt_install.sh --no-install-recommends "${packages[@]}" $EXTRA
       - name: Fewer mmap random bits for ASan
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       # memcheck skips the tests of the patch scripts and the tsan tests
@@ -256,11 +285,12 @@ jobs:
       - name: mpv patches
         env:
           SAN_ENV: ${{ matrix.env }}
+          SHARD: ${{ matrix.shard }}
         run: env "$SAN_ENV" JOBS=4 bash verify/tests/native/run.sh builds/native-san
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.name }}-test-logs
+          name: ${{ matrix.logs }}-test-logs
           path: |
             builds/native-san/logs/
             builds/native-san/runs/*.log

@@ -59,9 +59,14 @@
 # COVERAGE=1 also builds libmpv with gcov (-Db_coverage=true): each test
 # adds its counts to the .gcda files of the build dir, which gcov reads after
 # the run (verify/tests/coverage.sh). Use a work dir of its own.
+# SHARD=2/4 runs the second of four parts: every fourth mode, from the
+# second. --list prints the modes a call would run, and builds nothing.
+# --reuse keeps the libmpv of the work dir while the patches and what builds
+# them are the ones it was made from, and builds it again when they are not.
 # The tests take about two minutes, most of it waiting on playback.
 #
 # Usage: bash verify/tests/native/run.sh [--reuse] <work dir> [test[:mode,...] ...]
+#        bash verify/tests/native/run.sh --list [test[:mode,...] ...]
 
 set -uo pipefail
 # AddressSanitizer must come first in the library list.
@@ -72,9 +77,16 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 # The leaks LeakSanitizer does not report (libraries the tests load).
 export LSAN_OPTIONS="suppressions=$HERE/lsan.supp${LSAN_OPTIONS:+:$LSAN_OPTIONS}"
 USAGE="usage: run.sh [--reuse] <work dir> [test[:mode,...] ...]"
-REUSE=0
+REUSE=0 LIST=0
 if [[ "${1:-}" == "--reuse" ]]; then REUSE=1; shift; fi
-WORK="${1:?$USAGE}"; shift
+if [[ "${1:-}" == "--list" ]]; then LIST=1; shift; else WORK="${1:?$USAGE}"; shift; fi
+SHARD="${SHARD:-1/1}"
+if ! [[ "$SHARD" =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
+  echo "SHARD is $SHARD, not N/M" >&2; exit 1
+fi
+PART="${BASH_REMATCH[1]}" PARTS="${BASH_REMATCH[2]}" TURN=0
+# Whether the next mode is one of this part: called once for each.
+my_turn() { (( TURN++ % PARTS == PART - 1 )); }
 CC="${CC:-gcc}"; export CC
 JOBS="${JOBS:-4}"
 WANT_DISABLED="${DISABLED_PATCHES:-}"
@@ -324,6 +336,19 @@ open_defect() {
   return 1
 }
 
+if (( LIST )); then
+  for c in "${CASES[@]}"; do
+    read -r kind t fx http listed <<< "$c"
+    picked "$t" || continue
+    # shellcheck disable=SC2086
+    for m in $(picked_modes "$t" $listed); do my_turn && echo "$t $m"; done
+  done
+  for p in "${PATCH_TESTS[@]}"; do
+    picked "${p%% *}" && my_turn && echo "${p%% *}"
+  done
+  exit 0
+fi
+
 NEED_BUILD=0 NEED_FX=0 NEED_FFMPEG=0
 for c in "${CASES[@]}"; do
   read -r kind t fx _ <<< "$c"
@@ -344,6 +369,16 @@ WORK="$(cd "$WORK" && pwd)"
 RUNS="$WORK/runs" BIN="$WORK/bin" FX="$WORK/fixtures"
 SRC="$WORK/src" BLD="$WORK/build"
 rm -rf "$RUNS"; mkdir -p "$RUNS" "$BIN"
+# What libmpv is made from: the patches, the scripts that apply them and the
+# ones left out.
+recipe() {
+  { (cd "$ROOT" && find patches scripts/shared -type f ! -name '*.pyc' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+    echo "$DISABLED_PATCHES"; } | sha256sum | cut -d' ' -f1
+}
+if [[ -f "$BLD/libmpv.so" && "$(cat "$WORK/recipe" 2> /dev/null)" != "$(recipe)" ]]; then
+  echo "The patches changed since $WORK was built: libmpv is built again."
+  rm -f "$BLD/libmpv.so"
+fi
 if [[ -f "$BLD/libmpv.so" && "$(cat "$WORK/san" 2> /dev/null)" != "${SAN_TAG:-${SAN[*]}}" ]]; then
   die "$WORK was built with other sanitizers (UBSAN, MEMCHECK): run without --reuse"
 fi
@@ -424,6 +459,11 @@ if (( NEED_BUILD )) && [[ ! -f "$BLD/libmpv.so" || $REUSE == 0 ]]; then
   ninja -C "$BLD" -j"$JOBS" > "$WORK/logs/ninja.log" 2>&1 || {
     grep -B2 -A8 'error' "$WORK/logs/ninja.log" | head -60; die "the mpv build failed"; }
   echo "${SAN_TAG:-${SAN[*]}}" > "$WORK/san"
+  recipe > "$WORK/recipe"
+  # The licence check of Verify on every library of a Build, which a name in
+  # a patch turned red in all sixteen.
+  rubberband_code < <(strings "$BLD/libmpv.so") &&
+    die "the patched libmpv names rubberband, which Verify refuses in the LGPL build"
   ok "built $BLD/libmpv.so"
 fi
 if (( NEED_FX )); then
@@ -559,6 +599,9 @@ for c in "${CASES[@]}"; do
   picked "$t" || continue
   # shellcheck disable=SC2086
   read -r -a modes <<< "$(picked_modes "$t" $listed)"
+  mine=()
+  for m in "${modes[@]}"; do my_turn && mine+=("$m"); done
+  modes=("${mine[@]}")
   (( ${#modes[@]} )) || continue
   if [[ "$kind" == tsan && "$MEMCHECK" == 1 ]]; then
     skip "$t: built with ThreadSanitizer, not run under valgrind"
@@ -586,6 +629,7 @@ done
 for p in "${PATCH_TESTS[@]}"; do
   read -r t args <<< "$p"
   picked "$t" || continue
+  my_turn || continue
   if [[ "$MEMCHECK" == 1 ]]; then skip "$t: a test of the patch scripts, nothing for valgrind"; continue; fi
   args="${args//\{mpv\}/$WORK/mpv}"; args="${args//\{ffmpeg\}/$WORK/ffmpeg}"
   args="${args//\{src\}/$SRC}"; args="${args//\{build\}/$BLD}"

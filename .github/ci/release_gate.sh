@@ -20,7 +20,7 @@
 #     the native tests with AddressSanitizer alone, not under memcheck nor
 #     with UndefinedBehaviorSanitizer;
 #   - every red of those runs, an earlier attempt or an older run on the same
-#     content, is explained in the register of reds: release_checks.sh writes
+#     content, is explained in the register of reds: release_checks.py writes
 #     it. libmpv-r30 and the kit 0.9.5 went out with a defect that a test had
 #     shown and a second try had hidden.
 #
@@ -213,7 +213,7 @@ while read -r of run; do
     if [[ -n "$why" ]]; then
       echo "Red before, explained: $what, attempt $attempt of run $run: $why"
     else
-      lacks "Red before, not explained: $what, attempt $attempt of https://github.com/$of/actions/runs/$run/job/$job. Read it, then: .github/ci/release_checks.sh --explain $job \"<why>\""
+      lacks "Red before, not explained: $what, attempt $attempt of https://github.com/$of/actions/runs/$run/job/$job. Read it, then: .github/ci/release_checks.py --explain $job \"<why>\""
     fi
   done < <(gh api --paginate "repos/$of/actions/runs/$run/jobs?filter=all&per_page=100" \
     --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
