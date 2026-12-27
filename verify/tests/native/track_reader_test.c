@@ -120,7 +120,16 @@ static void take(mpv_node *n, struct reply *r)
     }
 }
 
-// Runs a command and waits for its answer, dropping other events.
+// The on_load hook that holds the file back, 0 for none yet (loading).
+static uint64_t held;
+
+static void keep_hook(const mpv_event *e)
+{
+    if (e->event_id == MPV_EVENT_HOOK)
+        held = ((mpv_event_hook *)e->data)->id;
+}
+
+// Runs a command and waits for its answer, dropping other events but a hook.
 static void ask(mpv_handle *h, uint64_t tag, struct reply *r)
 {
     double t0 = mt_now();
@@ -128,6 +137,7 @@ static void ask(mpv_handle *h, uint64_t tag, struct reply *r)
     snprintf(r->status, sizeof r->status, "<timeout>");
     while (mt_now() - t0 < mt_ceil(30)) {
         mpv_event *e = mpv_wait_event(h, 0.5);
+        keep_hook(e);
         if (e->event_id != MPV_EVENT_COMMAND_REPLY || e->reply_userdata != tag)
             continue;
         if (e->error < 0)
@@ -581,14 +591,17 @@ static void loading(const char *dir)
     struct reply r = t_open(h, "yes");
     mt_check(!strcmp(r.status, "ok"), "a local file (%s)", r.status);
     int64_t before = r.entry;
+    // The hook keeps the next file from opening until it was asked about.
+    mpv_hook_add(h, 0, "on_load", 0);
     snprintf(url, sizeof url, "http://127.0.0.1:%s/flac.flac", getenv("HTTP_PORT"));
     mt_cmd(h, "loadfile", url, NULL, NULL);
     r = t_open(h, "yes");
     mt_check(!strcmp(r.status, "loading"), "the next one loads (%s)", r.status);
     int64_t id = entry_id(h, 0);
-    an_wait_event(h, MPV_EVENT_START_FILE, 15);
+    mt_wait_until(15, held, keep_hook(mpv_wait_event(h, 0.05)));
     r = t_open_entry(h, id, "");
     mt_check(!strcmp(r.status, "loading"), "also by its id (%s)", r.status);
+    mpv_hook_continue(h, held);
     mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 30), "it loaded");
     r = t_open(h, "yes");
     mt_check(!strcmp(r.status, "ok") && r.entry == id && id != before, "and opens (%s)", r.status);
