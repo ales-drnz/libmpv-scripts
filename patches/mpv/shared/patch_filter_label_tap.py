@@ -59,6 +59,10 @@ holding `{pre, post}` sub-maps with the same shape as
 `pcm-tap-frame` (sample_rate, channels, pts_ns, samples). Empty
 sub-maps when no frame has flowed through that side yet.
 
+The table of the taps belongs to the core (`struct mak_tap_table`, in its
+`mak_core`, see patch_core_state.py): two players with the same label have
+two rings.
+
 Format coverage
 ===============
 
@@ -114,6 +118,7 @@ OUTPUT_CHAIN_INCLUDE_PRISTINE = '#include "user_filters.h"'
 OUTPUT_CHAIN_INCLUDE_PATCHED = (
     '#include "user_filters.h"\n'
     '/* ' + MARKER + ' */\n'
+    '#include "audio/mak_core.h"\n'
     '#include "audio/mak_tap.h"'
 )
 
@@ -152,13 +157,13 @@ USER_WRAPPER_PRE_PATCHED = (
     '\n'
     '        /* ' + MARKER + ' */\n'
     '        if (frame.type == MP_FRAME_AUDIO && u->label &&\n'
-    '            mak_tap_label_active(u->label))\n'
-    '            mak_tap_write(u->label, false, frame.data);\n'
+    '            mak_tap_label_active(f->global->mak_core, u->label))\n'
+    '            mak_tap_write(f->global->mak_core, u->label, false, frame.data);\n'
     '\n'
     '        /* ' + MARKER + ' ─── pre-DSP fold for the progressive waveform\n'
     '         * (self-gates to the "in" filter + active progressive). */\n'
     '        if (frame.type == MP_FRAME_AUDIO && u->name)\n'
-    '            mak_waveform_tap_in(u->name, frame.data);\n'
+    '            mak_waveform_tap_in(f->global->mak_core, u->name, frame.data);\n'
     '\n'
     '        if (frame.type == MP_FRAME_EOF)\n'
     '            u->in_eof = true;\n'
@@ -188,8 +193,8 @@ USER_WRAPPER_POST_PATCHED = (
     '\n'
     '        /* ' + MARKER + ' */\n'
     '        if (frame.type == MP_FRAME_AUDIO && u->label &&\n'
-    '            mak_tap_label_active(u->label))\n'
-    '            mak_tap_write(u->label, true, frame.data);\n'
+    '            mak_tap_label_active(f->global->mak_core, u->label))\n'
+    '            mak_tap_write(f->global->mak_core, u->label, true, frame.data);\n'
     '\n'
     '        mp_pin_in_write(f->ppins[1], frame);'
 )
@@ -221,13 +226,14 @@ COMMAND_GETTER = (
     '                (struct m_option){.type = CONF_TYPE_STRING};\n'
     '            return M_PROPERTY_OK;\n'
     '        case M_PROPERTY_GET: {\n'
-    '            char *s = mak_tap_get_active(NULL);\n'
+    '            char *s = mak_tap_get_active(((MPContext *)ctx)->global->mak_core,\n'
+    '                                         NULL);\n'
     '            *(char **)arg = s;\n'
     '            return M_PROPERTY_OK;\n'
     '        }\n'
     '        case M_PROPERTY_SET: {\n'
     '            const char *s = *(char **)arg;\n'
-    '            mak_tap_set_active(s);\n'
+    '            mak_tap_set_active(((MPContext *)ctx)->global->mak_core, s);\n'
     '            return M_PROPERTY_OK;\n'
     '        }\n'
     '    }\n'
@@ -268,7 +274,7 @@ COMMAND_GETTER = (
     '                if (pts != MP_NOPTS_VALUE) target = pts;\n'
     '            }\n'
     '            struct mpv_node n = {0};\n'
-    '            if (mak_tap_read_all(&n, arg, target) < 0)\n'
+    '            if (mak_tap_read_all(mpctx->global->mak_core, &n, target) < 0)\n'
     '                return M_PROPERTY_UNAVAILABLE;\n'
     '            *(struct mpv_node *)arg = n;\n'
     '            return M_PROPERTY_OK;\n'
@@ -282,6 +288,7 @@ COMMAND_GETTER = (
 # The tap header, in player/mak_property_headers.inc.
 COMMAND_INCLUDE = (
     '/* ' + MARKER + ' */\n'
+    '#include "audio/mak_core.h"\n'
     '#include "audio/mak_tap.h"\n'
 )
 

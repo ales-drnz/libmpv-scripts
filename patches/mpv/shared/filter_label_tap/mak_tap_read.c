@@ -7,7 +7,7 @@
  * When `target_pts_secs` is NaN we fall back to the latest
  * window.
  *
- * The caller holds g_tap_write_lock: the snapshot of the ring
+ * The caller holds write_lock: the snapshot of the ring
  * fields and the memcpy of the slice see no writer. */
 static void build_ring_node(struct mpv_node *out, void *parent_list,
                             struct tap_ring *ring,
@@ -40,7 +40,7 @@ static void build_ring_node(struct mpv_node *out, void *parent_list,
      * is inherently consistent with the data — no extra tearing. */
     uint_fast32_t gen = 0;
 
-    /* Snapshot loop: runs once, the caller holding g_tap_write_lock
+    /* Snapshot loop: runs once, the caller holding write_lock
      * (see TAP_SEQLOCK_MAX_RETRIES). */
     int retries = 0;
     while (retries++ < TAP_SEQLOCK_MAX_RETRIES) {
@@ -49,7 +49,7 @@ static void build_ring_node(struct mpv_node *out, void *parent_list,
         if (s1 & 1u) continue;            /* writer in progress */
 
         /* Snapshot all metadata + compute slice geometry. The
-         * caller holds g_tap_write_lock, so no writer and no
+         * caller holds write_lock, so no writer and no
          * set_active runs here: the seq check below now only
          * returns the even write generation. */
         rate     = ring->sample_rate;
@@ -159,29 +159,35 @@ static void build_ring_node(struct mpv_node *out, void *parent_list,
         .format = MPV_FORMAT_NODE_MAP, .u.list = map};
 }
 
-int mak_tap_read_all(struct mpv_node *out, void *parent,
+int mak_tap_read_all(struct mak_core *core, struct mpv_node *out,
                      double target_pts_secs)
 {
-    (void)parent;
     if (!out) return -1;
+    struct mak_tap_table *t = mak_tap_table(core);
+    if (!t) {
+        /* Never tapped: no label, and nothing made for asking. */
+        *out = (struct mpv_node){.format = MPV_FORMAT_NODE_MAP,
+            .u.list = talloc_zero(NULL, struct mpv_node_list)};
+        return 0;
+    }
 
     /* Brief activation_lock just to capture a stable snapshot of
      * which slots are active + their names. The rings are read below
-     * under g_tap_write_lock, which keeps their buffers in place
+     * under write_lock, which keeps their buffers in place
      * (F81). */
-    mp_mutex_lock(&g_tap_activation_lock);
+    mp_mutex_lock(&t->activation_lock);
     int      idx_buf[MAK_TAP_MAX];
     char    *name_buf[MAK_TAP_MAX];
     int      active_count = 0;
     for (int i = 0; i < MAK_TAP_MAX; i++) {
-        if (!atomic_load_explicit(&g_tap.slots[i].used,
+        if (!atomic_load_explicit(&t->slots[i].used,
                                    memory_order_acquire))
             continue;
         idx_buf[active_count]  = i;
-        name_buf[active_count] = strdup(g_tap.slots[i].name);
+        name_buf[active_count] = strdup(t->slots[i].name);
         active_count++;
     }
-    mp_mutex_unlock(&g_tap_activation_lock);
+    mp_mutex_unlock(&t->activation_lock);
 
     struct mpv_node_list *root =
         talloc_zero(NULL, struct mpv_node_list);
@@ -189,7 +195,7 @@ int mak_tap_read_all(struct mpv_node *out, void *parent,
     root->keys   = talloc_array(root, char *, active_count);
     root->values = talloc_array(root, struct mpv_node, active_count);
 
-    mp_mutex_lock(&g_tap_write_lock);
+    mp_mutex_lock(&t->write_lock);
     for (int j = 0; j < active_count; j++) {
         int i = idx_buf[j];
         root->keys[j] = talloc_strdup(root, name_buf[j]);
@@ -202,14 +208,14 @@ int mak_tap_read_all(struct mpv_node *out, void *parent,
         sides->values = talloc_array(sides, struct mpv_node, 2);
         sides->keys[0] = talloc_strdup(sides, "pre");
         build_ring_node(&sides->values[0], sides,
-                        &g_tap.slots[i].pre, target_pts_secs);
+                        &t->slots[i].pre, target_pts_secs);
         sides->keys[1] = talloc_strdup(sides, "post");
         build_ring_node(&sides->values[1], sides,
-                        &g_tap.slots[i].post, target_pts_secs);
+                        &t->slots[i].post, target_pts_secs);
         root->values[j] = (struct mpv_node){
             .format = MPV_FORMAT_NODE_MAP, .u.list = sides};
     }
-    mp_mutex_unlock(&g_tap_write_lock);
+    mp_mutex_unlock(&t->write_lock);
 
     *out = (struct mpv_node){
         .format = MPV_FORMAT_NODE_MAP, .u.list = root};

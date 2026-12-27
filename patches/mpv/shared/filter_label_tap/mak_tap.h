@@ -1,6 +1,6 @@
 /* MAK_TAP_PATCH_V6 ─── public API for the per-filter audio tap.
  *
- * mak_tap maintains a fixed-size table of "active taps" (a tap
+ * mak_tap keeps, for each core, a table of "active taps" (a tap
  * being a combination of chain label + side). For each active
  * tap, two ring buffers (pre / post) accumulate the most recent
  * 3 s (at most 16 MB per ring) of post-conversion Float32 samples
@@ -20,6 +20,7 @@
 
 #include <stdbool.h>
 
+struct mak_core;
 struct mp_aframe;
 struct mpv_node;
 
@@ -28,20 +29,20 @@ struct mpv_node;
 
 /* Replace the active-taps list with the comma-separated [csv].
  * Empty / NULL clears every tap. Idempotent and threadsafe. */
-void mak_tap_set_active(const char *csv);
+void mak_tap_set_active(struct mak_core *core, const char *csv);
 
 /* Returns the current CSV. Caller-owned copy via talloc.
  * Returns "" (talloc-allocated) when no tap is active. */
-char *mak_tap_get_active(void *parent);
+char *mak_tap_get_active(struct mak_core *core, void *parent);
 
 /* Fast-path check used by the wrapper hook. */
-bool mak_tap_label_active(const char *name);
+bool mak_tap_label_active(struct mak_core *core, const char *name);
 
 /* Append `aframe` to the per-tap ring for `name` on the side
  * indicated by `is_post`. No-op if the label is not active.
  * Encoded passthrough formats (AC3 / DTS / …) are silently
  * skipped. */
-void mak_tap_write(const char *name, bool is_post,
+void mak_tap_write(struct mak_core *core, const char *name, bool is_post,
                    struct mp_aframe *aframe);
 
 /* MAK_TAP_PATCH_V6 ─── pre-DSP waveform fold. Called from the af chain
@@ -49,13 +50,14 @@ void mak_tap_write(const char *name, bool is_post,
  * the "in" filter and to an active progressive analysis. Converts +
  * mono-downmixes the source frame and folds it into the progressive
  * waveform envelope. */
-void mak_waveform_tap_in(const char *name, struct mp_aframe *aframe);
+void mak_waveform_tap_in(struct mak_core *core, const char *name,
+                         struct mp_aframe *aframe);
 
 /* Build the audio-tap-frames node tree, returning the slice of
  * samples that ends at `target_pts_secs` for every active tap.
  * `target_pts_secs == NaN` means "return the latest available
  * window" (used when playback PTS is unknown / not playing). */
-int mak_tap_read_all(struct mpv_node *out, void *parent,
+int mak_tap_read_all(struct mak_core *core, struct mpv_node *out,
                      double target_pts_secs);
 
 #endif

@@ -117,12 +117,13 @@ size_t mak_tap_convert(struct mp_aframe *aframe, int offset,
  * and folds it into the progressive waveform envelope, per-bin by PTS.
  * Only fires for the "in" filter and only while a progressive analysis
  * is active; for every other filter / state it is one strcmp + one
- * atomic load. The scratch buffers are shared by every mpv instance in
- * the process, so the conversion runs under g_tap_write_lock. A frame
- * larger than the scratch is folded in chunks. */
-void mak_waveform_tap_in(const char *name, struct mp_aframe *aframe)
+ * atomic load. The scratch is the one of the taps, so the conversion runs
+ * under write_lock. A frame larger than the scratch is folded in chunks. */
+void mak_waveform_tap_in(struct mak_core *core, const char *name,
+                         struct mp_aframe *aframe)
 {
 #if !MAK_TAP_WAVEFORM
+    (void)core;
     (void)name;
     (void)aframe;
 #else
@@ -131,22 +132,23 @@ void mak_waveform_tap_in(const char *name, struct mp_aframe *aframe)
     if (!mak_waveform_wants_frames()) return;
     int gen = mak_waveform_current_gen();
     double pts = mp_aframe_get_pts(aframe);
-    mp_mutex_lock(&g_tap_write_lock);
+    struct mak_tap_table *t = mak_tap_table_make(core);
+    mp_mutex_lock(&t->write_lock);
     int offset = 0;
     for (;;) {
         int channels = 0, rate = 0;
-        size_t produced = mak_tap_convert(aframe, offset, g_tap.scratch,
+        size_t produced = mak_tap_convert(aframe, offset, t->scratch,
                                          TAP_SCRATCH_FLOATS,
                                          &channels, &rate);
         if (produced == 0 || channels <= 0 || rate <= 0) break;
         int n = (int)(produced / (size_t)channels);
         if (n <= 0) break;
-        mak_downmix_mono(g_tap.scratch, n, channels, g_tap.mono);
-        mak_waveform_fold_samples(g_tap.mono, n,
+        mak_downmix_mono(t->scratch, n, channels, t->mono);
+        mak_waveform_fold_samples(t->mono, n,
                                   pts + (double)offset / (double)rate,
                                   rate, gen);
         offset += n;
     }
-    mp_mutex_unlock(&g_tap_write_lock);
+    mp_mutex_unlock(&t->write_lock);
 #endif
 }

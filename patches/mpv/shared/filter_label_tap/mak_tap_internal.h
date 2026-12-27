@@ -16,6 +16,7 @@
 
 #include "audio/aframe.h"
 #include "audio/format.h"
+#include "audio/mak_core.h"
 #include "audio/mak_tap.h"
 #include "osdep/threads.h"
 
@@ -52,13 +53,13 @@
 /* 4 K stereo samples or 2 K 4-ch samples, plenty for typical mpv.   */
 #define TAP_SCRATCH_FLOATS (8 * 1024)
 /* Bound of the reader's snapshot loop. The reader holds
- * g_tap_write_lock, so the sequence is always even there and the loop
+ * write_lock, so the sequence is always even there and the loop
  * runs once; the bound only keeps it finite. */
 #define TAP_SEQLOCK_MAX_RETRIES 1024
 
 struct tap_ring {
     /* Write count: odd while a write runs, even after. Every access
-     * holds g_tap_write_lock, so a reader sees it even; it returns it
+     * holds write_lock, so a reader sees it even; it returns it
      * as the write generation the client compares across polls. */
     _Atomic uint_fast32_t seq;
 
@@ -72,9 +73,9 @@ struct tap_ring {
     size_t  write_pos;     /* next byte to write (wraps) */
     size_t  valid_bytes;   /* total valid bytes in ring */
     /* Allocated and effective capacity in bytes. The buf is
-     * orphan-talloc'd (parent NULL) on the first write, and again on a
+     * a child of the table, made on the first write, and again on a
      * format that needs more, sized to cover TAP_BUFFER_SECONDS at that
-     * format and capped at TAP_MAX_RING_BYTES; set_active frees it. Every access holds g_tap_write_lock, so no reader
+     * format and capped at TAP_MAX_RING_BYTES; set_active frees it. Every access holds write_lock, so no reader
      * sees a freed buffer.
      *
      * alloc_bytes — total bytes allocated for buf (0 without one).
@@ -97,7 +98,7 @@ struct tap_slot {
      * writer that already saw `used` may still be comparing. 0 while the
      * slot has no name. */
     _Atomic uint_fast32_t name_hash;
-    /* Written and read under g_tap_write_lock (set_active also holds
+    /* Written and read under write_lock (set_active also holds
      * the activation lock, which is enough for get_active and the
      * reader's snapshot). */
     char             name[64];
@@ -109,16 +110,25 @@ struct mak_tap_table {
     /* Serialises set_active / get_active calls — these touch the
      * whole slot table at once and run rarely (on subscriber
      * subscribe / unsubscribe), so a mutex is fine. */
+    mp_mutex         activation_lock;
+    /* Guards the rings and the scratch. Lock order: activation_lock
+     * before this one. */
+    mp_mutex         write_lock;
     struct tap_slot  slots[MAK_TAP_MAX];
-    /* Conversion scratch and mono downmix, shared by every mpv
-     * instance in the process: guarded by g_tap_write_lock. */
+    /* Conversion scratch and mono downmix: guarded by write_lock. */
     float            scratch[TAP_SCRATCH_FLOATS];
     float            mono[TAP_SCRATCH_FLOATS];
 };
 
-extern struct mak_tap_table g_tap;
-extern mp_mutex g_tap_activation_lock;
-extern mp_mutex g_tap_write_lock;
+/* The table of [core], or NULL when nothing made it: the path of every
+ * frame. */
+static inline struct mak_tap_table *mak_tap_table(struct mak_core *core)
+{
+    return atomic_load_explicit(&core->taps, memory_order_acquire);
+}
+
+/* The same, made on first use. Core thread. */
+struct mak_tap_table *mak_tap_table_make(struct mak_core *core);
 
 size_t mak_tap_convert(struct mp_aframe *aframe, int offset,
                        float *dst, size_t dst_cap,

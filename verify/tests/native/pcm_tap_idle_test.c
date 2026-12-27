@@ -119,6 +119,7 @@ static void check(int ok, const char *fmt, ...)
 }
 
 static struct ao fake_ao;
+static struct mak_core *core;
 static float chunk[480 * 2];
 
 // One AO chunk of 480 frames at value v. Returns whether it reached the ring.
@@ -127,9 +128,11 @@ static int wr(float v)
     for (int i = 0; i < 480 * 2; i++)
         chunk[i] = v;
     void *d[1] = {chunk};
-    size_t before = g_tap.write_pos, valid = g_tap.valid_bytes;
+    struct mak_pcm_tap *t = core->pcm_tap;   // none before the first read
+    size_t before = t ? t->write_pos : 0, valid = t ? t->valid_bytes : 0;
     mak_pcm_tap_write(&fake_ao, d, 480);
-    return g_tap.write_pos != before || g_tap.valid_bytes != valid;
+    t = core->pcm_tap;
+    return t && (t->write_pos != before || t->valid_bytes != valid);
 }
 
 struct win {
@@ -143,7 +146,7 @@ static int rd(struct win *w)
 {
     memset(w, 0, sizeof(*w));
     struct mpv_node n = {0};
-    if (mak_pcm_tap_read(&n, 4096) < 0)
+    if (mak_pcm_tap_read(core, &n, 4096) < 0)
         return -1;
     struct mpv_node_list *l = n.u.list;
     for (int i = 0; i < l->num; i++) {
@@ -300,16 +303,17 @@ static void mode_busy(void)
     rd(&w);
     step_ms(10);
     check(wr(0.25f), "a write reaches the ring");
-    size_t valid = g_tap.valid_bytes;
-    pthread_mutex_lock(&g_tap_lock);   // a reader inside its copy
+    struct mak_pcm_tap *tap = core->pcm_tap;
+    size_t valid = tap->valid_bytes;
+    pthread_mutex_lock(&tap->lock);   // a reader inside its copy
     pthread_t t;
     pthread_create(&t, NULL, busy_writer, NULL);
     mt_wait_until(0.5, atomic_load(&busy_done), usleep(5000));
     int returned = atomic_load(&busy_done);
     check(returned, "a write returns while the reader holds the lock");
-    check(g_tap.valid_bytes == valid, "and leaves the ring as it was "
-          "(%zu bytes, %zu before)", g_tap.valid_bytes, valid);
-    pthread_mutex_unlock(&g_tap_lock);
+    check(tap->valid_bytes == valid, "and leaves the ring as it was "
+          "(%zu bytes, %zu before)", tap->valid_bytes, valid);
+    pthread_mutex_unlock(&tap->lock);
     pthread_join(t, NULL);
     step_ms(10);
     check(wr(0.25f), "the next write reaches the ring");
@@ -347,7 +351,7 @@ static void mode_nan(void)
     void *d[1] = {chunk};
     mak_pcm_tap_write(&fake_ao, d, 480);
     struct mpv_node n = {0};
-    int r = mak_pcm_tap_read(&n, 4096);
+    int r = mak_pcm_tap_read(core, &n, 4096);
     check(r == 0, "the chunk reads back");
     if (r < 0)
         return;
@@ -407,6 +411,10 @@ static void mode_bench(void)
 int main(int argc, char **argv)
 {
     const char *mode = argc > 1 ? argv[1] : "idle";
+    static struct mpv_global global;
+    core = talloc_zero(NULL, struct mak_core);
+    global.mak_core = core;
+    fake_ao.global = &global;
     fake_ao.format = AF_FORMAT_FLOAT;
     fake_ao.channels.num = 2;
     fake_ao.samplerate = 48000;

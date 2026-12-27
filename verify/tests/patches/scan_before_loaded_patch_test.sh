@@ -22,13 +22,14 @@ rm -rf "$T"; mkdir -p "$T"
 fails=0
 check() { if [[ "$1" == 0 ]]; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails + 1)); fi; }
 
-# order <name> <patch>...: applies the seam and the patches in that order
+# order <name> <patch>...: applies the seam, the core state and the patches in that order
 # and checks that mak_scan_start comes before the FILE_LOADED notify.
 order() {
   local name="$1" d="$T/$1" p
   shift
   cp -a "$MPV" "$d"
   python3 -B "$P/patch_property_seam.py" "$d" > "$d.log" 2>&1
+  python3 -B "$P/patch_core_state.py" "$d" >> "$d.log" 2>&1
   for p in "$@"; do python3 -B "$P/$p" "$d" >> "$d.log" 2>&1 || { check 1 "$name: $p applies"; return; }; done
   local scan loaded
   scan="$(grep -n 'mak_scan_start(mpctx' "$d/player/loadfile.c" | head -1 | cut -d: -f1)"

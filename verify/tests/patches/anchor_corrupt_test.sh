@@ -89,6 +89,7 @@ for a in ('ssl', 'crypto', 'xml2', 'lzma'):
 # the test reads back from scripts/shared/_patches.sh.
 SHARED = [
     'patch_optional_deps.py', 'patch_property_seam.py',
+    'patch_core_state.py',
     'patch_strip_env.py', 'patch_swscale_optional.py',
     'patch_strip_libass.py', 'patch_strip_mpv_dead.py',
     'patch_strip_win_resources.py', 'patch_afmt_reset.py',

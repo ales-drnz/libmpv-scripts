@@ -69,29 +69,16 @@ is nothing meaningful to visualise. `af_fmt_is_pcm()` gates the path.
 Threading
 =========
 
-Every AO in the process writes into the one ring: the AO thread
-(push) or the audio API render callback (pull) of each player. The
-readers are the core threads that run the property getter. The shared
-state (`g_tap`) is protected by an `mp_mutex` (mpv's portable mutex
-wrapper, a pthread mutex on POSIX, an SRWLOCK on Windows), which
-serialises all of them.
+The ring belongs to the core (`struct mak_pcm_tap`, in its `mak_core`, see
+patch_core_state.py), so a player never reads the sound of another one. It
+has two users: the AO thread (push) or the callback of the audio API (pull),
+which writes, and the core thread, which runs the property getter. The first
+read makes the ring, on the core thread; the output only reads its pointer
+and never allocates.
 
-The writer holds the lock for the conversion to Float32 and the copy
-into the ring, a few µs for a typical chunk. The reader holds it for
-the allocation of the snapshot and the copy of up to 4096 frames
-(32 KB in stereo), so a writer that arrives then waits for a malloc.
-mpv's own AO buffer code already takes a mutex on the same thread.
-
-Multi-Player note
-=================
-
-The ring is process-wide singleton state: there is one ring shared by
-every libmpv instance loaded into the process. With more than one
-Player playing simultaneously, the ring interleaves samples from all
-of them — visually noisy in a visualizer, but functionally benign
-(no UB, no crash). When their outputs differ in channel count or rate,
-each switch of writer empties the ring, so the windows stay short. The
-99% case (one Player) is exact.
+An `mp_mutex` guards the ring. The writer only tries it, and drops its chunk
+when the reader has it: for a pull output that is the callback of the device.
+The reader holds it for one copy of its window, never across an allocation.
 
 Files patched
 =============
@@ -208,7 +195,8 @@ COMMAND_GETTER = (
     '             * exposes. Smaller window sizes the consumer wants\n'
     '             * are sliced Dart-side. */\n'
     '            struct mpv_node n = {0};\n'
-    '            if (mak_pcm_tap_read(&n, 4096) < 0)\n'
+    '            if (mak_pcm_tap_read(((MPContext *)ctx)->global->mak_core,\n'
+    '                                 &n, 4096) < 0)\n'
     '                return M_PROPERTY_UNAVAILABLE;\n'
     '            *(struct mpv_node *)arg = n;\n'
     '            return M_PROPERTY_OK;\n'
@@ -222,6 +210,7 @@ COMMAND_GETTER = (
 # The tap header, in player/mak_property_headers.inc.
 COMMAND_INCLUDE = (
     '/* ' + MARKER + ' */\n'
+    '#include "audio/mak_core.h"\n'
     '#include "audio/out/mak_pcm_tap.h"\n'
 )
 

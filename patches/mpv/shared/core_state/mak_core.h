@@ -1,0 +1,29 @@
+/* MAK_CORE_STATE_PATCH_V1 ─── what the mak patches keep for one core.
+ *
+ * mp_create makes one per core, a child of mpv_global, which the audio
+ * output (ao->global) and the filters (f->global) have too: so the samples,
+ * the taps and the analysis of a player are never those of another one in
+ * the process. It is freed with mpctx, the last thing mp_destroy does, when
+ * the audio output, the filters and the clients are gone.
+ *
+ * Each patch owns one member and its type. A member is made on first use, by
+ * a property on the core thread, as a talloc child of this struct, and stays
+ * until the core goes: a player that uses none pays a few pointers. The
+ * audio output reads its pointer from its own thread, so it is published
+ * with an atomic store, and nothing is ever allocated there. */
+#ifndef MP_AUDIO_MAK_CORE_H_
+#define MP_AUDIO_MAK_CORE_H_
+
+#include <stdatomic.h>
+
+#include "common/global.h"
+
+struct mak_pcm_tap;
+struct mak_tap_table;
+
+struct mak_core {
+    _Atomic(struct mak_pcm_tap *) pcm_tap;   /* audio/out/mak_pcm_tap.c */
+    _Atomic(struct mak_tap_table *) taps;    /* audio/mak_tap.c */
+};
+
+#endif

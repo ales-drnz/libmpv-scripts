@@ -9,8 +9,8 @@
 //   grow   an 8 kHz mono frame, then a 48 kHz stereo one: the ring covers
 //          3 s of the second format (it covered 0.25 s, sized on the first)
 //   free   the taps turned off: the ring's buffer is freed (it was kept
-//          for the life of the process, up to 256 MB)
-//   flip   two players tapping one label at two formats, frame after frame:
+//          for the life of the player, up to 256 MB)
+//   flip   frames of two formats in turn on one label:
 //          the ring keeps the buffer it grew to (it was freed and allocated
 //          again on every frame, up to 16 MB)
 //   rearm  a writer of label A while the taps go from A to X and back: the
@@ -44,6 +44,7 @@
 #include "audio/mak_tap_read.c"
 
 static int failures;
+static struct mak_core *core;
 
 static void check(int ok, const char *fmt, ...)
 {
@@ -104,7 +105,7 @@ static void drop(struct mp_aframe *f)
 static void write_label(const char *label, int rate, int channels, double pts)
 {
     struct mp_aframe *f = frame(rate, channels, 1024, pts);
-    mak_tap_write(label, true, f);
+    mak_tap_write(core, label, true, f);
     drop(f);
 }
 
@@ -142,7 +143,7 @@ static void *reader(void *arg)
     (void)arg;
     while (!atomic_load(&stop)) {
         struct mpv_node node;
-        if (mak_tap_read_all(&node, NULL, NAN) == 0)
+        if (mak_tap_read_all(core, &node, NAN) == 0)
             talloc_free(node.u.list);
     }
     return NULL;
@@ -160,7 +161,7 @@ static void *toggler(void *arg)
 {
     (void)arg;
     for (int i = 0; !atomic_load(&stop); i++) {
-        mak_tap_set_active(i % 2 ? "" : "t");
+        mak_tap_set_active(core, i % 2 ? "" : "t");
         usleep(100);
     }
     return NULL;
@@ -173,10 +174,12 @@ int main(int argc, char **argv)
         return 2;
     }
     const char *mode = argv[1];
-    struct tap_ring *ring = &g_tap.slots[0].post;
+    core = talloc_zero(NULL, struct mak_core);
+    mak_tap_table_make(core);
+    struct tap_ring *ring = &core->taps->slots[0].post;
 
     if (!strcmp(mode, "grow")) {
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         write_one(8000, 1, 0);
         printf("8 kHz mono: %.2f s in %zu bytes\n", covered_secs(ring), ring->alloc_bytes);
         write_one(48000, 2, 1);
@@ -192,19 +195,19 @@ int main(int argc, char **argv)
               "back at 8 kHz mono it keeps the buffer it grew to (%.2f s in %zu bytes)",
               s, ring->alloc_bytes);
     } else if (!strcmp(mode, "free")) {
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         write_one(48000, 2, 0);
         check(ring->buf != NULL, "a tapped label has a ring");
-        mak_tap_set_active("");
+        mak_tap_set_active(core, "");
         check(ring->buf == NULL && ring->alloc_bytes == 0,
               "no label tapped: the ring's buffer is freed (%zu bytes left)",
               ring->alloc_bytes);
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         write_one(8000, 1, 1);
         check(ring->buf != NULL && covered_secs(ring) >= TAP_BUFFER_SECONDS - 0.01,
               "tapped again: a new ring for the format (%.2f s)", covered_secs(ring));
     } else if (!strcmp(mode, "flip")) {
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         write_one(48000, 2, 0);
         write_one(8000, 1, 0);
         uint8_t *buf = ring->buf;
@@ -219,36 +222,36 @@ int main(int argc, char **argv)
               "and it covers 3 s of either (%.2f s)", covered_secs(ring));
     } else if (!strcmp(mode, "rearm")) {
         pthread_t w;
-        mak_tap_set_active("A");
+        mak_tap_set_active(core, "A");
         pthread_create(&w, NULL, writer_a, NULL);
         int dirty = 0, rounds = 0;
         double t0 = (double)clock() / CLOCKS_PER_SEC;
         while ((double)clock() / CLOCKS_PER_SEC - t0 < 3 && !dirty) {
-            mak_tap_set_active("A");
+            mak_tap_set_active(core, "A");
             usleep(200);
-            mak_tap_set_active("X");
+            mak_tap_set_active(core, "X");
             usleep(500);
-            mp_mutex_lock(&g_tap_write_lock);
+            mp_mutex_lock(&core->taps->write_lock);
             for (int i = 0; i < MAK_TAP_MAX; i++)
-                if (!strcmp(g_tap.slots[i].name, "X") &&
-                    g_tap.slots[i].post.valid_bytes > 0)
+                if (!strcmp(core->taps->slots[i].name, "X") &&
+                    core->taps->slots[i].post.valid_bytes > 0)
                     dirty++;
-            mp_mutex_unlock(&g_tap_write_lock);
+            mp_mutex_unlock(&core->taps->write_lock);
             rounds++;
         }
         atomic_store(&stop, true);
         pthread_join(w, NULL);
         check(!dirty, "the slot of X holds no audio of A (%d rounds)", rounds);
-        mak_tap_set_active("");
+        mak_tap_set_active(core, "");
     } else if (!strcmp(mode, "nan")) {
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         struct mp_aframe *f = frame(48000, 2, 1024, 0);
         float *v = (float *)f->planes[0];
         for (int i = 0; i < 2048; i++)
             v[i] = 0.25f;
         for (int i = 100; i < 200; i++)
             v[i] = i % 3 == 0 ? NAN : i % 3 == 1 ? INFINITY : -INFINITY;
-        mak_tap_write("t", true, f);
+        mak_tap_write(core, "t", true, f);
         drop(f);
         const float *r = (const float *)ring->buf;
         int bad = 0, zero = 0, kept = 0;
@@ -261,12 +264,12 @@ int main(int argc, char **argv)
         check(bad == 0, "no sample of the ring is NaN or infinite (%d are)", bad);
         check(zero == 100 && kept == 1948, "they are silence, the others as "
               "written (%d zeros, %d kept)", zero, kept);
-        mak_tap_set_active("");
+        mak_tap_set_active(core, "");
     } else if (!strcmp(mode, "stale")) {
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         write_one(48000, 2, 1e15);
         struct mpv_node node;
-        int r = mak_tap_read_all(&node, NULL, 0.0);
+        int r = mak_tap_read_all(core, &node, 0.0);
         size_t bytes = 0;
         if (r == 0) {
             struct mpv_node_list *slot = node.u.list->num > 0
@@ -284,9 +287,9 @@ int main(int argc, char **argv)
         check(bytes == 1024 * 2 * sizeof(float),
               "a read far behind the ring returns its latest window (%zu bytes)",
               bytes);
-        mak_tap_set_active("");
+        mak_tap_set_active(core, "");
     } else if (!strcmp(mode, "race")) {
-        mak_tap_set_active("t");
+        mak_tap_set_active(core, "t");
         pthread_t w, r[3], t;
         pthread_create(&w, NULL, writer, NULL);
         for (int i = 0; i < 3; i++) pthread_create(&r[i], NULL, reader, NULL);
@@ -297,11 +300,12 @@ int main(int argc, char **argv)
         for (int i = 0; i < 3; i++) pthread_join(r[i], NULL);
         pthread_join(t, NULL);
         check(1, "4 s of writes, reads and toggles with no fault");
-        mak_tap_set_active("");
+        mak_tap_set_active(core, "");
     } else {
         fprintf(stderr, "unknown mode %s\n", mode);
         return 2;
     }
+    talloc_free(core);
     printf(failures ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", failures);
     return failures ? 1 : 0;
 }

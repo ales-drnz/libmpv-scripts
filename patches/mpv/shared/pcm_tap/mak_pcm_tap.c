@@ -13,6 +13,7 @@
 #include <mpv/client.h>
 
 #include "audio/format.h"
+#include "audio/mak_core.h"
 #include "audio/out/ao.h"
 #include "audio/out/internal.h"
 #include "audio/out/mak_pcm_tap.h"
@@ -36,30 +37,9 @@ _Static_assert(MAK_PCM_TAP_SCRATCH_FLOATS * sizeof(float)
                    <= MAK_PCM_TAP_CAPACITY,
                "a converted chunk fits in the ring");
 
-struct mak_pcm_tap {
-    uint8_t         buf[MAK_PCM_TAP_CAPACITY];
-    float           scratch[MAK_PCM_TAP_SCRATCH_FLOATS];
-    size_t          write_pos;     /* next byte to write (wraps) */
-    size_t          valid_bytes;   /* total valid bytes in ring */
-    int             sample_rate;
-    int             channels;
-    int64_t         last_pts_ns;   /* mp_time_ns() at last write */
-};
-
-/* The lock lives OUTSIDE the state struct on purpose: Darwin's
- * PTHREAD_MUTEX_INITIALIZER carries a non-zero signature, and a single
- * initialized member drags the WHOLE struct out of __bss into __data —
- * every embedded buffer byte then ships as on-disk zeros (~0.5 MiB per
- * Apple slice for the ring structs). A separate statically-initialized
- * lock plus a zero-init struct keeps identical semantics at zero file
- * cost. (ELF/PE are immune: their static lock initializers are all
- * zero.) */
-static mp_mutex g_tap_lock = MP_STATIC_MUTEX_INITIALIZER;
-static struct mak_pcm_tap g_tap;
-
-/* Activation gate. Every read stamps g_tap_read_ns. The AO-thread
+/* Activation gate. Every read stamps read_ns. The AO-thread
  * write path returns at once until the first read, and again once
- * no read came for g_tap_idle_ns: when the listener goes away
+ * no read came for idle_ns: when the listener goes away
  * (cancel, Player dispose, hot restart) the per-chunk convert and
  * copy stop. The idle span is 4 read periods, at least
  * MAK_PCM_TAP_IDLE_NS, so a slow poll keeps the tap armed. The
@@ -69,9 +49,21 @@ static struct mak_pcm_tap g_tap;
  * written (a pause the reader stopped polling through) the ring still
  * ends where the output stands, and the read returns it. */
 #define MAK_PCM_TAP_IDLE_NS (INT64_C(2) * 1000000000)
-static atomic_int_least64_t g_tap_read_ns;   /* 0: never read */
-static atomic_int_least64_t g_tap_idle_ns;
-static atomic_bool g_tap_skipped;  /* a write skipped since the last read */
+
+struct mak_pcm_tap {
+    atomic_int_least64_t read_ns;    /* the last read */
+    atomic_int_least64_t idle_ns;
+    atomic_bool          skipped;    /* a write skipped since that read */
+
+    mp_mutex        lock;          /* everything below */
+    uint8_t         buf[MAK_PCM_TAP_CAPACITY];
+    float           scratch[MAK_PCM_TAP_SCRATCH_FLOATS];
+    size_t          write_pos;     /* next byte to write (wraps) */
+    size_t          valid_bytes;   /* total valid bytes in ring */
+    int             sample_rate;
+    int             channels;
+    int64_t         last_pts_ns;   /* mp_time_ns() at last write */
+};
 
 /* Silences the samples that are not finite: a float output can carry the
  * NaN or the infinities of its source, which would reach the reader's
@@ -192,20 +184,29 @@ static size_t convert_to_float(int format, void **data,
     }
 }
 
+static void tap_destroy(void *p)
+{
+    struct mak_pcm_tap *t = p;
+    mp_mutex_destroy(&t->lock);
+}
+
 void mak_pcm_tap_write(struct ao *ao, void **data, int num_samples)
 {
     if (!ao || !data || num_samples <= 0)
         return;
-    /* Skip everything until a client has read the tap, and once no
-     * read came for the idle span. Relaxed: a one-chunk delay in
-     * seeing a read only blanks one frame, which is imperceptible. */
-    int64_t read_ns = atomic_load_explicit(&g_tap_read_ns,
-                                           memory_order_relaxed);
-    if (!read_ns)
+    /* Nothing to do until a client of this player has read the tap. */
+    struct mak_pcm_tap *t = atomic_load_explicit(&ao->global->mak_core->pcm_tap,
+                                                 memory_order_acquire);
+    if (!t)
         return;
+    /* Skip everything once no read came for the idle span. Relaxed: a
+     * one-chunk delay in seeing a read only blanks one frame, which is
+     * imperceptible. */
+    int64_t read_ns = atomic_load_explicit(&t->read_ns,
+                                           memory_order_relaxed);
     if (mp_time_ns() - read_ns >
-        atomic_load_explicit(&g_tap_idle_ns, memory_order_relaxed)) {
-        atomic_store_explicit(&g_tap_skipped, true, memory_order_relaxed);
+        atomic_load_explicit(&t->idle_ns, memory_order_relaxed)) {
+        atomic_store_explicit(&t->skipped, true, memory_order_relaxed);
         return;
     }
     /* Skip non-PCM (S/PDIF passthrough: AC3, DTS, TrueHD, …):
@@ -219,50 +220,51 @@ void mak_pcm_tap_write(struct ao *ao, void **data, int num_samples)
     /* Never a wait here: for a pull output this is the device's callback.
      * The reader holds the lock for one copy of its window; a chunk that
      * meets it is dropped, 10 ms the visualizer does not show. */
-    if (mp_mutex_trylock(&g_tap_lock) != 0)
+    if (mp_mutex_trylock(&t->lock) != 0)
         return;
 
     size_t produced = convert_to_float(ao->format, data, num_samples,
-                                       channels, g_tap.scratch,
+                                       channels, t->scratch,
                                        MAK_PCM_TAP_SCRATCH_FLOATS);
     if (produced == 0) {
-        mp_mutex_unlock(&g_tap_lock);
+        mp_mutex_unlock(&t->lock);
         return;
     }
 
     /* A new output format starts the ring over: the frames already in it
      * have the old channel count or rate, and the reader would cut them
      * with the new ones. */
-    if (g_tap.channels != channels || g_tap.sample_rate != ao->samplerate) {
-        g_tap.write_pos   = 0;
-        g_tap.valid_bytes = 0;
+    if (t->channels != channels || t->sample_rate != ao->samplerate) {
+        t->write_pos   = 0;
+        t->valid_bytes = 0;
     }
 
-    g_tap.sample_rate = ao->samplerate;
-    g_tap.channels    = channels;
-    g_tap.last_pts_ns = mp_time_ns();
+    t->sample_rate = ao->samplerate;
+    t->channels    = channels;
+    t->last_pts_ns = mp_time_ns();
 
     size_t frame_bytes = produced * sizeof(float);
 
-    const uint8_t *src = (const uint8_t *)g_tap.scratch;
+    const uint8_t *src = (const uint8_t *)t->scratch;
     size_t remaining = frame_bytes;
     while (remaining > 0) {
-        size_t free_until_end = MAK_PCM_TAP_CAPACITY - g_tap.write_pos;
+        size_t free_until_end = MAK_PCM_TAP_CAPACITY - t->write_pos;
         size_t copy = remaining < free_until_end ? remaining
                                                  : free_until_end;
-        memcpy(&g_tap.buf[g_tap.write_pos], src, copy);
-        g_tap.write_pos = (g_tap.write_pos + copy) % MAK_PCM_TAP_CAPACITY;
+        memcpy(&t->buf[t->write_pos], src, copy);
+        t->write_pos = (t->write_pos + copy) % MAK_PCM_TAP_CAPACITY;
         src += copy;
         remaining -= copy;
     }
-    g_tap.valid_bytes += frame_bytes;
-    if (g_tap.valid_bytes > MAK_PCM_TAP_CAPACITY)
-        g_tap.valid_bytes = MAK_PCM_TAP_CAPACITY;
+    t->valid_bytes += frame_bytes;
+    if (t->valid_bytes > MAK_PCM_TAP_CAPACITY)
+        t->valid_bytes = MAK_PCM_TAP_CAPACITY;
 
-    mp_mutex_unlock(&g_tap_lock);
+    mp_mutex_unlock(&t->lock);
 }
 
-int mak_pcm_tap_read(struct mpv_node *out, int max_samples)
+int mak_pcm_tap_read(struct mak_core *core, struct mpv_node *out,
+                     int max_samples)
 {
     /* The property machinery frees the returned tree: it is rooted at
      * NULL (talloc_zero(NULL, ...)), as in
@@ -270,37 +272,52 @@ int mak_pcm_tap_read(struct mpv_node *out, int max_samples)
     if (!out || max_samples <= 0)
         return -1;
 
+    /* Made here, on the core thread, and published armed: the output never
+     * allocates. */
     int64_t now  = mp_time_ns();
-    int64_t prev = atomic_exchange_explicit(&g_tap_read_ns, now,
+    struct mak_pcm_tap *t = atomic_load_explicit(&core->pcm_tap,
+                                                 memory_order_relaxed);
+    if (!t) {
+        t = talloc_zero(core, struct mak_pcm_tap);
+        mp_mutex_init(&t->lock);
+        talloc_set_destructor(t, tap_destroy);
+        atomic_store_explicit(&t->idle_ns, MAK_PCM_TAP_IDLE_NS,
+                              memory_order_relaxed);
+        atomic_store_explicit(&t->read_ns, now, memory_order_relaxed);
+        atomic_store_explicit(&core->pcm_tap, t, memory_order_release);
+        return -1;
+    }
+
+    int64_t prev = atomic_exchange_explicit(&t->read_ns, now,
                                             memory_order_relaxed);
-    int64_t idle = atomic_load_explicit(&g_tap_idle_ns,
+    int64_t idle = atomic_load_explicit(&t->idle_ns,
                                         memory_order_relaxed);
-    bool skipped = atomic_exchange_explicit(&g_tap_skipped, false,
+    bool skipped = atomic_exchange_explicit(&t->skipped, false,
                                             memory_order_relaxed);
-    bool rearm = !prev || now - prev > idle;
-    int64_t next_idle = prev ? 4 * (now - prev) : 0;
+    bool rearm = now - prev > idle;
+    int64_t next_idle = 4 * (now - prev);
     if (next_idle < MAK_PCM_TAP_IDLE_NS)
         next_idle = MAK_PCM_TAP_IDLE_NS;
-    atomic_store_explicit(&g_tap_idle_ns, next_idle, memory_order_relaxed);
+    atomic_store_explicit(&t->idle_ns, next_idle, memory_order_relaxed);
 
     /* The lock is held twice, each time for a few loads or one copy, and
      * never across an allocation: the output's thread drops its chunk
      * when it meets this lock (see mak_pcm_tap_write), and before that it
      * waited for the allocator here. First the format, to size the
      * window. */
-    mp_mutex_lock(&g_tap_lock);
+    mp_mutex_lock(&t->lock);
 
     /* Audio went by uncopied during the idle span: start over, so the
      * reader never gets a window from before it. */
     if (rearm && skipped) {
-        g_tap.write_pos   = 0;
-        g_tap.valid_bytes = 0;
+        t->write_pos   = 0;
+        t->valid_bytes = 0;
     }
 
-    int channels = g_tap.channels;
-    int rate     = g_tap.sample_rate;
-    size_t valid = g_tap.valid_bytes;
-    mp_mutex_unlock(&g_tap_lock);
+    int channels = t->channels;
+    int rate     = t->sample_rate;
+    size_t valid = t->valid_bytes;
+    mp_mutex_unlock(&t->lock);
     if (channels <= 0 || rate <= 0 || valid == 0)
         return -1;
 
@@ -329,33 +346,33 @@ int mak_pcm_tap_read(struct mpv_node *out, int max_samples)
     /* Then the copy. The output may have changed format in between (the
      * ring started over with another frame size): this read has no
      * window, the next one is sized for the new format. */
-    mp_mutex_lock(&g_tap_lock);
-    if (g_tap.channels != channels || g_tap.sample_rate != rate ||
-        g_tap.valid_bytes == 0) {
-        mp_mutex_unlock(&g_tap_lock);
+    mp_mutex_lock(&t->lock);
+    if (t->channels != channels || t->sample_rate != rate ||
+        t->valid_bytes == 0) {
+        mp_mutex_unlock(&t->lock);
         talloc_free(list);
         return -1;
     }
-    int64_t pts = g_tap.last_pts_ns;
-    if (window_bytes > g_tap.valid_bytes)
-        window_bytes = g_tap.valid_bytes;
+    int64_t pts = t->last_pts_ns;
+    if (window_bytes > t->valid_bytes)
+        window_bytes = t->valid_bytes;
     window_bytes -= window_bytes % frame_bytes;
     ba->size = window_bytes;
 
     /* Most-recent window ends at write_pos (exclusive). Walk back
      * window_bytes with wrap. */
-    size_t start = (g_tap.write_pos + MAK_PCM_TAP_CAPACITY - window_bytes)
+    size_t start = (t->write_pos + MAK_PCM_TAP_CAPACITY - window_bytes)
                        % MAK_PCM_TAP_CAPACITY;
     if (start + window_bytes <= MAK_PCM_TAP_CAPACITY) {
-        memcpy(ba->data, &g_tap.buf[start], window_bytes);
+        memcpy(ba->data, &t->buf[start], window_bytes);
     } else {
         size_t first = MAK_PCM_TAP_CAPACITY - start;
-        memcpy(ba->data, &g_tap.buf[start], first);
-        memcpy((char *)ba->data + first, &g_tap.buf[0],
+        memcpy(ba->data, &t->buf[start], first);
+        memcpy((char *)ba->data + first, &t->buf[0],
                window_bytes - first);
     }
 
-    mp_mutex_unlock(&g_tap_lock);
+    mp_mutex_unlock(&t->lock);
 
     list->values[0] = (struct mpv_node){
         .format = MPV_FORMAT_INT64, .u.int64 = rate};

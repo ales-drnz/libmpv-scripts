@@ -400,25 +400,25 @@ def apply(p):
             (
                 "        /* MAK_TAP_PATCH_V6 */\n"
                 "        if (frame.type == MP_FRAME_AUDIO && u->label &&\n"
-                "            mak_tap_label_active(u->label))\n"
-                "            mak_tap_write(u->label, false, frame.data);\n",
+                "            mak_tap_label_active(f->global->mak_core, u->label))\n"
+                "            mak_tap_write(f->global->mak_core, u->label, false, frame.data);\n",
                 f"        mak_move_time(frame, -mak_shift); // {MARKER}\n"
                 "        /* MAK_TAP_PATCH_V6 */\n"
                 "        if (frame.type == MP_FRAME_AUDIO && u->label &&\n"
-                "            mak_tap_label_active(u->label))\n"
-                "            mak_tap_write(u->label, false, frame.data);\n",
+                "            mak_tap_label_active(f->global->mak_core, u->label))\n"
+                "            mak_tap_write(f->global->mak_core, u->label, false, frame.data);\n",
             ),
             (
-                "            mak_waveform_tap_in(u->name, frame.data);\n",
-                "            mak_waveform_tap_in(u->name, frame.data);\n"
+                "            mak_waveform_tap_in(f->global->mak_core, u->name, frame.data);\n",
+                "            mak_waveform_tap_in(f->global->mak_core, u->name, frame.data);\n"
                 f"        mak_move_time(frame, mak_shift); // {MARKER}\n",
             ),
             (
-                "            mak_tap_label_active(u->label))\n"
-                "            mak_tap_write(u->label, true, frame.data);\n",
-                f"            mak_tap_label_active(u->label)) {{ // {MARKER}\n"
+                "            mak_tap_label_active(f->global->mak_core, u->label))\n"
+                "            mak_tap_write(f->global->mak_core, u->label, true, frame.data);\n",
+                f"            mak_tap_label_active(f->global->mak_core, u->label)) {{ // {MARKER}\n"
                 "            mak_move_time(frame, -mak_shift);\n"
-                "            mak_tap_write(u->label, true, frame.data);\n"
+                "            mak_tap_write(f->global->mak_core, u->label, true, frame.data);\n"
                 "            mak_move_time(frame, mak_shift);\n"
                 "        }\n",
             ),

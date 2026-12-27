@@ -154,6 +154,7 @@ CASES=(
   "lib fd_offset_test playback - two"
   "lib analysis_close_test analysis 600000 stop feedstop readystop loudoff loudkeep probe"
   "lib analysis_worker_test analysis - fail"
+  "lib two_cores_test analysis - tap filter"
   "lib analysis_reload_test analysis - same loop other loudon track ext fd rewrite hookurl hookrewrite"
   "lib duration_estimated_test analysis - est aac exact none observe"
   "lib analysis_oom_test analysis - start"

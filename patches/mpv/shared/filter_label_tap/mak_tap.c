@@ -3,19 +3,20 @@
  * Concurrency model
  * -----------------
  *
- * Producer (writer): the core thread of each mpv instance, which
- *     runs the audio filter chain (mp_filter_graph_run in the
- *     playloop) and calls mak_tap_write() from inside
- *     user_wrapper_process for every frame the active filters
- *     produce. The rings are process-wide, so writers take
- *     g_tap_write_lock: one writer at a time per ring.
+ * The slots, the rings and the scratch belong to one core (struct
+ * mak_tap_table, in its mak_core): two players that tap the same
+ * label never meet.
+ *
+ * Producer (writer): the core thread, which runs the audio filter
+ *     chain (mp_filter_graph_run in the playloop) and calls
+ *     mak_tap_write() from inside user_wrapper_process for every
+ *     frame the active filters produce. It takes write_lock.
  *
  * Consumer (reader): the core thread as well, in the
  *     audio-tap-frames property getter, at the wrapper's polling
- *     cadence (typically 30 Hz). It takes g_tap_write_lock too:
- *     nothing it does runs in real time, and with one player it
- *     shares the writer's thread, so the lock is only ever contended
- *     between players. Holding it, the writer can size a ring for
+ *     cadence (typically 30 Hz). It takes write_lock too:
+ *     nothing it does runs in real time, and it shares the
+ *     writer's thread, so the lock is not contended. Holding it, the writer can size a ring for
  *     each new format and set_active can free the rings of the taps
  *     that end (F81), with no reader on a freed buffer.
  *
@@ -30,27 +31,29 @@
  * The slot table itself uses an _Atomic bool per slot for the
  * "used" flag, so find_slot() on the writer's path is a lock-free
  * early exit when nothing is tapped; the writer checks its slot again
- * under g_tap_write_lock. set_active still takes a tiny mutex to
+ * under write_lock. set_active still takes a tiny mutex to
  * serialise concurrent subscriber additions / removals. */
 #include "audio/mak_tap_internal.h"
 
-struct mak_tap_table g_tap;
-/* The lock lives OUTSIDE the state struct on purpose: Darwin's
- * PTHREAD_MUTEX_INITIALIZER carries a non-zero signature, and a single
- * initialized member drags the WHOLE struct out of __bss into __data —
- * every embedded buffer byte then ships as on-disk zeros (~0.5 MiB per
- * Apple slice for the ring structs). A separate statically-initialized
- * lock plus a zero-init struct keeps identical semantics at zero file
- * cost. (ELF/PE are immune: their static lock initializers are all
- * zero.) */
-mp_mutex g_tap_activation_lock = MP_STATIC_MUTEX_INITIALIZER;
-/* Guards the rings and the scratch: the writers (each mpv instance runs
- * its audio chain on its own core thread, and two of them tapping the
- * same label, or folding the waveform, share one ring and one scratch),
- * the reader and set_active. Never contended with a single player,
- * whose reader and setter run on its core thread too. Lock order:
- * g_tap_activation_lock before g_tap_write_lock. */
-mp_mutex g_tap_write_lock = MP_STATIC_MUTEX_INITIALIZER;
+static void table_destroy(void *p)
+{
+    struct mak_tap_table *t = p;
+    mp_mutex_destroy(&t->activation_lock);
+    mp_mutex_destroy(&t->write_lock);
+}
+
+struct mak_tap_table *mak_tap_table_make(struct mak_core *core)
+{
+    struct mak_tap_table *t = mak_tap_table(core);
+    if (!t) {
+        t = talloc_zero(core, struct mak_tap_table);
+        mp_mutex_init(&t->activation_lock);
+        mp_mutex_init(&t->write_lock);
+        talloc_set_destructor(t, table_destroy);
+        atomic_store_explicit(&core->taps, t, memory_order_release);
+    }
+    return t;
+}
 
 /* FNV-1a of a label, never 0 (the hash of a slot without a name). */
 static uint_fast32_t tap_name_hash(const char *name)
@@ -65,18 +68,18 @@ static uint_fast32_t tap_name_hash(const char *name)
  * name's hash, never the name itself, which set_active may be writing.
  * Returns the index of the slot armed for a label with the hash of
  * [name], or -1. A match is a candidate: the writer compares the name
- * under g_tap_write_lock before it writes. Hot path of every writer. */
-static int find_slot(const char *name)
+ * under write_lock before it writes. Hot path of every writer. */
+static int find_slot(struct mak_tap_table *t, const char *name)
 {
-    if (!name) return -1;
+    if (!t || !name) return -1;
     uint_fast32_t h = 0;
     for (int i = 0; i < MAK_TAP_MAX; i++) {
-        if (!atomic_load_explicit(&g_tap.slots[i].used,
+        if (!atomic_load_explicit(&t->slots[i].used,
                                   memory_order_acquire))
             continue;
         if (!h)
             h = tap_name_hash(name);
-        if (atomic_load_explicit(&g_tap.slots[i].name_hash,
+        if (atomic_load_explicit(&t->slots[i].name_hash,
                                  memory_order_acquire) == h)
             return i;
     }
@@ -86,8 +89,8 @@ static int find_slot(const char *name)
 /* Reset a ring and free its buffer: the activation path (set_active)
  * clears every slot, and the next write of a tapped label sizes a new
  * buffer for its format. Without this a ring stayed for the life of the
- * process, up to 8 slots x 2 sides x 16 MB = 256 MB (F81). The caller
- * holds g_tap_write_lock, which the writer and the reader take as well,
+ * player, up to 8 slots x 2 sides x 16 MB = 256 MB (F81). The caller
+ * holds write_lock, which the writer and the reader take as well,
  * so nobody is inside the buffer. */
 static void reset_ring(struct tap_ring *r)
 {
@@ -105,38 +108,44 @@ static void reset_ring(struct tap_ring *r)
     atomic_store_explicit(&r->seq, s + 2, memory_order_release);
 }
 
-void mak_tap_set_active(const char *csv)
+void mak_tap_set_active(struct mak_core *core, const char *csv)
 {
-    mp_mutex_lock(&g_tap_activation_lock);
+    struct mak_tap_table *t = mak_tap_table(core);
+    if (!t) {
+        if (!csv || !*csv)
+            return;
+        t = mak_tap_table_make(core);
+    }
+    mp_mutex_lock(&t->activation_lock);
 
     /* Phase 1: tear down every active slot. Release-store on
      * `used = false` makes the deactivation visible to the
      * writers' acquire-load in find_slot. */
     for (int i = 0; i < MAK_TAP_MAX; i++) {
-        atomic_store_explicit(&g_tap.slots[i].used, false,
+        atomic_store_explicit(&t->slots[i].used, false,
                               memory_order_release);
     }
     /* Phase 2: clear name and ring, its buffer freed. A writer that
-     * already passed find_slot waits on g_tap_write_lock and then finds
+     * already passed find_slot waits on write_lock and then finds
      * its slot no longer armed for its label: it writes nothing. */
-    mp_mutex_lock(&g_tap_write_lock);
+    mp_mutex_lock(&t->write_lock);
     for (int i = 0; i < MAK_TAP_MAX; i++) {
-        atomic_store_explicit(&g_tap.slots[i].name_hash, 0,
+        atomic_store_explicit(&t->slots[i].name_hash, 0,
                               memory_order_release);
-        g_tap.slots[i].name[0] = 0;
-        reset_ring(&g_tap.slots[i].pre);
-        reset_ring(&g_tap.slots[i].post);
+        t->slots[i].name[0] = 0;
+        reset_ring(&t->slots[i].pre);
+        reset_ring(&t->slots[i].post);
     }
 
     if (!csv || !*csv) {
-        mp_mutex_unlock(&g_tap_write_lock);
-        mp_mutex_unlock(&g_tap_activation_lock);
+        mp_mutex_unlock(&t->write_lock);
+        mp_mutex_unlock(&t->activation_lock);
         return;
     }
 
     /* Phase 3: parse CSV, populate slots, publish via release-
      * store on `used = true`. The name and its hash are written
-     * before the publish, under g_tap_write_lock, so a writer holding
+     * before the publish, under write_lock, so a writer holding
      * it reads a stable name when it checks its slot again. */
     int slot = 0;
     const char *p = csv;
@@ -145,53 +154,56 @@ void mak_tap_set_active(const char *csv)
         size_t len = end ? (size_t)(end - p) : strlen(p);
         while (len > 0 && (*p == ' ' || *p == '\t')) { p++; len--; }
         while (len > 0 && (p[len-1] == ' ' || p[len-1] == '\t')) len--;
-        if (len > 0 && len < sizeof(g_tap.slots[slot].name)) {
-            memcpy(g_tap.slots[slot].name, p, len);
-            g_tap.slots[slot].name[len] = 0;
-            atomic_store_explicit(&g_tap.slots[slot].name_hash,
-                                  tap_name_hash(g_tap.slots[slot].name),
+        if (len > 0 && len < sizeof(t->slots[slot].name)) {
+            memcpy(t->slots[slot].name, p, len);
+            t->slots[slot].name[len] = 0;
+            atomic_store_explicit(&t->slots[slot].name_hash,
+                                  tap_name_hash(t->slots[slot].name),
                                   memory_order_release);
-            atomic_store_explicit(&g_tap.slots[slot].used, true,
+            atomic_store_explicit(&t->slots[slot].used, true,
                                   memory_order_release);
             slot++;
         }
         if (!end) break;
         p = end + 1;
     }
-    mp_mutex_unlock(&g_tap_write_lock);
-    mp_mutex_unlock(&g_tap_activation_lock);
+    mp_mutex_unlock(&t->write_lock);
+    mp_mutex_unlock(&t->activation_lock);
 }
 
-char *mak_tap_get_active(void *parent)
+char *mak_tap_get_active(struct mak_core *core, void *parent)
 {
-    mp_mutex_lock(&g_tap_activation_lock);
+    struct mak_tap_table *t = mak_tap_table(core);
+    if (!t)
+        return talloc_strdup(parent, "");
+    mp_mutex_lock(&t->activation_lock);
     /* Worst case: MAK_TAP_MAX × 64-char names + commas. */
     char *out = talloc_size(parent, MAK_TAP_MAX * 64);
     out[0] = 0;
     bool first = true;
     for (int i = 0; i < MAK_TAP_MAX; i++) {
-        if (!atomic_load_explicit(&g_tap.slots[i].used,
+        if (!atomic_load_explicit(&t->slots[i].used,
                                    memory_order_acquire))
             continue;
         if (!first) strcat(out, ",");
-        strcat(out, g_tap.slots[i].name);
+        strcat(out, t->slots[i].name);
         first = false;
     }
-    mp_mutex_unlock(&g_tap_activation_lock);
+    mp_mutex_unlock(&t->activation_lock);
     return out;
 }
 
-bool mak_tap_label_active(const char *name)
+bool mak_tap_label_active(struct mak_core *core, const char *name)
 {
     /* Lock-free fast path on the chain, per frame. With no taps
      * active, every slot.used atomic_load reports false on the
      * first iteration and the function returns ~immediately
      * (no strcmp, no lock). */
-    return find_slot(name) >= 0;
+    return find_slot(mak_tap_table(core), name) >= 0;
 }
 
 /* Append `bytes` from `src` to the ring with wrap. Caller holds the
- * seqlock open and g_tap_write_lock. */
+ * seqlock open and write_lock. */
 static void ring_append(struct tap_ring *ring, const uint8_t *src,
                         size_t bytes)
 {
@@ -215,7 +227,7 @@ static void ring_append(struct tap_ring *ring, const uint8_t *src,
         ring->valid_bytes = ring->capacity;
 }
 
-void mak_tap_write(const char *name, bool is_post,
+void mak_tap_write(struct mak_core *core, const char *name, bool is_post,
                    struct mp_aframe *aframe)
 {
     if (!name || !aframe) return;
@@ -223,14 +235,10 @@ void mak_tap_write(const char *name, bool is_post,
     /* Lock-free probe — early-exit when the label is not in
      * the active set (zero atomic-load cost when nothing is
      * being tapped, which is the steady-state). */
-    if (find_slot(name) < 0) return;
+    struct mak_tap_table *t = mak_tap_table(core);
+    if (find_slot(t, name) < 0) return;
 
-    /* The rings and the scratch are process-wide, but every mpv
-     * instance runs its own audio chain. Two players tapping the same
-     * label would otherwise write one ring from two threads. One
-     * player never contends on this lock: its reader runs on the same
-     * thread. */
-    mp_mutex_lock(&g_tap_write_lock);
+    mp_mutex_lock(&t->write_lock);
 
     /* The slot is looked up by name here, under the lock set_active
      * changes the names under: the one the probe found may have been
@@ -240,23 +248,23 @@ void mak_tap_write(const char *name, bool is_post,
      * in a slot nobody taps. */
     int idx = -1;
     for (int i = 0; i < MAK_TAP_MAX && idx < 0; i++) {
-        if (atomic_load_explicit(&g_tap.slots[i].used, memory_order_relaxed) &&
-            strcmp(g_tap.slots[i].name, name) == 0)
+        if (atomic_load_explicit(&t->slots[i].used, memory_order_relaxed) &&
+            strcmp(t->slots[i].name, name) == 0)
             idx = i;
     }
     if (idx < 0) {
-        mp_mutex_unlock(&g_tap_write_lock);
+        mp_mutex_unlock(&t->write_lock);
         return;
     }
-    struct tap_ring *ring = is_post ? &g_tap.slots[idx].post
-                                    : &g_tap.slots[idx].pre;
+    struct tap_ring *ring = is_post ? &t->slots[idx].post
+                                    : &t->slots[idx].pre;
 
     int channels = 0, rate = 0;
-    size_t produced = mak_tap_convert(aframe, 0, g_tap.scratch,
+    size_t produced = mak_tap_convert(aframe, 0, t->scratch,
                                      TAP_SCRATCH_FLOATS,
                                      &channels, &rate);
     if (produced == 0 || channels <= 0 || rate <= 0) {
-        mp_mutex_unlock(&g_tap_write_lock);
+        mp_mutex_unlock(&t->write_lock);
         return;
     }
 
@@ -276,9 +284,9 @@ void mak_tap_write(const char *name, bool is_post,
      * 0.25 s for a 48 kHz stereo one, and build_ring_node fell back to
      * the latest window, the overlay ahead of the sound (F81). It only
      * grows: a smaller format keeps it, with more than TAP_BUFFER_SECONDS,
-     * so two players tapping one label at two formats do not allocate it
-     * again at every frame; set_active frees it. The reader holds
-     * g_tap_write_lock too, so a new buffer never pulls one from under
+     * so tracks of two formats in turn do not allocate it again at each
+     * change; set_active frees it. The reader holds
+     * write_lock too, so a new buffer never pulls one from under
      * its memcpy. */
     if (ring->channels != channels || ring->sample_rate != rate ||
         ring->buf == NULL) {
@@ -291,7 +299,7 @@ void mak_tap_write(const char *name, bool is_post,
         if (needed < frame_bytes) needed = frame_bytes;
         if (needed > ring->alloc_bytes || ring->buf == NULL) {
             talloc_free(ring->buf);
-            ring->buf = talloc_size(NULL, needed);
+            ring->buf = talloc_size(t, needed);
             ring->alloc_bytes = ring->buf ? needed : 0;
         }
         size_t cap = (ring->alloc_bytes / frame_bytes) * frame_bytes;
@@ -308,7 +316,7 @@ void mak_tap_write(const char *name, bool is_post,
         /* Allocation failed — close the seqlock cleanly and bail.
          * Reader will see valid_bytes==0 and report no data. */
         atomic_store_explicit(&ring->seq, s + 2, memory_order_release);
-        mp_mutex_unlock(&g_tap_write_lock);
+        mp_mutex_unlock(&t->write_lock);
         return;
     }
 
@@ -317,11 +325,11 @@ void mak_tap_write(const char *name, bool is_post,
      * samples, AC3 5.1) keep every sample and the PTS stays aligned. */
     int offset = 0;
     while (produced > 0) {
-        ring_append(ring, (const uint8_t *)g_tap.scratch,
+        ring_append(ring, (const uint8_t *)t->scratch,
                     produced * sizeof(float));
         offset += (int)(produced / (size_t)channels);
         int ch2 = 0, rate2 = 0;
-        produced = mak_tap_convert(aframe, offset, g_tap.scratch,
+        produced = mak_tap_convert(aframe, offset, t->scratch,
                                   TAP_SCRATCH_FLOATS, &ch2, &rate2);
     }
 
@@ -336,5 +344,5 @@ void mak_tap_write(const char *name, bool is_post,
 
     /* SEQLOCK END — increment to even, ring is stable again. */
     atomic_store_explicit(&ring->seq, s + 2, memory_order_release);
-    mp_mutex_unlock(&g_tap_write_lock);
+    mp_mutex_unlock(&t->write_lock);
 }
