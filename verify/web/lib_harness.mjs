@@ -27,7 +27,7 @@ const EV = {
 const AF_CHAIN = 'lavfi=[equalizer=f=1000:t=q:w=1:g=3],lavfi=[afftdn],lavfi=[loudnorm]';
 // MAK_WEB_ABI of scripts/web/mak_web.c this harness is written for, as a
 // client of the module checks it.
-const EXPECTED_WEB_ABI = 3;
+const EXPECTED_WEB_ABI = 4;
 // The initial pages of the module's memory (INITIAL_MEMORY of
 // build_libmpv_web.sh, 32 MB): the least a memory of the client must have.
 const INITIAL_PAGES = 512;
