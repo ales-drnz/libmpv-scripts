@@ -230,6 +230,7 @@ static int pump_until(struct run *r, int (*pred)(struct run *), double timeout_m
 
 static int is_loaded(struct run *r) { return r->file_loaded || r->got_end; }
 static int is_ended(struct run *r) { return r->got_end; }
+static int has_params(struct run *r) { return r->ap_rate > 0 || r->got_end; }
 
 static void reset_entry(struct run *r)
 {
@@ -265,7 +266,9 @@ static const char *base_name(const char *p)
 }
 
 /* Loads path and decodes it to the end with ao=null; checks the hook, the
- * reason and the properties read at FILE_LOADED. Returns the wall time from
+ * reason and the properties. A second of audio is decoded in 3 ms, so the
+ * entry waits paused while they are read: once it was over before the codec
+ * was asked for (Build 52155983020). Returns the wall time from
  * the loadfile command to END_FILE, or -1. */
 static double decode_file(struct run *r, const char *path, const char *tag,
                           int check_props)
@@ -273,6 +276,8 @@ static double decode_file(struct run *r, const char *path, const char *tag,
     char name[300];
     reset_entry(r);
     int hooks0 = r->hooks;
+    if (check_props)
+        mpv_set_property_string(r->h, "pause", "yes");
     double t0 = now_ms();
     const char *args[] = {"loadfile", path, NULL};
     if (cmd(r->h, args) < 0) {
@@ -294,7 +299,10 @@ static double decode_file(struct run *r, const char *path, const char *tag,
         snprintf(fmt, sizeof(fmt), "%s", f ? f : "?");
         mpv_free(c);
         mpv_free(f);
+        pump_until(r, has_params, 20000);
     }
+    if (check_props)
+        mpv_set_property_string(r->h, "pause", "no");
     if (!pump_until(r, is_ended, 120000)) {
         check(0, tag, "no END_FILE for %s", path);
         return -1;
