@@ -106,7 +106,8 @@ The first run downloads mpv and FFmpeg and builds libmpv, a few minutes;
 `--reuse` keeps them. It keeps the patched libmpv too, while the patches
 and `DISABLED_PATCHES` are the ones it was made from, and builds it again
 when they are not. `DISABLED_PATCHES` builds without a patch, to see its
-test fail. `SHARD=2/4` runs one part in four, as the memcheck jobs do. `UBSAN=1` also builds libmpv and the tests with two checks of
+test fail. `SHARD=2/4` runs one part in four, as the memcheck jobs do.
+`UBSAN=1` also builds libmpv and the tests with two checks of
 UndefinedBehaviorSanitizer, a signed integer overflow and a float out of
 the range of the integer it is cast to: either stops the test. A work dir
 keeps the setting it was built with, so `--reuse` on one built the other
