@@ -5,13 +5,16 @@
 """Every check a release needs, from one command: starts what is missing,
 follows it, starts again what a machine broke, and asks release_gate.sh.
 
-  release_checks.py <Build run id> <kit commit> [--ref <kit branch>] [--status] [--no-launch]
+  release_checks.py <Build run id> <kit commit> [--ref <kit branch>]
+      [--scripts-ref <branch>] [--status] [--no-launch]
   release_checks.py --explain <job id> "<why>"
 
 The checks are the ones release_gate.sh asks for, on that Build and that
 commit of the kit. A run that is green or still going is taken as it is, so
 the command can be stopped and called again. --ref is the branch the kit
 commit is the head of: GitHub starts a run on a branch, not on a commit.
+--scripts-ref is the branch here whose workflow checks the kit, the one of
+the Build by default.
 --status says where things are and leaves, --no-launch follows without
 starting anything.
 
@@ -145,6 +148,7 @@ class Release:
         if source['conclusion'] != 'success':
             leave(2, f"Build {self.build} is not green ({source['conclusion'] or source['status']}).")
         self.branch, self.source = source['head_branch'], source['head_sha']
+        self.workflows = args.scripts_ref or self.branch
         behind = api(f'repos/{KIT}/compare/main...{self.kit}')['status']
         if behind not in ('identical', 'ahead'):
             leave(2, f'main of the kit cannot move forward to {self.kit[:8]} ({behind}).')
@@ -205,7 +209,7 @@ class Release:
 
         on_build = f'libmpv_scripts_run={self.build}'
         yield 'Checks', REPO, checks, ('checks.yml', self.branch, [], self.source)
-        yield 'Check mpv_audio_kit', REPO, check, ('check-mpv-audio-kit.yml', self.branch, [
+        yield 'Check mpv_audio_kit', REPO, check, ('check-mpv-audio-kit.yml', self.workflows, [
             f'libs_run={self.build}', f'kit_ref={self.kit}', 'tags=[full check]'], None)
         yield 'CI of the kit', KIT, complete_ci, ('ci.yml', self.ref, [on_build, 'scope=full'], self.kit)
         for name in SYSTEMS:
@@ -352,6 +356,7 @@ def main():
     parser.add_argument('build', nargs='?', type=int)
     parser.add_argument('kit', nargs='?')
     parser.add_argument('--ref', default='')
+    parser.add_argument('--scripts-ref', default='')
     parser.add_argument('--status', action='store_true')
     parser.add_argument('--no-launch', action='store_true')
     parser.add_argument('--explain', nargs=2, metavar=('JOB', 'WHY'))
