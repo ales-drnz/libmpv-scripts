@@ -172,9 +172,11 @@ export async function runNetHarness(factory, env, log) {
     const held = async () => (await tagged('letgo'))
       .filter((e) => e.mode === 'range' && !e.ended);
     // Firefox takes the whole answer at once, whatever the page reads: there
-    // no request is left to hold.
-    const whole = (await tagged('letgo')).some((e) => e.mode === 'range' && e.ended && !e.aborted);
-    const count = (await held()).length;
+    // no request is left to hold. One look at the server for both, since the
+    // answer can end between two.
+    const seen = (await tagged('letgo')).filter((e) => e.mode === 'range');
+    const whole = seen.some((e) => e.ended && !e.aborted);
+    const count = seen.filter((e) => !e.ended).length;
     check(count === (whole ? 0 : 1), 'let_go.one_held', `${count}${whole ? ', the browser took it all' : ''}`);
     for (const until = now() + 6000; (await held()).length && now() < until;) await sleep(100);
     check((await held()).length === 0, 'let_go.connection_closed');

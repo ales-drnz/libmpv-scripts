@@ -15,7 +15,7 @@
 # out of the API surface hash: the expected list is derived here from
 # shared/mpv.def, as build_libmpv_web.sh does.
 WEB_FILES=(libmpv.mjs libmpv.wasm mak_webaudio_processor.js build_web.json)
-WEB_EXTRA_EXPORTS=(mak_web_abi_version mak_web_wakeup_attach mak_web_wakeup_detach
+WEB_EXTRA_EXPORTS=(mak_web_abi_version mak_web_call mak_web_wakeup_attach mak_web_wakeup_detach
                    mak_web_layout mak_wa_table_get mak_webio_live_streams)
 # Ceiling of the raw wasm: 12 MB; the module is about 4.5 MB.
 WEB_WASM_MAX_BYTES=12000000
