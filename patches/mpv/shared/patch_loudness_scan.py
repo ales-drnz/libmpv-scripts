@@ -283,23 +283,26 @@ def patch_mak_scan_c(p):
          '        mak_loudness_mark_failed(new_gen);'),
     ]
     # The include and the worker's fields sit in the shared header, the
-    # worker's hooks in its own file, the rest in the coordinator.
+    # worker's and the coordinator's hooks in their own files, the rest where
+    # a scan starts.
     by_file = {'audio/mak_scan_internal.h': [], 'audio/mak_scan_worker.c': [],
-               'audio/mak_scan.c': []}
+               'audio/mak_scan_coord.c': [], 'audio/mak_scan.c': []}
     for e in edits:
         if e[0] in ('include', 'worker_chunk fields'):
             by_file['audio/mak_scan_internal.h'].append(e)
         elif e[0].startswith('worker '):
             by_file['audio/mak_scan_worker.c'].append(e)
+        elif e[0].startswith('coordinator '):
+            by_file['audio/mak_scan_coord.c'].append(e)
         else:
             by_file['audio/mak_scan.c'].append(e)
     for path, file_edits in by_file.items():
         p.edits(path, file_edits)
 
 
-# ─── audio/mak_waveform.c (bulk-emitted product) ─────────────────────
+# ─── audio/mak_waveform_grow.c (bulk-emitted product) ─────────────────────
 
-def patch_mak_waveform_c(p):
+def patch_mak_waveform_grow_c(p):
     edits = [
         ('arm_progressive marks unavailable',
          'void mak_waveform_arm_progressive(int my_gen, double duration_secs)\n'
@@ -317,12 +320,12 @@ def patch_mak_waveform_c(p):
          '    /* ' + MARKER + ' ─── live source: no offline scan. */\n'
          '    mak_loudness_mark_unavailable(my_gen);\n'),
 
-        ('include', '#include "audio/mak_wave_fold.h"',
-         '#include "audio/mak_wave_fold.h"\n'
+        ('include', '#include "audio/mak_waveform_internal.h"',
+         '#include "audio/mak_waveform_internal.h"\n'
          '/* ' + MARKER + ' */\n'
          '#include "audio/mak_loudness.h"'),
     ]
-    p.edits('audio/mak_waveform.c', edits)
+    p.edits('audio/mak_waveform_grow.c', edits)
 
 
 # ─── the property seam of player/command.c (bulk-emitted anchors) ────
@@ -366,17 +369,18 @@ def patch_meson(p):
          "    # MAK_WAVEFORM_PATCH_V5\n"
          "    'audio/mak_waveform.c',\n"
          "    # " + MARKER + "\n"
-         "    'audio/mak_loudness.c',"),
+         "    'audio/mak_loudness.c',\n"
+         "    'audio/mak_loudness_meter.c',"),
     ]
     p.edits('meson.build', edits)
 
 
 def apply(p):
     # Sources of the loudness engine, shipped in bulk_analysis/.
-    for name in ('mak_loudness.h', 'mak_loudness.c'):
+    for name in ('mak_loudness.h', 'mak_loudness.c', 'mak_loudness_meter.c'):
         p.new_file('audio/' + name, p.asset('bulk_analysis/' + name))
     patch_mak_scan_c(p)
-    patch_mak_waveform_c(p)
+    patch_mak_waveform_grow_c(p)
     patch_command_c(p)
     patch_meson(p)
 

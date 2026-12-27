@@ -31,6 +31,9 @@
 #include <stdio.h>
 
 #include "audio/mak_waveform.c"
+#include "audio/mak_waveform_grow.c"
+#include "audio/mak_waveform_fed.c"
+#include "audio/mak_waveform_read.c"
 
 // The loudness scan's state, which the arm calls set.
 void mak_loudness_mark_unavailable(int gen) { (void)gen; }

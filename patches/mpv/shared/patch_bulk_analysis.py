@@ -167,12 +167,15 @@ Files patched
 =============
 
     audio/mak_waveform.h   NEW: waveform product API and scan-engine interface
-    audio/mak_waveform.c   NEW: waveform state, reader, progressive and rolling
+    audio/mak_waveform.c   NEW: waveform state, with its parts
+                           mak_waveform_grow.c, _fed.c, _read.c, _internal.h
     audio/mak_scan.h       NEW: scan engine API
-    audio/mak_scan.c       NEW: coordinator, lifetime, entry points
+    audio/mak_scan.c       NEW: lifetime, entry points
+    audio/mak_scan_coord.c NEW: coordinator
+    audio/mak_scan_fd.c    NEW: descriptors of fd:// files
     audio/mak_scan_worker.c  NEW: one worker's decode and binning
     audio/mak_scan_source.c  NEW: opening a URL or a descriptor
-    audio/mak_scan_internal.h  NEW: what the three share
+    audio/mak_scan_internal.h  NEW: what the parts share
     audio/mak_feed.h/.c    NEW: cache-fed engine
     demux/mak_demux_feed.h/.c  NEW: packet feed queue
     demux/demux.c          feed field, push, end of file, release, attach,
@@ -199,15 +202,21 @@ The C sources are REAL files in `bulk_analysis/` next to this script:
     mak_waveform.h      waveform product API + scan-engine interface
                         (MAK_WAVEFORM_BINS / _WORKERS #defines live here —
                         single source of truth)
-    mak_waveform.c      waveform state, reader, progressive/rolling fold,
-                        and the scan-engine interface (commit/publish/arm)
+    mak_waveform.c      waveform state and the scan-engine interface
+                        (generations, publish, commit)
+    mak_waveform_grow.c progressive and rolling: grown from playback
+    mak_waveform_fed.c  filled by one sequential decode, on a growing axis
+    mak_waveform_read.c the waveform-data node
+    mak_waveform_internal.h  the state, for those four
     mak_scan.h          scan engine API (mak_scan_start)
-    mak_scan.c          coordinator, source classify and entry points;
+    mak_scan.c          lifetime of the threads and entry points
+    mak_scan_coord.c    coordinator: source classify, workers, commit;
                         drives the waveform product, loudness rides woven
+    mak_scan_fd.c       the duplicate a loaded fd://N file keeps
     mak_scan_worker.c   one worker: decode of its region, binning into its
                         slice, the loudness accumulator woven in
     mak_scan_source.c   opening a URL or an fd://N duplicate (pread)
-    mak_scan_internal.h the worker's slice and the calls between the three
+    mak_scan_internal.h the worker's slice and the calls between the parts
     mak_feed.h/.c       cache-fed engine for a seekable network file
     mak_demux_feed.h/.c packet feed queue between demuxer and engine
     demux_feed_insert.c mak_demux_feed_attach, appended to demux/demux.c
@@ -608,7 +617,12 @@ MESON_AFTER_PCM_TAP_PATCHED = (
     "    'audio/out/mak_pcm_tap.c',\n"
     "    # " + MARKER + "\n"
     "    'audio/mak_waveform.c',\n"
+    "    'audio/mak_waveform_grow.c',\n"
+    "    'audio/mak_waveform_fed.c',\n"
+    "    'audio/mak_waveform_read.c',\n"
     "    'audio/mak_scan.c',\n"
+    "    'audio/mak_scan_coord.c',\n"
+    "    'audio/mak_scan_fd.c',\n"
     "    'audio/mak_scan_source.c',\n"
     "    'audio/mak_scan_worker.c',\n"
     "    'audio/mak_feed.c',\n"
@@ -621,7 +635,12 @@ MESON_PATCHED = (
     "    'audio/out/ao.c',\n"
     "    # " + MARKER + "\n"
     "    'audio/mak_waveform.c',\n"
+    "    'audio/mak_waveform_grow.c',\n"
+    "    'audio/mak_waveform_fed.c',\n"
+    "    'audio/mak_waveform_read.c',\n"
     "    'audio/mak_scan.c',\n"
+    "    'audio/mak_scan_coord.c',\n"
+    "    'audio/mak_scan_fd.c',\n"
     "    'audio/mak_scan_source.c',\n"
     "    'audio/mak_scan_worker.c',\n"
     "    'audio/mak_feed.c',\n"
@@ -634,10 +653,16 @@ MESON_PATCHED = (
 NEW_FILES = [
     ('audio', 'mak_wave_fold.h'),
     ('audio', 'mak_waveform.h'),
+    ('audio', 'mak_waveform_internal.h'),
     ('audio', 'mak_waveform.c'),
+    ('audio', 'mak_waveform_grow.c'),
+    ('audio', 'mak_waveform_fed.c'),
+    ('audio', 'mak_waveform_read.c'),
     ('audio', 'mak_scan.h'),
     ('audio', 'mak_scan_internal.h'),
     ('audio', 'mak_scan.c'),
+    ('audio', 'mak_scan_coord.c'),
+    ('audio', 'mak_scan_fd.c'),
     ('audio', 'mak_scan_source.c'),
     ('audio', 'mak_scan_worker.c'),
     ('audio', 'mak_feed.h'),

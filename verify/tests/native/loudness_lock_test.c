@@ -53,6 +53,7 @@ static int an_lock(pthread_mutex_t *m)
 #define mp_mutex_lock(m) an_lock(m)
 
 #include "audio/mak_loudness.c"
+#include "audio/mak_loudness_meter.c"
 
 // The waveform product's generation, stubbed.
 static atomic_int an_gen;

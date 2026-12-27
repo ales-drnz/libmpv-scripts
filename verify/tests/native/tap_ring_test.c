@@ -40,6 +40,8 @@
 #include <unistd.h>
 
 #include "audio/mak_tap.c"
+#include "audio/mak_tap_convert.c"
+#include "audio/mak_tap_read.c"
 
 static int failures;
 

@@ -5,6 +5,24 @@
  * pread through an AVIOContext of its own. See mak_scan.c. */
 #include "audio/mak_scan_internal.h"
 
+/* Case-insensitive match of a URL's scheme — the text before "://" — against
+ * [want]. [sep] is strstr(url, "://") (the caller already computed it to test
+ * is_network). Used to tell complete-file network schemes that tolerate
+ * concurrent reads (smb/file) from remote schemes that may be a
+ * connection-capped transcode (http(s)). */
+bool mak_scan_scheme_is(const char *url, const char *sep,
+                              const char *want)
+{
+    size_t n = (size_t)(sep - url);
+    if (n != strlen(want)) return false;
+    for (size_t i = 0; i < n; i++) {
+        char a = url[i];
+        if (a >= 'A' && a <= 'Z') a += 32;   /* ASCII tolower */
+        if (a != want[i]) return false;
+    }
+    return true;
+}
+
 /* ─── descriptor sources ──────────────────────────────────────────────
  * An fd://N or fdclose://N URL (how an Android content:// URI reaches mpv)
  * names a descriptor mpv reads with its own stream layer; FFmpeg cannot

@@ -1,10 +1,12 @@
 /* MAK_WAVEFORM_PATCH_V5 ─── the parts of the bulk-analysis scan engine.
  *
- * mak_scan.c is the coordinator and the public entry points, mak_scan_worker.c
- * the decode of one worker's slice, mak_scan_source.c the opening of a source
- * (a URL, or a descriptor read through pread). This header holds what they
- * share: the worker's slice, the high-water slot it publishes through, and the
- * functions one part calls in another. Not an API: only these three include it. */
+ * mak_scan.c is the lifetime and the public entry points, mak_scan_coord.c
+ * the coordinator, mak_scan_worker.c the decode of one worker's slice,
+ * mak_scan_source.c the opening of a source (a URL, or a descriptor read
+ * through pread) and mak_scan_fd.c the descriptors of fd:// files. This header
+ * holds what they share: the arguments of a coordinator, the worker's slice,
+ * the high-water slot it publishes through, and the functions one part calls
+ * in another. Not an API: only these include it. */
 #ifndef MPV_MAK_SCAN_INTERNAL_H
 #define MPV_MAK_SCAN_INTERNAL_H
 
@@ -144,15 +146,41 @@ struct worker_chunk {
     int      status;             /* 0 = ok */
 };
 
+/* ─── coordinator ─────────────────────────────────────────────────── */
+
+struct coord_args {
+    char  *url;          /* coordinator takes ownership */
+    int    my_gen;
+    double duration_secs; /* caller's (mpv's) duration — PROGRESSIVE axis */
+    AVDictionary *net_opts; /* mpv's network options; coordinator owns */
+    struct mak_scan_track track; /* the audio stream the player plays */
+    int    fd;           /* duplicate of an fd://N source, or -1; owned */
+    bool   measured;     /* duration_secs is the audio's length, as decoded by
+                          * a first pass past the declared one */
+};
+
 /* ─── shared between the parts ───────────────────────────────────────
  * The descriptor and source helpers (mak_scan_source.c), the worker thread
  * (mak_scan_worker.c) and the coordinator's generation-abort callback, which
- * every probe of a generation polls (mak_scan.c). */
+ * every probe of a generation polls (mak_scan_coord.c). */
 void mak_scan_close_fd(int fd);
 void mak_scan_close_source(AVFormatContext **fmt);
 int mak_scan_open_source(AVFormatContext **fmt, const char *url, int fd,
                        const AVDictionary *net_opts);
 MP_THREAD_VOID mak_scan_worker_thread(void *p);
 int mak_scan_interrupt_cb(void *opaque);
+MP_THREAD_VOID mak_scan_coordinator_thread(void *p);
+/* Settles generation [gen] as failed, the loudness scan with it. */
+void mak_scan_failed(int gen);
+/* Whether the scheme of [url], the text before [sep], is [want]. */
+bool mak_scan_scheme_is(const char *url, const char *sep, const char *want);
+/* The descriptors of fd:// files (mak_scan_fd.c). */
+const char *mak_scan_fd_num(const char *url);
+#if MAK_SCAN_FD_IO
+void mak_scan_hold_fd(const char *url, struct demuxer *demuxer);
+int mak_scan_file_fd(const char *url, struct demuxer *demuxer,
+                     struct mp_log *log);
+void mak_scan_drop_fd(struct demuxer *demuxer);
+#endif
 
 #endif

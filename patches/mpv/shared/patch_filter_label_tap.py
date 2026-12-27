@@ -72,7 +72,10 @@ Files patched
 =============
 
     audio/mak_tap.h                NEW — public API
-    audio/mak_tap.c                NEW — singleton ring buffers + reader
+    audio/mak_tap.c                NEW — slots, rings and writer
+    audio/mak_tap_convert.c        NEW — samples to Float32, waveform fold
+    audio/mak_tap_read.c           NEW — reader
+    audio/mak_tap_internal.h       NEW — what the three share
     filters/f_output_chain.c       hook inserted in `user_wrapper_process`
     player/mak_property_headers.inc  the tap header
     player/mak_property_getters.inc  the getters and the setter
@@ -301,7 +304,9 @@ MESON_AFTER_PCM_TAP_PATCHED = (
     "    # MAK_PCM_TAP_PATCH_V2\n"
     "    'audio/out/mak_pcm_tap.c',\n"
     "    # " + MARKER + "\n"
-    "    'audio/mak_tap.c',"
+    "    'audio/mak_tap.c',\n"
+    "    'audio/mak_tap_convert.c',\n"
+    "    'audio/mak_tap_read.c',"
 )
 
 MESON_PRISTINE = "    'audio/out/ao.c',"
@@ -309,7 +314,9 @@ MESON_PRISTINE = "    'audio/out/ao.c',"
 MESON_PATCHED = (
     "    'audio/out/ao.c',\n"
     "    # " + MARKER + "\n"
-    "    'audio/mak_tap.c',"
+    "    'audio/mak_tap.c',\n"
+    "    'audio/mak_tap_convert.c',\n"
+    "    'audio/mak_tap_read.c',"
 )
 
 
@@ -333,7 +340,8 @@ def apply(p):
                            'meson.build', *seam.FILES])
     # The real C sources live in filter_label_tap/ next to this script —
     # edit them THERE; this patch only copies them into the tree.
-    for name in ('mak_tap.h', 'mak_tap.c'):
+    for name in ('mak_tap.h', 'mak_tap_internal.h', 'mak_tap.c',
+                 'mak_tap_convert.c', 'mak_tap_read.c'):
         p.new_file('audio/' + name, p.asset('filter_label_tap/' + name))
     p.edits('filters/f_output_chain.c', [
         ('user_filters.h include', OUTPUT_CHAIN_INCLUDE_PRISTINE,
