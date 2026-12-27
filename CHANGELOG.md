@@ -1,4 +1,4 @@
-## [0.6.0] - 28-12-2026
+## [0.6.0] - 27-12-2026
 
 **Added**
 - The commands `mak-track-open`, `mak-track-read`, `mak-track-bins`, `mak-track-measure` and `mak-track-close` read the exact samples of a playlist entry, its waveform, its silences, its energy and its loudness.
