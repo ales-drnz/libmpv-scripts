@@ -186,18 +186,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+          bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
           echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json | tr -d '\r')" >> "$GITHUB_ENV"
-          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
-          "$py" - bin <<'EOF'
-          import hashlib, json, os, sys
-          d = sys.argv[1]
-          assets = json.load(open(os.path.join(d, 'manifest.json')))['assets']
-          for name, sha in sorted(assets.items()):
-              got = hashlib.sha256(open(os.path.join(d, name), 'rb').read()).hexdigest()
-              print(name, 'OK' if got == sha else 'MISMATCH')
-              assert got == sha, name
-          EOF
       - name: Point the build hook at them
         run: |
           printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: ../bin\n' >> kit/pubspec.yaml
@@ -257,18 +247,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+          bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
           echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json | tr -d '\r')" >> "$GITHUB_ENV"
-          # The check of the Test job on Windows, which this job replaced.
-          python - bin <<'EOF'
-          import hashlib, json, os, sys
-          d = sys.argv[1]
-          assets = json.load(open(os.path.join(d, 'manifest.json')))['assets']
-          for name, sha in sorted(assets.items()):
-              got = hashlib.sha256(open(os.path.join(d, name), 'rb').read()).hexdigest()
-              print(name, 'OK' if got == sha else 'MISMATCH')
-              assert got == sha, name
-          EOF
           printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: ../bin\n' >> kit/pubspec.yaml
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
@@ -365,7 +345,7 @@ jobs:
       - name: Fetch the libraries
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+        run: bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
@@ -431,7 +411,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+          bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
           echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json)" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
@@ -510,7 +490,7 @@ jobs:
       - name: Fetch the libraries
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+        run: bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
       - name: Point the build hook at them
         run: |
           printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: ../bin\n' >> kit/pubspec.yaml
@@ -683,7 +663,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$LIBS_RUN" -R "$GITHUB_REPOSITORY" -n libmpv-release -D bin
+          bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
           echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json)" >> "$GITHUB_ENV"
       - name: Point the build hook of test_app at them
         run: |

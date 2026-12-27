@@ -37,12 +37,14 @@ echo "dpkg $*" >> "$FAKE_LOG.dpkg"
 FAKE
 chmod +x "$TMP/apt-get" "$TMP/dpkg"
 
-run() { # mode
+run() { # mode, the mirrors
+  printf '%b' "${2-http://cloud/\\tpriority:1\\nhttp://archive/\\tpriority:2\\n}" > "$TMP/mirrors"
   export FAKE_APT="$1" FAKE_LOG="$TMP/log"
   : > "$FAKE_LOG"
   rm -f "$FAKE_LOG.once" "$FAKE_LOG.dpkg"
   status=0
-  out="$(MAK_APT_GET="$TMP/apt-get" MAK_DPKG="$TMP/dpkg" MAK_APT_TRY_SECONDS=2 MAK_APT_PAUSE=0 \
+  out="$(MAK_APT_GET="$TMP/apt-get" MAK_DPKG="$TMP/dpkg" MAK_APT_FIRST_SECONDS=1 MAK_APT_TRY_SECONDS=2 MAK_APT_PAUSE=0 \
+    MAK_APT_MIRRORS="$TMP/mirrors" MAK_SUDO= \
     bash "$ROOT/.github/ci/apt_install.sh" --no-install-recommends pkg-a pkg-b 2>&1)" || status=$?
 }
 
@@ -51,14 +53,21 @@ expect "works: exit" 0 "$status"
 expect "works: update, then install" 2 "$(wc -l < "$TMP/log")"
 expect "works: the options, the packages and the timeouts reach apt-get" 1 \
   "$(grep -c 'Acquire::http::Timeout=30 .*install -y --no-install-recommends pkg-a pkg-b$' "$TMP/log")"
+expect "works: the mirror of the cloud stays" 2 "$(wc -l < "$TMP/mirrors")"
+
+run update-hangs-once
+expect "a hung update: the mirror of the cloud is left out" "http://archive/" "$(cut -f1 "$TMP/mirrors")"
+run update-hangs-once 'http://cloud/\tpriority:1\n'
+expect "the only mirror is never left out" "http://cloud/" "$(cut -f1 "$TMP/mirrors")"
+expect "and the update is tried again" 0 "$status"
 
 run update-hangs-once
 expect "a hung update: tried again" 0 "$status"
-expect "a hung update: said so" 1 "$(grep -c 'update failed or ran past 2 s (try 1 of 3)' <<<"$out")"
+expect "a hung update: said so" 1 "$(grep -c 'update failed or ran past 1 s (try 1 of 3)' <<<"$out")"
 
 run install-hangs-once
 expect "a hung install: tried again" 0 "$status"
-expect "a hung install: said so" 1 "$(grep -c 'install failed or ran past 2 s (try 1 of 3)' <<<"$out")"
+expect "a hung install: said so" 1 "$(grep -c 'install failed or ran past 1 s (try 1 of 3)' <<<"$out")"
 expect "a hung install: dpkg put back in order first" "dpkg --configure -a" "$(cat "$TMP/log.dpkg" 2> /dev/null)"
 
 run fails

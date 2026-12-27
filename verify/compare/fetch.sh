@@ -11,7 +11,7 @@
 set -euo pipefail
 run="$1" asset="$2" kit="${KIT_REPO:-ales-drnz/mpv_audio_kit}"
 mkdir -p cmp/old cmp/new cmp/build
-gh run download "$run" -R "${GITHUB_REPOSITORY:-ales-drnz/libmpv-scripts}" -n libmpv-release -D cmp/build
+bash "$(dirname "${BASH_SOURCE[0]}")/../../.github/ci/fetch_libs.sh" "$run" libmpv-release cmp/build "${GITHUB_REPOSITORY:-ales-drnz/libmpv-scripts}"
 cp "cmp/build/$asset" cmp/build/manifest.json cmp/new/
 release="$(sed -n 's/.*"release": *"r\([0-9]*\)".*/\1/p' cmp/new/manifest.json | head -n 1)"
 previous="$(gh release list -R "$kit" --exclude-drafts --limit 200 --json tagName --jq '.[].tagName' |

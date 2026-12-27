@@ -125,6 +125,8 @@ jobs:
         run: bash verify/tests/apt_install_test.sh
       - name: Android in a container
         run: bash verify/tests/android_container_test.sh
+      - name: Download of a Build, with tries
+        run: bash verify/tests/fetch_libs_test.sh
       - name: Device files that never started, in the check of the kit
         run: bash verify/tests/device_files_test.sh
       - name: Struct layout
