@@ -11,7 +11,9 @@ The state holds:
   runs       [{id, repo, workflow, head_sha, event, title, status,
                conclusion, created_at, run_attempt}]
   artifacts  [{id, repo, run, name, created_at, content}]
-  jobs       [{id, run, name, conclusion, run_attempt, log}]
+  jobs       [{id, run, name, conclusion, run_attempt, log, said}]: said is
+             the annotation of the job
+  no_jobs    [run]: the list of its jobs does not come
   on_launch  {workflow: [conclusion, ...]}: what each run started by hand
              comes to, null for one that never ends
   on_rerun   {'*': [{job: conclusion}, ...]}: what each new attempt gives
@@ -81,7 +83,12 @@ def answer(url):
         return shown(run_of(m[1]))
     if m := re.fullmatch(r'actions/runs/(\d+)/artifacts', rest):
         return {'artifacts': [artifact(a) for a in state['artifacts'] if a['run'] == int(m[1])]}
+    if m := re.fullmatch(r'check-runs/(\d+)/annotations', rest):
+        job = next(j for j in state['jobs'] if j['id'] == int(m[1]))
+        return [{'message': job['said']}] if job.get('said') else []
     if m := re.fullmatch(r'actions/runs/(\d+)/jobs', rest):
+        if int(m[1]) in state.get('no_jobs', []):
+            fail('gh: Bad Gateway (HTTP 502)')
         last = run_of(m[1])['run_attempt']
         return {'jobs': [{k: j.get(k) for k in ('id', 'name', 'conclusion', 'run_attempt')}
                          for j in state['jobs'] if j['run'] == int(m[1])

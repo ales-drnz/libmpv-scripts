@@ -242,11 +242,18 @@ class Release:
         self.keep(name, int(found[1]))
         say(f'{name}: started, https://github.com/{repo}/actions/runs/{found[1]}')
 
+    @staticmethod
+    def hung(repo, job):
+        """Whether a job reached its time limit, which GitHub calls cancelled."""
+        return job['conclusion'] == 'cancelled' and any(
+            'exceeded the maximum execution time' in note['message']
+            for note in api(f"repos/{repo}/check-runs/{job['id']}/annotations"))
+
     def reds(self, name, repo, run):
         """The red jobs of a run, all of them in the register: leaves on one
         that is neither a machine's nor explained."""
         jobs = api(f'repos/{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100')['jobs']
-        red = [job for job in jobs if job['conclusion'] in ('failure', 'timed_out')
+        red = [job for job in jobs if (job['conclusion'] in ('failure', 'timed_out') or self.hung(repo, job))
                and 'Flutter latest' not in job['name']]
         # The Summary of the check is red because another job is: last.
         red.sort(key=lambda job: job['name'] == 'Summary')

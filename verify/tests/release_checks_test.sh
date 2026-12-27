@@ -103,6 +103,9 @@ follow "a line that is no error is nobody's word" 1 "is red" --ref wip/x
 begin 'red("ci.yml", "")'
 follow "a red without a log is ours" 1 "is red" --ref wip/x
 
+begin 'red("ci.yml", ""); s["on_launch"]["ci.yml"] = ["cancelled"]; s["launch_jobs"]["ci.yml"][0].update(conclusion="cancelled", said="The job has exceeded the maximum execution time of 1h30m0s")'
+follow "a job that hung until its time limit is a red" 1 "--explain 900" --ref wip/x
+
 begin 's["refs"]["wip/x"] = B'
 follow "a branch that moved" 2 "wip/x is at bbbbbbbb, not at aaaaaaaa" --ref wip/x
 begin ''

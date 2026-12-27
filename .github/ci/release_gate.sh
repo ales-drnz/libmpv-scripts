@@ -20,7 +20,8 @@
 #     the native tests with AddressSanitizer alone, not under memcheck nor
 #     with UndefinedBehaviorSanitizer;
 #   - every red of those runs, an earlier attempt or an older run on the same
-#     content, is explained in the register of reds: release_checks.py writes
+#     content, a partial check of that Build and the repeated tests
+#     (repeat.yml) among them, is explained in the register of reds: release_checks.py writes
 #     it. libmpv-r30 and the kit 0.9.5 went out with a defect that a test had
 #     shown and a second try had hidden.
 #
@@ -107,7 +108,12 @@ while read -r artifact run; do
   result="$(unzip -p "$tmp/result.zip" check-result.json)"
   read -r of_build of_kit complete counts of_flutter < <(jq -r \
     '"\(.build_run) \(.kit_sha // "unknown") \(.complete) \(.counts_for_release) \(.flutter // "unknown")"' <<<"$result")
-  [[ "$of_build" == "$build" && "$complete" == true ]] || continue
+  [[ "$of_build" == "$build" ]] || continue
+  if [[ "$complete" != true ]]; then
+    # It does not count, but its reds do.
+    if [[ "$of_kit" != unknown ]] && same "$of_kit"; then older+=("$repo $run"); fi
+    continue
+  fi
   if [[ "$of_kit" == unknown ]] || ! same "$of_kit"; then
     others+="  run $run, kit ${of_kit:0:8}"$'\n'
     continue
@@ -192,32 +198,45 @@ done
 # ── The checks of this repository ──────────────────────────────────────────
 
 source_sha="$(gh api "repos/$repo/actions/runs/$build" --jq .head_sha)"
-checks="$(gh api "repos/$repo/actions/workflows/checks.yml/runs?head_sha=$source_sha&event=push&per_page=100" \
-  --jq '.workflow_runs | sort_by(.id) | last // empty | .id')"
+checks="$(gh api "repos/$repo/actions/workflows/checks.yml/runs?head_sha=$source_sha&per_page=100" \
+  --jq "[.workflow_runs[] | $by_us] | sort_by(.id) | last // empty | .id")"
 if [[ -z "$checks" ]]; then
-  lacks "Checks never ran at ${source_sha:0:8}, the commit of Build $build: push it to a wip/ branch."
+  lacks "Checks never ran at ${source_sha:0:8}, the commit of Build $build: push it to a wip/ branch, or gh workflow run checks.yml -R $repo --ref <branch at that commit>"
 else
   verdict "Checks at ${source_sha:0:8}" "$repo" "$checks"
 fi
 
 # ── The reds on the way ────────────────────────────────────────────────────
 
+repeated="$(gh api "repos/$kit_repo/actions/workflows/repeat.yml/runs?per_page=100" \
+  --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')"
+while read -r run head; do
+  [[ -n "$run" ]] && same "$head" && older+=("$kit_repo $run")
+done <<<"$repeated"
+
 # Every job that failed in an attempt of a run that counts, or in an older
-# run on the same content. The analysis on the Flutter of the day only tells
+# run on the same content. One that reached its time limit ends as cancelled,
+# like one that a newer run stopped: its annotation tells them apart. The analysis on the Flutter of the day only tells
 # what is coming, and never fails its run.
 while read -r of run; do
   [[ -n "$run" ]] || continue
-  while IFS=$'\t' read -r job attempt what; do
+  # In a variable: a call that fails inside <(...) reads as no job at all.
+  jobs="$(gh api --paginate "repos/$of/actions/runs/$run/jobs?filter=all&per_page=100" \
+    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
+          | select(.name | test("Flutter latest") | not) | "\(.id)\t\(.run_attempt)\t\(.conclusion)\t\(.name)"')"
+  while IFS=$'\t' read -r job attempt how what; do
     [[ -n "$job" ]] || continue
+    if [[ "$how" == cancelled ]]; then
+      said="$(gh api "repos/$of/check-runs/$job/annotations" --jq '.[].message')"
+      [[ "$said" == *"exceeded the maximum execution time"* ]] || continue
+    fi
     why="$(awk -F'\t' -v job="$job" '$1 == job { print $2 ": " $3; exit }' "$reds" 2> /dev/null || true)"
     if [[ -n "$why" ]]; then
       echo "Red before, explained: $what, attempt $attempt of run $run: $why"
     else
       lacks "Red before, not explained: $what, attempt $attempt of https://github.com/$of/actions/runs/$run/job/$job. Read it, then: .github/ci/release_checks.py --explain $job \"<why>\""
     fi
-  done < <(gh api --paginate "repos/$of/actions/runs/$run/jobs?filter=all&per_page=100" \
-    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
-          | select(.name | test("Flutter latest") | not) | "\(.id)\t\(.run_attempt)\t\(.name)"')
+  done <<<"$jobs"
 done < <(printf '%s\n' "${counted[@]+"${counted[@]}"}" "${older[@]+"${older[@]}"}" | sort -u)
 
 if ((missing)); then

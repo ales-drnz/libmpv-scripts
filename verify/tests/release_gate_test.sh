@@ -54,8 +54,8 @@ def ci(id, commit, conclusion='success', full=True, build='77', lock='x', **more
     artifact(KIT, id, f'ci-lock-{lock}')
 def system(id, name, commit, conclusion='success', build='77', **more):
     run(id, KIT, name + '.yml', commit, conclusion, f'{name}, Build {build}', **more)
-def job(id, run, name, conclusion='failure', attempt=1):
-    s['jobs'].append({'id': id, 'run': run, 'name': name, 'conclusion': conclusion, 'run_attempt': attempt})
+def job(id, run, name, conclusion='failure', attempt=1, said=''):
+    s['jobs'].append({'id': id, 'run': run, 'name': name, 'conclusion': conclusion, 'run_attempt': attempt, 'said': said})
 def drop(*ids):
     s['runs'] = [r for r in s['runs'] if r['id'] not in ids]
     s['artifacts'] = [a for a in s['artifacts'] if a['run'] not in ids]
@@ -149,7 +149,17 @@ gate "Checks never ran on the commit of the Build" 1 "Checks never ran at eeeeee
 gate "Checks is red" 1 "Checks at eeeeeeee is not green (failure)" 'on(A); run(79, SCRIPTS, "checks.yml", S, "failure", event="push")'
 gate "Checks still runs" 3 "Checks at eeeeeeee still runs" 'on(A); drop(78); run(78, SCRIPTS, "checks.yml", S, None, event="push")'
 
+gate "Checks started by hand" 0 "Checks at eeeeeeee: green" 'on(A); drop(78); run(78, SCRIPTS, "checks.yml", S)'
+gate "a red Checks started by hand after a green one" 1 "Checks at eeeeeeee is not green (failure)" 'on(A); run(79, SCRIPTS, "checks.yml", S, "failure")'
+
 # ── The reds on the way ──
+gate "the jobs of a run do not come" 1 "Bad Gateway" 'on(A); s["no_jobs"] = [2]'
+gate "a job that hung until its time limit" 1 "not explained: Test (macOS 1/2)" 'on(A); job(903, 2, "Test (macOS 1/2)", "cancelled", said="The job has exceeded the maximum execution time of 1h30m0s")'
+gate "a job that a newer run cancelled" 0 "green" 'on(A); job(904, 2, "Test (macOS 1/2)", "cancelled", said="Canceling since a higher priority waiting request exists")'
+gate "a red of a partial check on the same Build" 1 "not explained: Emulator" 'on(A); check(20, A, False, "failure", complete=False); job(905, 20, "Emulator")'
+gate "a red of a partial check on other code" 0 "green" 'on(A); check(20, B, False, "failure", complete=False); job(905, 20, "Emulator")'
+gate "a red of the repeated tests" 1 "not explained: Repeat (macos-26, 1)" 'on(A); run(30, KIT, "repeat.yml", D, "failure"); job(906, 30, "Repeat (macos-26, 1)")'
+gate "a red of the repeated tests on other code" 0 "green" 'on(A); run(30, KIT, "repeat.yml", B, "failure"); job(906, 30, "Repeat (macos-26, 1)")'
 gate "a red of a first attempt" 1 "Red before, not explained: Test (Windows), attempt 1" 'on(A); job(900, 2, "Test (Windows)")'
 gate "a red of an older run on the same content" 1 "not explained: Test (macOS 1/2)" 'on(A); ci(1, D, "failure"); job(901, 1, "Test (macOS 1/2)")'
 gate "the analysis on the Flutter of the day" 0 "green" 'on(A); job(902, 2, "Analyze (Flutter latest)")'
