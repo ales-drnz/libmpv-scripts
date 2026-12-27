@@ -17,7 +17,12 @@ The state holds:
   on_rerun   {'*': [{job: conclusion}, ...]}: what each new attempt gives
   down       true when GitHub does not answer
 """
-import hashlib, json, os, re, subprocess, sys
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
 from urllib.parse import parse_qs, urlsplit
 
 path = os.environ['FAKE_GH']

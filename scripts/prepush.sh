@@ -37,7 +37,8 @@ else
 fi
 git rev-list "$range" > /dev/null || exit 2
 logs="$(mktemp -d)"
-trap 'rm -rf "$logs"' EXIT
+keep=0
+on_exit '((keep)) || rm -rf "$logs"'
 echo "Checking $range ($(git rev-list --count "$range") commits)"
 
 check() { # name, command...
@@ -46,6 +47,9 @@ check() { # name, command...
   file="$logs/$(tr -c 'A-Za-z0-9\n' _ <<<"$name")"
   if ("$@") > "$file" 2>&1; then
     echo "  ok    $name ($((SECONDS - began)) s)"
+  elif [[ "$name" == *'(warnings)' ]]; then
+    echo "  warn  $name ($((SECONDS - began)) s): $(grep -cE '^ *--> |\((warning|error)\)' "$file") to look at, $file"
+    keep=1
   else
     echo "  RED   $name ($((SECONDS - began)) s)"
     mv "$file" "$file.red"
@@ -68,7 +72,9 @@ in_container() {
 }
 shell_check() { git ls-files -z '*.sh' build | xargs -0 docker run --rm -v "$PWD:$PWD:ro" -w "$PWD" "$image" shellcheck -S warning; }
 verify_tests() {
-  # The ones of the TUI job of Checks, four at a time.
+  # The ones of the TUI job of Checks, four at a time, without what
+  # _helpers.sh exported here.
+  unset SOURCES_FETCHED
   sed -nE 's/^        run: ((bash|python3 -B) verify\/tests\/[a-z0-9_\/]+\.(sh|py))$/\1/p' .github/workflows/checks.yml |
     xargs -P 4 -I{} bash -c 'out="$({} 2>&1)" || { echo "== {}"; echo "$out"; exit 1; }'
 }
@@ -93,8 +99,9 @@ if ! docker image inspect "$image" > /dev/null 2>&1; then
 fi
 
 check "Names the LGPL build refuses" names
-check "ruff" ruff_check
-check "shellcheck" shell_check
+# Warnings in Checks too.
+check "ruff (warnings)" ruff_check
+check "shellcheck (warnings)" shell_check
 check "verify/tests" verify_tests
 ! git diff --name-only "${range/../...}" | grep -q '^tui/' || check "TUI" tui
 if ((native)); then
