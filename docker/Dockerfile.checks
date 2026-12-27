@@ -1,0 +1,13 @@
+# Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+# All rights reserved.
+# Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+
+# The runner of the native tests of Checks, for prepush.sh: Ubuntu 24.04,
+# whose FFmpeg 6.1 has shown defects that a newer one hides, with the
+# packages of .github/ci/native_packages.txt. The context is .github/ci.
+FROM ubuntu:24.04
+COPY native_packages.txt /tmp/
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev make python3 python3-venv \
+      shellcheck util-linux $(cat /tmp/native_packages.txt) \
+ && rm -rf /var/lib/apt/lists/*
