@@ -8,10 +8,13 @@
 **Changed**
 - The waveform, the loudness scan, the output samples and the filter taps belong to each mpv core, where all the cores of a process shared one.
 - The libraries say `mpv v0.42.0+r35`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r34.
+- The web module makes and destroys a core on a thread of its own with `mak_web_call()`, so its ABI is 4.
 - The memcheck job runs in four parts, and the checks of a release start with one command.
 
 **Fixed**
 - The waveform and the loudness of AC-3 and E-AC-3 files no longer count the dynamic range compression, which playback leaves out.
+- In the browser, a new core no longer freezes the page when every worker is busy.
+- The check before a release reads the jobs that hung, and the failures of earlier runs on the same content.
 
 ## [0.5.4] - 27-12-2026
 
