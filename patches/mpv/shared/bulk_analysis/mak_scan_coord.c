@@ -21,14 +21,14 @@ int mak_scan_interrupt_cb(void *opaque)
     return !mak_analysis_live(opaque);
 }
 
-/* The audio stream of [fmt] the player plays ([t], see scan_track_of): the
+/* The audio stream of [fmt] the player plays ([t], see mak_scan_track_of): the
  * same stream index when mpv opened the source with lavf, the same track
  * number with mpv's own Matroska demuxer (lavf numbers Matroska streams by
  * it), else the same position among the audio streams. The first audio
  * stream when none matches, or when the player plays none. -1 without
  * audio. */
-static int pick_audio_stream(const AVFormatContext *fmt,
-                             const struct mak_scan_track *t)
+int mak_scan_pick_stream(const AVFormatContext *fmt,
+                         const struct mak_scan_track *t)
 {
     int first = -1, nth = -1, ordinal = 0;
     for (unsigned i = 0; i < fmt->nb_streams; i++) {
@@ -49,7 +49,7 @@ static int pick_audio_stream(const AVFormatContext *fmt,
 
 /* Whether lavf's demuxer [name] (a comma list such as "mov,mp4,m4a,...")
  * seeks to a sample-exact position with sample-exact timestamps. */
-static bool mak_exact_seek_format(const char *name)
+bool mak_scan_exact_seek_format(const char *name)
 {
     static const char *const exact[] = {
         "flac", "wav", "w64", "aiff", "mov", "mp4", "ogg", "wv", "tta",
@@ -68,7 +68,7 @@ static bool mak_exact_seek_format(const char *name)
 
 /* Whether a later worker decodes [id] like a sequential decode once its
  * pre-roll is behind it, with frames the container indexes one by one. */
-static bool mak_exact_seek_codec(enum AVCodecID id)
+bool mak_scan_exact_seek_codec(enum AVCodecID id)
 {
     if (id >= AV_CODEC_ID_PCM_S16LE && id < AV_CODEC_ID_ADPCM_IMA_QT)
         return true;   /* PCM */
@@ -85,6 +85,23 @@ static bool mak_exact_seek_codec(enum AVCodecID id)
     default:
         return false;
     }
+}
+
+/* Whether [fmt] is a complete, randomly seekable file. An adaptive or
+ * segmented stream (DASH, HLS: a Plex or Jellyfin transcode), a live source
+ * and an input that cannot seek are not:
+ *   - the demuxer NAME is the reliable DASH/HLS discriminator (those
+ *     report "seekable" within segments, so seekability alone is not
+ *     enough; a live DASH doesn't even set AVFMTCTX_UNSEEKABLE);
+ *   - AVFMTCTX_UNSEEKABLE / a non-seekable AVIO catches live / pipe. */
+bool mak_scan_is_file(const AVFormatContext *fmt)
+{
+    const char *name = fmt->iformat && fmt->iformat->name
+                     ? fmt->iformat->name : "";
+    return !strstr(name, "dash") && !strstr(name, "hls") &&
+           !strstr(name, "applehttp") &&
+           !(fmt->ctx_flags & AVFMTCTX_UNSEEKABLE) &&
+           !(fmt->pb && !(fmt->pb->seekable & AVIO_SEEKABLE_NORMAL));
 }
 
 MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
@@ -155,7 +172,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     }
     if (avformat_find_stream_info(probe_fmt, NULL) < 0)       goto fail;
 
-    audio_idx = pick_audio_stream(probe_fmt, &track);
+    audio_idx = mak_scan_pick_stream(probe_fmt, &track);
     if (audio_idx < 0) goto fail;
 
     AVStream *st = probe_fmt->streams[audio_idx];
@@ -188,24 +205,9 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     if (duration_us > max_us) too_long = true;
 
     /* ── Classify the source (fully automatic, no caller hint) ──────────
-     * Bulk parallel decode needs a complete, randomly seekable file. An
-     * adaptive/segmented stream (DASH/HLS — a Plex/Jellyfin transcode), a
-     * live source, or a non-seekable input cannot be bulk-decoded. mpv's
-     * libav probe gives us everything:
-     *   - the demuxer NAME is the reliable DASH/HLS discriminator (those
-     *     report "seekable" within segments, so seekability alone is not
-     *     enough; a live DASH doesn't even set AVFMTCTX_UNSEEKABLE);
-     *   - AVFMTCTX_UNSEEKABLE / a non-seekable AVIO catches live / pipe.
-     * Those go PROGRESSIVE — grown from playback by the af-tap — using
+     * Bulk parallel decode needs a complete, randomly seekable file
+     * (mak_scan_is_file). The others go PROGRESSIVE — grown from playback by the af-tap — using
      * mpv's duration as the axis (no duration ⇒ FAILED, no axis). */
-    const char *fmt_name = (probe_fmt->iformat && probe_fmt->iformat->name)
-                           ? probe_fmt->iformat->name : "";
-    bool is_adaptive = strstr(fmt_name, "dash") ||
-                       strstr(fmt_name, "hls")  ||
-                       strstr(fmt_name, "applehttp");
-    bool unseekable  = (probe_fmt->ctx_flags & AVFMTCTX_UNSEEKABLE) ||
-                       (probe_fmt->pb &&
-                        !(probe_fmt->pb->seekable & AVIO_SEEKABLE_NORMAL));
     const char *scheme_sep = strstr(url, "://");
     /* A descriptor source reads a local file, like a path. */
     bool is_network  = scheme_sep != NULL && fd < 0;
@@ -221,7 +223,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
                        mak_scan_scheme_is(url, scheme_sep, "smb2") ||
                        mak_scan_scheme_is(url, scheme_sep, "file");
 
-    if (is_adaptive || unseekable) {
+    if (!mak_scan_is_file(probe_fmt)) {
         /* A length past the bound has no axis: arm_progressive fails it. */
         double eff_dur = dur_secs > 0 ? dur_secs
                        : too_long ? 2.0 * MAK_WAVEFORM_FED_MAX_SECS
@@ -263,8 +265,8 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
      * seeks by byte), and ADPCM keeps a predictor from the blocks before
      * (IMA in QuickTime only resets it on a large jump), so no pre-roll
      * makes a later worker decode the same samples. */
-    bool exact_seek = mak_exact_seek_format(fmt_name) &&
-                      mak_exact_seek_codec(st->codecpar->codec_id) &&
+    bool exact_seek = mak_scan_exact_seek_format(probe_fmt->iformat->name) &&
+                      mak_scan_exact_seek_codec(st->codecpar->codec_id) &&
                       st->time_base.num > 0 &&
                       (int64_t)st->time_base.num * sample_rate <=
                           (int64_t)st->time_base.den;

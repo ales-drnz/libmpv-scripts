@@ -162,18 +162,17 @@ int mak_scan_open_source(AVFormatContext **fmt, const char *url, int fd,
     return ret;
 }
 
-AVCodecContext *mak_scan_open_decoder(struct mak_analysis *an,
-                                      const AVCodecParameters *par)
+AVCodecContext *mak_scan_open_decoder(float ac3drc,
+                                      const AVCodecParameters *par,
+                                      AVRational tb)
 {
     const AVCodec *codec = avcodec_find_decoder(par->codec_id);
     AVCodecContext *dec = codec ? avcodec_alloc_context3(codec) : NULL;
     if (!dec)
         return NULL;
     /* As ad_lavc.c does: libavcodec's own default is 1. */
-    av_opt_set_double(dec, "drc_scale", an->ac3drc, AV_OPT_SEARCH_CHILDREN);
-    /* No pkt_timebase: with it libavcodec moves the first frame's timestamp
-     * past the samples it skips (an MP3's encoder delay), and the envelope
-     * would start that much later. */
+    av_opt_set_double(dec, "drc_scale", ac3drc, AV_OPT_SEARCH_CHILDREN);
+    dec->pkt_timebase = tb;
     dec->thread_count = 1;
     if (avcodec_parameters_to_context(dec, par) < 0 ||
         avcodec_open2(dec, codec, NULL) < 0)

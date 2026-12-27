@@ -31,7 +31,7 @@
 
 #include "audio/mak_analysis.h"
 #include "audio/mak_feed.h"
-#include "audio/mak_scan.h"
+#include "audio/mak_scan_internal.h"
 #include "audio/mak_wave_fold.h"
 #include "audio/mak_waveform.h"
 #if __has_include("audio/mak_loudness.h")
@@ -293,7 +293,7 @@ static MP_THREAD_VOID feed_main(void *p)
     bool reopen = false;
     bool closed = false;
 
-    d.dec = mak_scan_open_decoder(a->an, a->par);
+    d.dec = mak_scan_open_decoder(a->an->ac3drc, a->par, (AVRational){0});
     d.pkt = av_packet_alloc();
     d.frame = av_frame_alloc();
     if (!d.dec || !d.pkt || !d.frame)

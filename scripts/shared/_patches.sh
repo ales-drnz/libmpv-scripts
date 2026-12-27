@@ -234,6 +234,8 @@ apply_mpv_patches_common() {
   # patch's output and the scan rides the same decode pass), so it is
   # skipped — with a warning — when bulk_analysis is disabled.
   if patch_on bulk_analysis; then
+    # Part of bulk_analysis, on its functions: the exact reads of a track.
+    python3 "$LIBMPV_SCRIPTS_ROOT/patches/mpv/shared/patch_track_reader.py" "$mpv_dir"
     _mpv_patch loudness_scan    patch_loudness_scan.py      "$mpv_dir"
   elif patch_on loudness_scan; then
     warn "Skipping loudness_scan: it requires bulk_analysis (disabled)"

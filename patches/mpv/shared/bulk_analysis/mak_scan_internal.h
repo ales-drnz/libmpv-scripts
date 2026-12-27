@@ -171,8 +171,23 @@ int mak_scan_open_source(AVFormatContext **fmt, const char *url, int fd,
 MP_THREAD_VOID mak_scan_worker_thread(void *p);
 int mak_scan_interrupt_cb(void *opaque);
 MP_THREAD_VOID mak_scan_coordinator_thread(void *p);
+/* The decoder of [par], open, or NULL: the one way every analysis opens it,
+ * so that all of them measure what the player plays. With the time base
+ * [tb] libavcodec moves the timestamp of the first frame past the samples it
+ * skips (an MP3's encoder delay). The scan gives none, {0}: its envelope
+ * would start that much later. */
+AVCodecContext *mak_scan_open_decoder(float ac3drc,
+                                      const AVCodecParameters *par,
+                                      AVRational tb);
 /* Settles [an] as failed, the loudness scan with it. */
 void mak_scan_failed(struct mak_analysis *an);
+/* What tells the sources apart (mak_scan_coord.c), for the reader of a track
+ * (mak_reader.c) too. */
+int mak_scan_pick_stream(const AVFormatContext *fmt,
+                         const struct mak_scan_track *t);
+bool mak_scan_is_file(const AVFormatContext *fmt);
+bool mak_scan_exact_seek_format(const char *name);
+bool mak_scan_exact_seek_codec(enum AVCodecID id);
 /* Whether the scheme of [url], the text before [sep], is [want]. */
 bool mak_scan_scheme_is(const char *url, const char *sep, const char *want);
 /* The descriptors of fd:// files (mak_scan_fd.c). */

@@ -99,12 +99,8 @@ void mak_scan_file_closed(struct mpv_global *global, struct demuxer *demuxer)
 
 /* ─── public entry point ─────────────────────────────────────────── */
 
-/* Fills [t] with what identifies [audio] among the streams of [demuxer]
- * (see struct mak_scan_track). Returns false when [audio] is not one of
- * them: a track of another source, an external audio file, that a re-open
- * of the main URL does not carry. Core thread. */
-static bool scan_track_of(struct demuxer *demuxer, struct sh_stream *audio,
-                          struct mak_scan_track *t)
+bool mak_scan_track_of(struct demuxer *demuxer, struct sh_stream *audio,
+                       struct mak_scan_track *t)
 {
     *t = (struct mak_scan_track){
         .lavf_index = -1, .mkv_id = -1, .ordinal = -1,
@@ -192,7 +188,7 @@ static bool scan_still_ready(struct mak_core *core,
  * the name of the option. */
 extern const struct m_sub_options ad_lavc_conf;
 
-static float player_ac3drc(struct mpv_global *global)
+float mak_scan_ac3drc(struct mpv_global *global)
 {
     float scale = 0;
     char *opts = mp_get_config_group(NULL, global, &ad_lavc_conf);
@@ -249,7 +245,7 @@ static void scan_start(const char *url, double duration_secs,
      * for an external track (the result of another source) nor a
      * descriptor (its number names whatever file it holds now). */
     struct mak_scan_track key_track;
-    bool reusable = scan_track_of(demuxer, audio, &key_track) &&
+    bool reusable = mak_scan_track_of(demuxer, audio, &key_track) &&
                     !mak_scan_fd_num(url);
     struct mak_scan_key key = {
         .url = (char *)url, .duration = duration_secs, .hint = duration_hint,
@@ -270,7 +266,7 @@ static void scan_start(const char *url, double duration_secs,
         an->key = key;
         an->key.url = strdup(url);   /* NULL: the next start scans */
     }
-    an->ac3drc = player_ac3drc(global);
+    an->ac3drc = mak_scan_ac3drc(global);
 
     /* The length an axis grown from playback is laid on. A stream that opened
      * with none has none now either: what mpv says once it plays is the last
@@ -302,7 +298,7 @@ static void scan_start(const char *url, double duration_secs,
      * refuses a stream of another demuxer. The waveform grows from playback
      * like a stream's, and the loudness scan reports unavailable. */
     struct mak_scan_track track;
-    if (!scan_track_of(demuxer, audio, &track)) {
+    if (!mak_scan_track_of(demuxer, audio, &track)) {
         if (log)
             mp_verbose(log, "analysis: external audio track, the waveform "
                        "grows from playback\n");

@@ -176,6 +176,55 @@ if [[ ! -f "$d/drc.mka" ]]; then
   for f in plain drc; do ff -f ac3 -i "$d/$f.ac3" -c copy "$d/$f.mka"; done
 fi
 
+# Exact reads (track_reader_test): one signal that never repeats, in each
+# format, and beside each file its samples as the ffmpeg tool decodes them
+# from the start (.f32), the reference.
+d="$D/reader"; mkdir -p "$d"
+if [[ ! -f "$d/done" ]]; then
+  signal() { ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.6:seed=7:sample_rate=44100:duration=$1" \
+    -f lavfi -i "aevalsrc=0.3*sin(2*PI*(200+90*t)*t)|0.3*sin(2*PI*(3000-70*t)*t):sample_rate=44100:duration=$1" \
+    -filter_complex "[0]aformat=channel_layouts=stereo[n];[n][1]amix=inputs=2:normalize=0" "${@:2}"; }
+  signal 24 "$d/long.wav"; signal 7 "$d/wav.wav"
+  ff -i "$d/long.wav" -c:a flac "$d/flac.flac"
+  ff -i "$d/long.wav" -c:a libmp3lame -b:a 128k "$d/mp3.mp3"
+  ff -i "$d/long.wav" -ar 24000 -c:a libmp3lame -b:a 8k "$d/mp3low.mp3"
+  ff -i "$d/mp3.mp3" -c:a copy "$d/mp3mp4.mp4"
+  ff -i "$d/wav.wav" -c:a alac "$d/alac.m4a"
+  ff -i "$d/wav.wav" -c:a wavpack "$d/wavpack.wv"
+  ff -i "$d/wav.wav" -c:a tta "$d/tta.tta"
+  ff -i "$d/wav.wav" -c:a aac -b:a 48k "$d/aac.m4a"
+  ff -ss 1.5 -i "$d/aac.m4a" -c copy "$d/aaccut.m4a"
+  ff -i "$d/wav.wav" -ar 48000 -c:a ac3 -b:a 192k "$d/ac3.mka"
+  ff -i "$d/wav.wav" -c:a libopus -b:a 64k "$d/opus.opus"
+  ff -i "$d/wav.wav" -c:a libvorbis -q:a 3 "$d/vorbis.ogg"
+  ff -i "$d/wav.wav" -c:a wmav2 -b:a 128k "$d/wma.wma"
+  ff -i "$d/wav.wav" -c:a flac "$d/flacmka.mka"
+  # One file after the other, whose times start again in the middle.
+  ff -i "$d/wav.wav" -c:a libmp3lame -b:a 96k "$d/short.mp3"
+  cat "$d/mp3.mp3" "$d/short.mp3" > "$d/mp3cat.mp3"
+  cat "$d/vorbis.ogg" "$d/vorbis.ogg" > "$d/oggcat.ogg"
+  for f in "$d"/*.*; do ff -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32"; done
+  # The tag of the second MP3 is a frame that does not decode, 1152 samples
+  # of the player's clock, which the ffmpeg tool leaves out: it goes at the
+  # frame boundary 1105 samples of encoder delay before 920 frames.
+  at=$(((920 * 1152 - 1105) * 8))
+  { head -c "$at" "$d/mp3cat.f32"; head -c $((1152 * 8)) /dev/zero
+    tail -c +$((at + 1)) "$d/mp3cat.f32"; } > "$d/mp3cat.new"
+  mv "$d/mp3cat.new" "$d/mp3cat.f32"
+  # The header of two frames in the middle written over. In MP4 the frames
+  # keep their bounds and their times. In a bare MP3 the demuxer finds the
+  # next header, and joins what it lost to the frame before.
+  cp "$d/mp3mp4.mp4" "$d/broken.mp4"
+  cp "$d/mp3.mp3" "$d/brokenbare.mp3"
+  for f in "$d/broken.mp4" "$d/brokenbare.mp3"; do
+    ffprobe -v error -select_streams a:0 -show_entries packet=pos -of csv=p=0 "$f" \
+      | tr -d , | sed -n '460,461p' | while read -r at; do
+        head -c 4 /dev/zero | dd of="$f" bs=1 seek="$at" conv=notrunc status=none
+      done
+  done
+  touch "$d/done"
+fi
+
 d="$D/ebu"; mkdir -p "$d"
 # amp <dBFS>: the linear amplitude, as an expression of aevalsrc.
 amp() { echo "pow(10\\,$1/20)"; }

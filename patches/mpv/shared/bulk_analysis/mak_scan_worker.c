@@ -214,7 +214,7 @@ MP_THREAD_VOID mak_scan_worker_thread(void *p)
     if (mak_scan_open_source(&fmt, a->url, a->fd, a->net_opts) < 0) goto cleanup;
     if (avformat_find_stream_info(fmt, NULL) < 0)          goto cleanup;
 
-    dec = mak_scan_open_decoder(a->an, a->codecpar);
+    dec = mak_scan_open_decoder(a->an->ac3drc, a->codecpar, (AVRational){0});
     if (!dec) goto cleanup;
 
     /* Convert to interleaved float in the SOURCE layout, then fold to mono

@@ -96,6 +96,7 @@ SHARED = [
     'patch_prefetch.py', 'patch_audio_output_state.py',
     'patch_embedded_cover_art.py', 'patch_pcm_tap.py',
     'patch_pcm_stream.py', 'patch_bulk_analysis.py',
+    'patch_track_reader.py',
     'patch_loudness_scan.py', 'patch_filter_label_tap.py',
     'patch_chain_eof.py', 'patch_gapless_tail.py', 'patch_end_wakeup.py',
     'patch_keep_open_park.py', 'patch_entry_tail.py',

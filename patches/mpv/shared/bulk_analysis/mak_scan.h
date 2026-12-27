@@ -140,10 +140,15 @@ void mak_scan_core_release(struct mak_core *core);
 void mak_scan_thread_enter(void);
 void mak_scan_thread_leave(void);
 
-/* The decoder of [par], open, or NULL: the one way every analysis opens it,
- * so that all of them measure what the player plays. */
-struct AVCodecContext *mak_scan_open_decoder(struct mak_analysis *an,
-                                             const struct AVCodecParameters *par);
+/* The option ad-lavc-ac3drc of a player. */
+float mak_scan_ac3drc(struct mpv_global *global);
+
+/* Fills [t] with what identifies [audio] among the streams of [demuxer].
+ * Returns false when [audio] is not one of them: a track of another source,
+ * an external audio file, that a re-open of the main URL does not carry.
+ * Core thread. */
+bool mak_scan_track_of(struct demuxer *demuxer, struct sh_stream *audio,
+                       struct mak_scan_track *t);
 
 /* Re-open [url] for [an] with the coordinator, as mak_scan_start
  * does for a source it does not feed from the cache. For the cache-fed engine

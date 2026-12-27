@@ -16,12 +16,22 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "common/global.h"
 
 struct mak_pcm_tap;
 struct mak_tap_table;
 struct mak_analysis;
+struct mak_reader;
+
+/* The tracks a player holds open to read their samples (audio/mak_reader.c). */
+#define MAK_READERS 2
+struct mak_reader_slot {
+    struct mak_reader *reader;   /* one reference, or NULL: free */
+    int64_t            id;
+    bool               busy;     /* a command reads it */
+};
 
 struct mak_core {
     _Atomic(struct mak_pcm_tap *) pcm_tap;   /* audio/out/mak_pcm_tap.c */
@@ -32,6 +42,11 @@ struct mak_core {
      * which lets go of it in mak_scan_core_release (audio/mak_scan.c). */
     struct mak_analysis *analysis;           /* audio/mak_analysis.c */
     bool waveform_on, loudness_on;           /* the two -enabled properties */
+
+    /* With the core locked, by the core thread or by a command of its pool;
+     * [reader_id] is the last one given. */
+    struct mak_reader_slot readers[MAK_READERS];
+    int64_t reader_id;
 };
 
 #endif
