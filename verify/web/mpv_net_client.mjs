@@ -61,6 +61,10 @@ export async function openModule(factory, log) {
         }
         return out;
       }
+      case FMT.BYTES: {
+        const b = d.getUint32(p, true);
+        return m.HEAPU8.slice(u32(b), u32(b) + u32(b + 4));
+      }
       default: return null;
     }
   };
@@ -107,6 +111,9 @@ export async function openModule(factory, log) {
               ev.name = str(u32(data));
               ev.format = d.getInt32(data + 4, true);
               ev.value = ev.error >= 0 ? value(ev.format, d.getUint32(data + 8, true)) : null;
+              break;
+            case EV.CMD_REPLY:
+              ev.result = ev.error >= 0 && data ? node(data) : null;
               break;
             case EV.END_FILE:
               ev.reason = d.getInt32(data, true);

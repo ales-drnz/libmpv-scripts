@@ -452,7 +452,7 @@ addToLibrary({
         let until = -1;
         if (c.seekable && c.size >= 0) until = end >= 0 ? Math.min(end, c.size) : c.size;
         return MakWebio.pump(e, gen, resp.body.getReader(), metaint > 0 && icyAsked ? MakWebio.icyParser(metaint) : null,
-          off, until);
+          off, until, c.seekable && !blob && (flags & 8) !== 0);
       }
       MakWebio.fail(e, gen, 1, 0, `webio: ${url}: no request worked`);
     },
@@ -465,7 +465,7 @@ addToLibrary({
         if (off >= size) return _mak_webio_end(e.s, gen, 5, 416, 0);
         _mak_webio_response(e.s, gen, 206, size, 1, MakWebio.cstr(e.blob.type), 0, 0, 0, ms);
         const part = e.blob.slice(off, end >= 0 ? end : size);
-        return MakWebio.pump(e, gen, part.stream().getReader(), null, off, -1);
+        return MakWebio.pump(e, gen, part.stream().getReader(), null, off, -1, false);
       } catch (err) {
         if (MakWebio.live(e, gen)) MakWebio.fail(e, gen, 1, 0, `webio: ${url}: the blob cannot be read: ${err && err.message || err}`);
       }
@@ -499,10 +499,25 @@ addToLibrary({
       if (resp.body) resp.body.cancel().catch(() => {});
     },
 
+    // How long a full ring holds the connection of a reader that lets go.
+    LET_GO_MS: 3000,
+
+    // Waits for room in the ring, or for a stale request. False when letGo
+    // and there was none for LET_GO_MS.
+    async room(e, letGo) {
+      let timer;
+      const space = new Promise((resolve) => { e.waiter = () => resolve(true); });
+      if (!letGo) return space;
+      const late = new Promise((resolve) => { timer = setTimeout(resolve, MakWebio.LET_GO_MS, false); });
+      return Promise.race([space, late]).finally(() => clearTimeout(timer));
+    },
+
     // Copies the body into the ring, waiting for room when it is full. off is
     // the offset of the request, until where its body must end (-1 for
-    // anywhere): one that ends before is broken off.
-    async pump(e, gen, reader, icy, off, until) {
+    // anywhere): one that ends before is broken off. letGo: a request that
+    // waits for long is ended, since a browser has six connections for a
+    // server over HTTP/1.1; webio.c asks for the rest.
+    async pump(e, gen, reader, icy, off, until, letGo) {
       let rel = 0; // data bytes of this request so far
       const end = () => reader.cancel().catch(() => {});
       try {
@@ -525,8 +540,13 @@ addToLibrary({
               const n = _mak_webio_reserve(e.s, gen, MakWebio.scratch);
               if (n < 0) return end();
               if (n === 0) {
-                await new Promise((resolve) => { e.waiter = resolve; });
+                const room = await MakWebio.room(e, letGo);
                 if (!MakWebio.live(e, gen)) return end();
+                if (!room) {
+                  _mak_webio_end(e.s, gen, 8, 0, 0);
+                  MakWebio.stop(e);
+                  return end();
+                }
                 continue;
               }
               const k = Math.min(n, part.length - o);

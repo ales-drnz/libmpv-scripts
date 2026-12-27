@@ -154,6 +154,40 @@ export async function runNetHarness(factory, env, log) {
     check(starts.some((s) => s > 1500000 && s < 3900000), 'range_seek.range_request', `Range starts ${starts.join(',')}`);
   }, { extra: PAUSED });
 
+  // A reader nobody asks gives its connection back, a browser has six for a
+  // server, and goes on from the same byte at the next read.
+  await run('let_go', async (core) => {
+    check((await load(core, `${env.base}/media/range/long_60s.mp3?tag=lplay`)).ok, 'let_go.loaded');
+    const url = `${env.base}/media/range/long_300s.wav?tag=letgo`;
+    const added = await core.command(['loadfile', url, 'append']);
+    const open = async () => (await core.command(
+      ['mak-track-open', 'yes', added.result.playlist_entry_id, url])).result;
+    const read = async (id, first) =>
+      (await core.command(['mak-track-read', id, first, 48000])).result;
+    const idle = await open();
+    check(idle?.status === 'ok', 'let_go.opened', JSON.stringify(idle));
+    check((await read(idle.id, 0))?.status === 'ok', 'let_go.first_read');
+    // The open ends some requests on its own, the last one stays. The file is
+    // larger than what the sockets between hold.
+    const held = async () => (await tagged('letgo'))
+      .filter((e) => e.mode === 'range' && !e.ended);
+    check((await held()).length === 1, 'let_go.one_held', `${(await held()).length}`);
+    for (const until = now() + 6000; (await held()).length && now() < until;) await sleep(100);
+    check((await held()).length === 0, 'let_go.connection_closed');
+    const asked = (await tagged('letgo')).length;
+    const other = await open();
+    let wrong = 0;
+    for (let s = 1; s < 40; s++) {
+      const [a, b] = [await read(idle.id, s * 48000), await read(other.id, s * 48000)];
+      const same = a?.status === 'ok' && b?.status === 'ok' && a.data.length > 0 &&
+        a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i]);
+      if (!same) wrong++;
+    }
+    check(wrong === 0, 'let_go.samples_after', `${wrong} of 39 seconds differ`);
+    check((await tagged('letgo')).length > asked + 1, 'let_go.asked_again');
+    for (const r of [idle, other]) await core.command(['mak-track-close', r.id]);
+  }, { extra: PAUSED });
+
   // The drop cases hold the break until the file is loaded (hold=1), as a
   // network that breaks while the file plays. Chrome drops the part of a
   // broken body the page has not read yet: with the bytes and the break

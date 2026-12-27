@@ -440,7 +440,7 @@ write_web_exports() {
   {
     awk '/^EXPORTS/ {on=1; next} on && NF {print $1}' "$SCRIPT_DIR/shared/mpv.def" \
       | grep -Ev '^(mpv_render_|mpv_get_wakeup_pipe$)' | sed 's/^/_/'
-    printf '%s\n' _mak_web_abi_version _mak_web_wakeup_attach _mak_web_wakeup_detach \
+    printf '%s\n' _mak_web_abi_version _mak_web_wakeup_attach _mak_web_wakeup_detach _mak_web_call \
       _mak_web_layout _mak_wa_table_get _malloc _free
     # Streams of the webio protocols not freed yet, for the tests.
     printf '%s\n' _mak_webio_live_streams

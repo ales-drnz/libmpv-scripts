@@ -196,6 +196,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             e['aborted'] = True
             e['aborted_at'] = time.time()
             self.close_connection = True
+        e['ended'] = True
 
     def do_POST(self):
         self.media = True

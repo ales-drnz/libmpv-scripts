@@ -14,8 +14,10 @@
  *   A flag per handle keeps at most one task queued; it is cleared before
  *   the JS side drains, so a wakeup during the drain queues the next one.
  * - The layout of the client API structs on wasm32, for the JS decoder.
+ * - The calls that wait for the core, on a thread of their own.
  * - The version of what a client of the module relies on, MAK_WEB_ABI.
  */
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -30,7 +32,7 @@
  * removed or changed, the layout table below, the wakeup bridge, the API of
  * Module.makWebAudio or the makblob:// scheme. build_libmpv_web.sh writes
  * it into build_web.json, and the manifest lists it. */
-#define MAK_WEB_ABI 3
+#define MAK_WEB_ABI 4
 
 __attribute__((constructor)) static void mak_web_one_cpu(void)
 {
@@ -94,6 +96,76 @@ EMSCRIPTEN_KEEPALIVE void mak_web_wakeup_detach(struct mak_web_wakeup *w)
         w->detached = 1;
     else
         free(w);
+}
+
+/* The calls that wait for other threads of a core. A thread made while no
+ * worker of the pool is free starts only once the main thread runs its event
+ * loop, so one of these calls made there would wait for good, with the page.
+ * Each runs on a thread of its own, and Module.onMakWebCall(handle, result)
+ * says on the main thread that it ended. */
+enum mak_web_call_kind {
+    MAK_WEB_STARTED = 0,        /* the thread of the core runs: call it after
+                                 * mpv_create, before any option */
+    MAK_WEB_INITIALIZE = 1,     /* mpv_initialize; the result is its */
+    MAK_WEB_DESTROY = 2,        /* mpv_destroy of [reads], when it has one,
+                                 * then mpv_terminate_destroy */
+};
+
+struct mak_web_call {
+    int kind, result;
+    mpv_handle *handle, *reads;
+};
+
+EM_JS(void, mak_web_js_call, (mpv_handle *handle, int result), {
+    const f = Module['onMakWebCall'];
+    if (f) f(handle, result);
+});
+
+/* Main thread. */
+static void mak_web_call_main(void *arg)
+{
+    struct mak_web_call c = *(struct mak_web_call *)arg;
+    free(arg);
+    mak_web_js_call(c.handle, c.result);
+}
+
+static void *mak_web_call_thread(void *arg)
+{
+    struct mak_web_call *c = arg;
+    if (c->kind == MAK_WEB_STARTED) {
+        /* No such option: it takes the lock the thread of the core gives. */
+        mpv_set_option_string(c->handle, "", "");
+    } else if (c->kind == MAK_WEB_INITIALIZE) {
+        c->result = mpv_initialize(c->handle);
+    } else {
+        if (c->reads)
+            mpv_destroy(c->reads);
+        mpv_terminate_destroy(c->handle);
+    }
+    emscripten_proxy_async(emscripten_proxy_get_system_queue(),
+                           emscripten_main_runtime_thread_id(),
+                           mak_web_call_main, c);
+    return NULL;
+}
+
+/* Main thread. One call at a time for each handle, which nothing else uses
+ * meanwhile. Returns 0, or -1 when no thread could be made. */
+EMSCRIPTEN_KEEPALIVE int mak_web_call(int kind, mpv_handle *handle,
+                                      mpv_handle *reads)
+{
+    struct mak_web_call *c = calloc(1, sizeof(*c));
+    if (!c)
+        return -1;
+    c->kind = kind;
+    c->handle = handle;
+    c->reads = reads;
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, mak_web_call_thread, c)) {
+        free(c);
+        return -1;
+    }
+    pthread_detach(thread);
+    return 0;
 }
 
 /* MAK_WEB_ABI: a client checks it before any other call. */

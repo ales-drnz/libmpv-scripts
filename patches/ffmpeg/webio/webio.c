@@ -82,6 +82,7 @@
 #define WEBIO_F_ICY      1   /* ask for ICY metadata */
 #define WEBIO_F_ICY_CORS 2   /* ... from another origin too */
 #define WEBIO_F_BLOB     4   /* the URL is a blob: URL */
+#define WEBIO_F_LET_GO   8   /* end a request nobody reads (let_go) */
 
 /* Flags of mak_webio_response. */
 #define WEBIO_R_SEEKABLE 1
@@ -96,13 +97,14 @@
 #define WEBIO_END_NOSEEK   6 /* the server ignored Range on a seek */
 #define WEBIO_END_BLOCKED  7 /* fetch refused by the browser, the server
                               * reachable: CORS, mixed content */
+#define WEBIO_END_LET_GO   8 /* ended here: the ring was full for a while */
 
 /* patch_ffmpeg_open_errors.py defines it in libavutil/error.h. */
 #ifndef AVERROR_MAK_WEB_BLOCKED
 #define AVERROR_MAK_WEB_BLOCKED FFERRTAG(0xF8, 'W', 'B', 'K')
 #endif
 
-enum { WEBIO_CONNECTING, WEBIO_OPEN, WEBIO_EOF, WEBIO_ERROR };
+enum { WEBIO_CONNECTING, WEBIO_OPEN, WEBIO_EOF, WEBIO_ERROR, WEBIO_LET_GO };
 
 /* How long a read waits for data before it hands back EAGAIN, so that
  * retry_transfer_wrapper checks the interrupt callback (url.h asks 0.1 s). */
@@ -168,6 +170,7 @@ typedef struct WebioContext {
     int buffer_size;
     int reconnect;
     int reconnect_delay_max;
+    int let_go;
 } WebioContext;
 
 /* The JS side (scripts/web/mak_webio.js), on the net thread. */
@@ -458,6 +461,11 @@ EMSCRIPTEN_KEEPALIVE void mak_webio_end(WebioStream *s, uint32_t gen,
         s->error = AVERROR(ENOSYS);
         s->state = WEBIO_ERROR;
         break;
+    case WEBIO_END_LET_GO:
+        /* The reads go on with the ring, then ask for the rest. */
+        s->state = WEBIO_LET_GO;
+        s->want_space = 0;
+        break;
     case WEBIO_END_BLOCKED:
         /* No retry can pass: mpv tells it from the network (blocked). */
         s->error = AVERROR_MAK_WEB_BLOCKED;
@@ -698,6 +706,8 @@ static int webio_open(URLContext *h, const char *uri, int flags)
         s->flags |= WEBIO_F_ICY;
     if (c->icy_cross_origin)
         s->flags |= WEBIO_F_ICY_CORS;
+    if (c->let_go)
+        s->flags |= WEBIO_F_LET_GO;
     if (c->cookies && c->cookies[0])
         av_log(h, AV_LOG_VERBOSE, "webio: cookies are the browser's, the option is not sent\n");
     s->req_off = c->pos = c->off;
@@ -813,7 +823,7 @@ static int webio_read(URLContext *h, unsigned char *buf, int size)
 {
     WebioContext *c = h->priv_data;
     WebioStream *s = c->s;
-    int n, wake = 0, again = 0;
+    int n, wake = 0, again = 0, resume = 0;
 
     pthread_mutex_lock(&s->lock);
     uint32_t avail = s->wpos - s->rpos;
@@ -838,6 +848,9 @@ static int webio_read(URLContext *h, unsigned char *buf, int size)
         }
     } else if (s->state == WEBIO_EOF) {
         n = AVERROR_EOF;
+    } else if (s->state == WEBIO_LET_GO) {
+        resume = 1;
+        n = AVERROR(EAGAIN);
     } else if (s->state == WEBIO_ERROR) {
         /* A seekable body that broke off: ask again from the break, as
          * http.c does with reconnect (mpv sets it). */
@@ -863,6 +876,10 @@ static int webio_read(URLContext *h, unsigned char *buf, int size)
         log_error(h, c, s);
     pthread_mutex_unlock(&s->lock);
 
+    if (resume) {
+        int64_t r = c->reconnect ? reconnect(h, c) : restart(h, c, c->pos);
+        return r < 0 ? (int)r : n;
+    }
     if (again) {
         c->reconnects++;
         int r = reconnect(h, c);
@@ -965,6 +982,7 @@ static const AVOption webio_options[] = {
     { "end_offset", "try to limit the request to bytes preceding this offset", OFFSET(end_off), AV_OPT_TYPE_INT64, { .i64 = 0 }, 0, INT64_MAX, D },
     { "reconnect", "ask again from the break when a seekable body breaks off", OFFSET(reconnect), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
     { "reconnect_delay_max", "max reconnect delay in seconds after which to give up", OFFSET(reconnect_delay_max), AV_OPT_TYPE_INT, { .i64 = 120 }, 0, UINT_MAX / 1000 / 1000, D },
+    { "let_go", "end a seekable request nobody reads for 3 seconds, and ask for the rest at the next read", OFFSET(let_go), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
     { "webio_buffer", "read-ahead ring of each stream, in bytes", OFFSET(buffer_size), AV_OPT_TYPE_INT, { .i64 = 1 << 20 }, 1 << 16, 1 << 26, D },
     { NULL }
 };
