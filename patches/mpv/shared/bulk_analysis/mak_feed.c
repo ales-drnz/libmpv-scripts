@@ -293,19 +293,10 @@ static MP_THREAD_VOID feed_main(void *p)
     bool reopen = false;
     bool closed = false;
 
-    const AVCodec *codec = avcodec_find_decoder(a->par->codec_id);
-    d.dec = codec ? avcodec_alloc_context3(codec) : NULL;
+    d.dec = mak_scan_open_decoder(a->an, a->par);
     d.pkt = av_packet_alloc();
     d.frame = av_frame_alloc();
-    if (!d.dec || !d.pkt || !d.frame ||
-        avcodec_parameters_to_context(d.dec, a->par) < 0)
-        goto fail;
-    /* No pkt_timebase, as in the bulk worker: with it libavcodec moves the
-     * first frame's timestamp past the samples it skips (an MP3's encoder
-     * delay), and the envelope would start that much later than the
-     * re-open's. */
-    d.dec->thread_count = 1;
-    if (avcodec_open2(d.dec, codec, NULL) < 0)
+    if (!d.dec || !d.pkt || !d.frame)
         goto fail;
 
     while (mak_analysis_live(a->an)) {

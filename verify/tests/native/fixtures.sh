@@ -166,6 +166,15 @@ fi
   -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=27" \
   -filter_complex "[1]volume=0.05[q];[0][q]concat=n=2:v=0:a=1" \
   -ac 2 -c:a libmp3lame -q:a 4 -write_xing 0 "$d/est.mp3"
+# AC-3 with a dynamic range control gain. The cutoff leaves room in the
+# frames for the eight bits of the gain (ac3_drc.py).
+# In Matroska: lavf knows a raw AC-3 file by its checksums.
+if [[ ! -f "$d/drc.mka" ]]; then
+  ff -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=10" -af volume=12dB -ac 2 \
+     -c:a ac3 -b:a 640k -cutoff 4000 "$d/plain.ac3"
+  python3 "$(dirname "${BASH_SOURCE[0]}")/ac3_drc.py" "$d/plain.ac3" "$d/drc.ac3"
+  for f in plain drc; do ff -f ac3 -i "$d/$f.ac3" -c copy "$d/$f.mka"; done
+fi
 
 d="$D/ebu"; mkdir -p "$d"
 # amp <dBFS>: the linear amplitude, as an expression of aevalsrc.

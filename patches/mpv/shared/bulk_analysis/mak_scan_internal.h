@@ -106,7 +106,6 @@ struct worker_chunk {
      * coordinator; NULL for a local path). */
     const AVDictionary *net_opts;
     int      audio_idx;
-    enum AVCodecID codec_id;
     AVCodecParameters *codecpar; /* shared, used to init each ctx */
     int      sample_rate;
     int64_t  total_samples;

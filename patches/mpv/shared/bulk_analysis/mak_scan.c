@@ -19,6 +19,8 @@
  * mpv's mp_stat on Windows, with UTF-8 paths. */
 #include <sys/stat.h>
 #include "osdep/io.h"
+#include "options/m_config.h"
+#include "options/m_option.h"
 
 /* ─── lifetime ───────────────────────────────────────────────────── */
 
@@ -186,6 +188,22 @@ static bool scan_still_ready(struct mak_core *core,
     return same;
 }
 
+/* The options of ad_lavc.c, whose struct is its own: the field is found by
+ * the name of the option. */
+extern const struct m_sub_options ad_lavc_conf;
+
+static float player_ac3drc(struct mpv_global *global)
+{
+    float scale = 0;
+    char *opts = mp_get_config_group(NULL, global, &ad_lavc_conf);
+    for (const struct m_option *o = ad_lavc_conf.opts; o->name; o++) {
+        if (!strcmp(o->name, "ac3drc"))
+            scale = *(float *)(opts + o->offset);
+    }
+    talloc_free(opts);
+    return scale;
+}
+
 static void scan_start(const char *url, double duration_secs,
                        double duration_hint,
                        const char *format_name, bool is_network,
@@ -252,6 +270,7 @@ static void scan_start(const char *url, double duration_secs,
         an->key = key;
         an->key.url = strdup(url);   /* NULL: the next start scans */
     }
+    an->ac3drc = player_ac3drc(global);
 
     /* The length an axis grown from playback is laid on. A stream that opened
      * with none has none now either: what mpv says once it plays is the last

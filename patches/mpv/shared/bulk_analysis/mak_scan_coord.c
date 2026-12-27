@@ -324,7 +324,6 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
             .fd            = fd,
             .net_opts      = net_opts,
             .audio_idx     = audio_idx,
-            .codec_id      = st->codecpar->codec_id,
             .codecpar      = codecpar_copies[w],
             .sample_rate   = sample_rate,
             .total_samples = total_samples,

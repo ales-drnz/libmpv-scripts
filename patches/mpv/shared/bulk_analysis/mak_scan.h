@@ -140,6 +140,11 @@ void mak_scan_core_release(struct mak_core *core);
 void mak_scan_thread_enter(void);
 void mak_scan_thread_leave(void);
 
+/* The decoder of [par], open, or NULL: the one way every analysis opens it,
+ * so that all of them measure what the player plays. */
+struct AVCodecContext *mak_scan_open_decoder(struct mak_analysis *an,
+                                             const struct AVCodecParameters *par);
+
 /* Re-open [url] for [an] with the coordinator, as mak_scan_start
  * does for a source it does not feed from the cache. For the cache-fed engine
  * when its pass cannot cover the file. Copies [url], [net_opts] and [track]

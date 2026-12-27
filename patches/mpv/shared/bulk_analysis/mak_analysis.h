@@ -127,6 +127,10 @@ struct mak_analysis {
     mp_mutex        loud_lock;
     struct mak_loud loud;
 
+    /* The ad-lavc-ac3drc option of the player, for mak_scan_open_decoder.
+     * Written before any thread starts. */
+    float ac3drc;
+
     struct mak_scan_key key;     /* core thread */
 };
 

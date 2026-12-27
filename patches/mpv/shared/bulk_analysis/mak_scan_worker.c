@@ -214,12 +214,8 @@ MP_THREAD_VOID mak_scan_worker_thread(void *p)
     if (mak_scan_open_source(&fmt, a->url, a->fd, a->net_opts) < 0) goto cleanup;
     if (avformat_find_stream_info(fmt, NULL) < 0)          goto cleanup;
 
-    const AVCodec *codec = avcodec_find_decoder(a->codec_id);
-    if (!codec) goto cleanup;
-    dec = avcodec_alloc_context3(codec);
+    dec = mak_scan_open_decoder(a->an, a->codecpar);
     if (!dec) goto cleanup;
-    if (avcodec_parameters_to_context(dec, a->codecpar) < 0) goto cleanup;
-    if (avcodec_open2(dec, codec, NULL) < 0) goto cleanup;
 
     /* Convert to interleaved float in the SOURCE layout, then fold to mono
      * with mak_downmix_mono: the same average the progressive af-tap path
