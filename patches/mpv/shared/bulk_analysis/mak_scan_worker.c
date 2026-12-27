@@ -71,7 +71,7 @@ static bool measure_pts_offset(AVFormatContext *fmt, AVCodecContext *dec,
      * file whose other streams come first, must not be read whole here. */
     for (int packets = 0, reads = 0;
          frames < 16 && packets < 64 && reads < 1024; reads++) {
-        if (mak_waveform_current_gen() != a->my_gen)
+        if (!mak_analysis_live(a->an))
             return false;
         int ret = av_read_frame(fmt, pkt);
         if (ret < 0)
@@ -140,7 +140,7 @@ static bool past_declared(const struct worker_chunk *a, bool anchored,
                           int64_t samples)
 {
     return anchored && samples >= a->total_samples &&
-           mak_waveform_current_gen() == a->my_gen &&
+           mak_analysis_live(a->an) &&
            !atomic_load_explicit(a->abort, memory_order_relaxed);
 }
 
@@ -168,7 +168,7 @@ static int64_t count_to_end(AVFormatContext *fmt, AVCodecContext *dec,
             return 0;
         do {
             av_packet_unref(pkt);
-            if (mak_waveform_current_gen() != a->my_gen ||
+            if (!mak_analysis_live(a->an) ||
                 atomic_load_explicit(a->abort, memory_order_relaxed))
                 return 0;
             ret = av_read_frame(fmt, pkt);
@@ -203,14 +203,14 @@ MP_THREAD_VOID mak_scan_worker_thread(void *p)
     int              ret = 0;
     int              samples_since_check = 0;
 
-    /* Same generation-abort + I/O timeout as the coordinator probe, so a
+    /* Same cancel callback + I/O timeout as the coordinator probe, so a
      * superseded or stalled worker drops its (possibly session-capped) network
-     * connection instead of blocking on it. &a->my_gen lives for the worker's
+     * connection instead of blocking on it. The analysis lives for the worker's
      * whole lifetime (the chunk outlives the thread, joined in the coordinator). */
     fmt = avformat_alloc_context();
     if (!fmt) goto cleanup;
     fmt->interrupt_callback.callback = mak_scan_interrupt_cb;
-    fmt->interrupt_callback.opaque   = &a->my_gen;
+    fmt->interrupt_callback.opaque   = a->an;
     if (mak_scan_open_source(&fmt, a->url, a->fd, a->net_opts) < 0) goto cleanup;
     if (avformat_find_stream_info(fmt, NULL) < 0)          goto cleanup;
 
@@ -302,7 +302,7 @@ reseek:
     bool    same_rate  = true;
 
     while (!draining) {
-        if (mak_waveform_current_gen() != a->my_gen ||
+        if (!mak_analysis_live(a->an) ||
             atomic_load_explicit(a->abort, memory_order_relaxed))
             goto cleanup;
 
@@ -417,8 +417,8 @@ reseek:
             mak_scrub_samples(out_buf, (size_t)converted * channels);
             mak_downmix_mono(out_buf, converted, channels, mono_buf);
             if (a->sequential) {
-                mak_waveform_fold_fed(mono_buf, converted, emitted_samples,
-                                      a->my_gen);
+                mak_waveform_fold_fed(a->an, mono_buf, converted,
+                                      emitted_samples);
                 emitted_samples += converted;
             } else {
                 process_samples(mono_buf, converted,
@@ -428,7 +428,7 @@ reseek:
             samples_since_check += converted;
             if (samples_since_check >= MAK_WAVE_CANCEL_CHECK_INTERVAL) {
                 samples_since_check = 0;
-                if (mak_waveform_current_gen() != a->my_gen ||
+                if (!mak_analysis_live(a->an) ||
                     atomic_load_explicit(a->abort, memory_order_relaxed))
                     goto cleanup;
             }

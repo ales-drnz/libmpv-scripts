@@ -22,8 +22,10 @@ static int mp_property_waveform_data(void *ctx, struct m_property *prop,
              * the demuxer seekable cache so only still-seekable bins
              * are kept. */
             struct MPContext *mpctx = ctx;
+            struct mak_analysis *an =
+                mak_analysis_current(mpctx->global->mak_core);
             double cb = -1.0, ce = -1.0;
-            if (mpctx && mpctx->demuxer) {
+            if (mpctx->demuxer) {
                 struct demux_reader_state rs;
                 demux_get_reader_state(mpctx->demuxer, &rs);
                 for (int i = 0; i < rs.num_seek_ranges; i++) {
@@ -33,9 +35,9 @@ static int mp_property_waveform_data(void *ctx, struct m_property *prop,
                         ce = rs.seek_ranges[i].end;
                 }
             }
-            mak_waveform_update_cache_range(cb, ce);
+            mak_waveform_update_cache_range(an, cb, ce);
             struct mpv_node n = {0};
-            if (mak_waveform_read(&n, arg) < 0)
+            if (mak_waveform_read(an, &n) < 0)
                 return M_PROPERTY_UNAVAILABLE;
             *(struct mpv_node *)arg = n;
             return M_PROPERTY_OK;
@@ -68,20 +70,21 @@ static int mp_property_waveform_enabled(void *ctx, struct m_property *prop,
                                         int action, void *arg)
 {
     struct MPContext *mpctx = ctx;
+    struct mak_core *core = mpctx->global->mak_core;
     switch (action) {
         case M_PROPERTY_GET_TYPE:
             *(struct m_option *)arg = (struct m_option){.type = CONF_TYPE_FLAG};
             return M_PROPERTY_OK;
         case M_PROPERTY_GET:
-            *(int *)arg = mak_waveform_is_enabled() ? 1 : 0;
+            *(int *)arg = mak_waveform_is_enabled(core) ? 1 : 0;
             return M_PROPERTY_OK;
         case M_PROPERTY_SET: {
             bool on = *(int *)arg != 0;
-            bool was_on = mak_waveform_set_enabled(on);
+            bool was_on = mak_waveform_set_enabled(core, on);
             bool start = on;
 #if MAK_WAVEFORM_SETTER_LOUDNESS
-            if (!on && was_on && mak_loudness_is_enabled() &&
-                mak_loudness_is_scanning())
+            if (!on && was_on && mak_loudness_is_enabled(core) &&
+                mak_loudness_is_scanning(mak_analysis_current(core)))
                 start = true;
 #else
             (void)was_on;

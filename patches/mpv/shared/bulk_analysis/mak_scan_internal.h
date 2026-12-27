@@ -44,6 +44,8 @@
 #include "osdep/timer.h"
 #include "stream/stream.h"
 
+#include "audio/mak_analysis.h"
+#include "audio/mak_core.h"
 #include "audio/mak_feed.h"
 #if __has_include("audio/mak_loudness.h")
 #include "audio/mak_loudness.h"
@@ -60,7 +62,7 @@
 /* ─── live incremental publish ────────────────────────────────────────
  * Cadence of the coordinator's publish loop. 100 ms ≈ 10 Hz: comfortably
  * above the wrapper's poll cadence so every poll sees fresh coverage, far
- * below a spin so the g_wave_lock churn is negligible against a multi-second
+ * below a spin so the wave_lock churn is negligible against a multi-second
  * decode. The loop also breaks as soon as every worker is done, so a short
  * track never waits a full interval. */
 #define MAK_WAVE_PUBLISH_INTERVAL_NS (100 * 1000 * 1000LL)
@@ -89,9 +91,9 @@ _Static_assert(sizeof(struct mak_wave_hw) == 64,
 /* ─── per-worker slice ────────────────────────────────────────────── */
 
 struct worker_chunk {
-    int      my_gen;
-    /* The coordinator's fail flag: stops the worker like a new generation,
-     * without superseding the current one. Outlives the worker (joined). */
+    struct mak_analysis *an;     /* the coordinator's reference */
+    /* The coordinator's fail flag: stops the worker like a cancel, without
+     * cancelling the analysis. Outlives the worker (joined). */
     const atomic_bool *abort;
     /* Points at the coordinator's per-worker high-water slot (NULL ⇒ the
      * worker does not publish live, e.g. a future caller that omits it). */
@@ -150,7 +152,7 @@ struct worker_chunk {
 
 struct coord_args {
     char  *url;          /* coordinator takes ownership */
-    int    my_gen;
+    struct mak_analysis *an; /* a reference; coordinator owns */
     double duration_secs; /* caller's (mpv's) duration — PROGRESSIVE axis */
     AVDictionary *net_opts; /* mpv's network options; coordinator owns */
     struct mak_scan_track track; /* the audio stream the player plays */
@@ -161,8 +163,8 @@ struct coord_args {
 
 /* ─── shared between the parts ───────────────────────────────────────
  * The descriptor and source helpers (mak_scan_source.c), the worker thread
- * (mak_scan_worker.c) and the coordinator's generation-abort callback, which
- * every probe of a generation polls (mak_scan_coord.c). */
+ * (mak_scan_worker.c) and the coordinator's cancel callback, which
+ * every probe polls (mak_scan_coord.c). */
 void mak_scan_close_fd(int fd);
 void mak_scan_close_source(AVFormatContext **fmt);
 int mak_scan_open_source(AVFormatContext **fmt, const char *url, int fd,
@@ -170,8 +172,8 @@ int mak_scan_open_source(AVFormatContext **fmt, const char *url, int fd,
 MP_THREAD_VOID mak_scan_worker_thread(void *p);
 int mak_scan_interrupt_cb(void *opaque);
 MP_THREAD_VOID mak_scan_coordinator_thread(void *p);
-/* Settles generation [gen] as failed, the loudness scan with it. */
-void mak_scan_failed(int gen);
+/* Settles [an] as failed, the loudness scan with it. */
+void mak_scan_failed(struct mak_analysis *an);
 /* Whether the scheme of [url], the text before [sep], is [want]. */
 bool mak_scan_scheme_is(const char *url, const char *sep, const char *want);
 /* The descriptors of fd:// files (mak_scan_fd.c). */

@@ -42,6 +42,8 @@
 #include <stdint.h>
 
 struct mpv_node;
+struct mak_analysis;   /* mak_analysis.h */
+struct mak_core;
 struct AVCodecParameters;
 struct AVFrame;
 
@@ -137,32 +139,35 @@ void mak_loud_worker_destroy(struct mak_loud_worker *w);
 void mak_loud_slice_free(struct mak_loud_slice *s);
 
 /* Merge [n] slices (any order — sorted internally by first_subblock),
- * compute integrated / LRA / peaks and publish the global result.
- * No-op (slices still freed) unless [gen] is still the live waveform
- * generation and the scan flag is on. Always consumes the slices. */
-void mak_loudness_publish(struct mak_loud_slice *slices, int n,
-                          int sample_rate, int gen);
+ * compute integrated / LRA / peaks and publish the result of [an].
+ * No-op (slices still freed) once [an] was cancelled or its loudness
+ * turned off. Always consumes the slices. */
+void mak_loudness_publish(struct mak_analysis *an,
+                          struct mak_loud_slice *slices, int n,
+                          int sample_rate);
 
-/* State transitions, all generation-checked and gated on the flag:
+/* State transitions, none once [an] was cancelled or with the flag off:
  * scanning (a bulk decode started), unavailable (source can only be
  * grown from playback — adaptive/live/non-seekable), failed. */
-void mak_loudness_mark_scanning(int gen);
-void mak_loudness_mark_unavailable(int gen);
-void mak_loudness_mark_failed(int gen);
+void mak_loudness_mark_scanning(struct mak_analysis *an);
+void mak_loudness_mark_unavailable(struct mak_analysis *an);
+void mak_loudness_mark_failed(struct mak_analysis *an);
 
-/* Clear the published result back to idle (stop / disable). */
-void mak_loudness_reset(void);
+/* The core cancelled [an] (mak_waveform_cancel_running): failed too. */
+void mak_loudness_cancelled(struct mak_analysis *an);
 
-/* The loudness-scan-enabled gate. OFF by default. Disabling clears the
- * published result; it does NOT bump the waveform generation (a
+/* The loudness-scan-enabled gate of a player. OFF by default. Disabling
+ * clears the published result; it does NOT cancel the analysis (a
  * concurrent waveform-only scan keeps running). Returns the previous
- * value. */
-bool mak_loudness_set_enabled(bool on);
-bool mak_loudness_is_enabled(void);
+ * value. Core thread. */
+bool mak_loudness_set_enabled(struct mak_core *core, bool on);
+bool mak_loudness_is_enabled(struct mak_core *core);
+/* The same for the threads of [an]. */
+bool mak_loudness_wanted(struct mak_analysis *an);
 
 /* Whether the published state is "scanning" (a pass is in flight). */
-bool mak_loudness_is_scanning(void);
-bool mak_loudness_is_ready(void);
+bool mak_loudness_is_scanning(struct mak_analysis *an);
+bool mak_loudness_is_ready(struct mak_analysis *an);
 
 /* Builds an MPV_FORMAT_NODE_MAP:
  *   { state, integrated_lufs, lra_lu, sample_peak, true_peak,
@@ -171,6 +176,6 @@ bool mak_loudness_is_ready(void);
  * fields are meaningful only when state == "ready" (otherwise 0). `progress`
  * is the live scan fraction [0,1], meaningful while state == "scanning"
  * (1.0 at "ready", 0 otherwise). Always returns 0. */
-int mak_loudness_read(struct mpv_node *out);
+int mak_loudness_read(struct mak_analysis *an, struct mpv_node *out);
 
 #endif

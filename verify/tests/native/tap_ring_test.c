@@ -77,12 +77,11 @@ bool af_fmt_is_planar(int format) { (void)format; return false; }
 int af_fmt_from_planar(int format) { return format; }
 
 // The waveform fold of bulk_analysis, which this test does not feed.
-bool mak_waveform_wants_frames(void) { return false; }
-int mak_waveform_current_gen(void) { return 0; }
-void mak_waveform_fold_samples(const float *mono, int n, double pts_secs,
-                               int rate, int gen)
+bool mak_waveform_wants_frames(struct mak_core *c) { (void)c; return false; }
+void mak_waveform_fold_samples(struct mak_analysis *an, const float *mono,
+                               int n, double pts_secs, int rate)
 {
-    (void)mono; (void)n; (void)pts_secs; (void)rate; (void)gen;
+    (void)an; (void)mono; (void)n; (void)pts_secs; (void)rate;
 }
 
 static struct mp_aframe *frame(int rate, int channels, int size, double pts)

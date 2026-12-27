@@ -12,7 +12,7 @@
  *     waveform product's PROGRESSIVE / ROLLING strategy (grown by the af-tap).
  *
  * The engine owns the threading, decode, source classification, and the
- * generation/cancellation lifecycle. It is product-agnostic in spirit: the
+ * cancellation of an analysis. It is product-agnostic in spirit: the
  * waveform STATE lives in mak_waveform.c (which the engine calls through the
  * "scan-engine interface" in mak_waveform.h), and the loudness accumulator is
  * woven into the worker/coordinator here by patch_loudness_scan.py (optional —
@@ -54,8 +54,8 @@ static inline double mak_scan_axis_secs(int64_t samples, int rate)
 }
 
 /* Begin analysis for the just-loaded file. No-op if neither the waveform nor
- * the loudness gate is set, or if [url] is null/empty. Bumps the generation
- * counter so any in-flight coordinator/workers self-cancel.
+ * the loudness gate is set, or if [url] is null/empty. Cancels the
+ * analysis before it, whose coordinator and workers then stop.
  *
  * Classification uses what mpv ALREADY knows (passed in by the caller) so a
  * network adaptive source is never re-opened here. Re-opening a Jellyfin/Plex
@@ -110,6 +110,8 @@ struct mpv_global;
 struct mp_log;
 struct demuxer;
 struct sh_stream;
+struct mak_analysis;
+struct mak_core;
 void mak_scan_start(const char *url, double duration_secs,
                     double duration_hint,
                     const char *format_name, bool is_network,
@@ -119,31 +121,31 @@ void mak_scan_start(const char *url, double duration_secs,
 
 /* The loaded file is closing (stop, the next file, an error, the end of the
  * playlist), called by the core before the demuxer goes. An analysis still
- * running for it stops: its threads exit at their next generation check (a
+ * running for it stops: its threads exit at their next cancel check (a
  * 4096-sample budget, or the interrupt callback of a blocked read), and the
  * waveform and the loudness scan turn failed, as when a cache-fed pass loses
  * its demuxer. A finished result stays. The descriptor an fd://N file of
  * [demuxer] keeps is closed. Core thread. */
-void mak_scan_file_closed(struct demuxer *demuxer);
+void mak_scan_file_closed(struct mpv_global *global, struct demuxer *demuxer);
 
 /* Core lifetime bracket, called from mp_create / mp_destroy. When the last
  * core goes away, the in-flight analysis is cancelled and its detached
  * threads are drained (bounded), so none outlives the libav and TLS state
  * that process teardown frees. */
 void mak_scan_core_acquire(void);
-void mak_scan_core_release(void);
+void mak_scan_core_release(struct mak_core *core);
 
 /* Count an analysis thread started outside this file (the cache-fed engine)
  * in the drain above. Leave is its last touch of shared state. */
 void mak_scan_thread_enter(void);
 void mak_scan_thread_leave(void);
 
-/* Re-open [url] for generation [gen] with the coordinator, as mak_scan_start
+/* Re-open [url] for [an] with the coordinator, as mak_scan_start
  * does for a source it does not feed from the cache. For the cache-fed engine
  * when its pass cannot cover the file. Copies [url], [net_opts] and [track]
  * (the stream to decode). */
 struct AVDictionary;
-void mak_scan_reopen(int gen, const char *url, double duration_secs,
+void mak_scan_reopen(struct mak_analysis *an, const char *url, double duration_secs,
                      const struct AVDictionary *net_opts,
                      const struct mak_scan_track *track);
 

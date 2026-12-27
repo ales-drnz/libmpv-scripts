@@ -18,8 +18,7 @@
  * track stuck in DECODING with no envelope. Returns nonzero to abort. */
 int mak_scan_interrupt_cb(void *opaque)
 {
-    int my_gen = *(int *)opaque;
-    return mak_waveform_current_gen() != my_gen;
+    return !mak_analysis_live(opaque);
 }
 
 /* The audio stream of [fmt] the player plays ([t], see scan_track_of): the
@@ -94,7 +93,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
      * the threads of the scan from the player's. */
     mp_thread_set_name("mak/scan");
     struct coord_args *args = p;
-    int    my_gen   = args->my_gen;
+    struct mak_analysis *an = args->an;
     char  *url      = args->url;
     double dur_secs = args->duration_secs;
     /* Shared read-only with the workers, freed in cleanup after they join. */
@@ -130,25 +129,25 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     uint8_t           *bins_filled = NULL;
     int                audio_idx = -1;
 
-    mak_waveform_mark_decoding(my_gen);
-    if (mak_waveform_current_gen() != my_gen) goto cleanup;
+    mak_waveform_mark_decoding(an);
+    if (!mak_analysis_live(an)) goto cleanup;
 
     /* Pre-allocate the probe context so we can install the interrupt
      * callback + an I/O timeout BEFORE the (blocking) open. The callback
-     * aborts this probe if a newer start() bumps the generation; the
+     * aborts this probe if a newer start() cancels the analysis; the
      * timeout bounds a single stalled connection. Together they stop blocked
      * probes from piling up on a session-capped transcode server (the cause
      * of the "no waveform + no artwork until restart" stall). */
     probe_fmt = avformat_alloc_context();
     if (!probe_fmt) goto fail;
     probe_fmt->interrupt_callback.callback = mak_scan_interrupt_cb;
-    probe_fmt->interrupt_callback.opaque   = &my_gen;
+    probe_fmt->interrupt_callback.opaque   = an;
     int open_ret = mak_scan_open_source(&probe_fmt, url, fd, net_opts);
     if (open_ret < 0) {
         /* Logged through FFmpeg's log, which mpv routes from any thread:
          * this detached thread may outlive the core and its log. Not for a
-         * probe a newer generation interrupted. */
-        if (mak_waveform_current_gen() == my_gen)
+         * probe a cancel interrupted. */
+        if (mak_analysis_live(an))
             av_log(NULL, AV_LOG_WARNING, "analysis: cannot open the source "
                    "(%s), the waveform and loudness scan fail\n",
                    av_err2str(open_ret));
@@ -228,9 +227,9 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
                        : too_long ? 2.0 * MAK_WAVEFORM_FED_MAX_SECS
                        : duration_us / 1e6;
         if (eff_dur > 0)
-            mak_waveform_arm_progressive(my_gen, eff_dur);
+            mak_waveform_arm_progressive(an, eff_dur);
         else
-            mak_waveform_arm_rolling(my_gen);   /* true live: cache-aligned roll */
+            mak_waveform_arm_rolling(an);   /* true live: cache-aligned roll */
         goto cleanup;
     }
     if (duration_us <= 0 || too_long) goto fail;
@@ -286,7 +285,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     if ((int64_t)bins > total_samples) bins = (int)total_samples;
     if (bins < 1) goto fail;
     if (sequential) {
-        if (!mak_waveform_arm_fed(my_gen, duration_us / 1e6, sample_rate, true))
+        if (!mak_waveform_arm_fed(an, duration_us / 1e6, sample_rate, true))
             goto fail;
     } else {
         bins_min = av_calloc(bins, sizeof(float));
@@ -318,7 +317,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
         int64_t bin_next  = ((int64_t)be * total_samples + bins - 1) / bins;
 
         chunks[w] = (struct worker_chunk){
-            .my_gen        = my_gen,
+            .an            = an,
             .abort         = &abort_workers,
             .hwslot        = &hw[w],
             .url           = url,
@@ -371,13 +370,13 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
      * join. Each worker release-stores a monotone high-water of its SEALED
      * bins; here we ACQUIRE those high-waters (and the done flags) and hand the
      * sealed prefixes to the waveform product, which copies them into a
-     * SEPARATE g_wave-owned buffer under its lock. We never alias the workers'
-     * live arrays into g_wave, so a core-thread reset can free the published
+     * SEPARATE buffer of its own under its lock. We never alias the workers'
+     * live arrays into the analysis, so a core-thread reset can free the published
      * buffer without racing a still-writing worker, and the post-join commit
      * stays the byte-for-byte authoritative final write. The ACQUIRE here
      * happens-before the product's copy (same thread), so [0,cnt) is visible. */
     for (;;) {
-        if (mak_waveform_current_gen() != my_gen) break;  /* superseded */
+        if (!mak_analysis_live(an)) break;  /* superseded */
 
         int  coverage = 0;
         bool all_done = true;
@@ -412,7 +411,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
 
         /* A sequential worker folds into the visible envelope itself. */
         if (!sequential)
-            mak_waveform_publish_partial(my_gen, bins, duration_us, spawned,
+            mak_waveform_publish_partial(an, bins, duration_us, spawned,
                                          bin_start, cnt, bins_min, bins_max,
                                          bins_sq, bins_n, filled_ptrs,
                                          coverage);
@@ -436,7 +435,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     if (audio_end > total_samples + slack) {
         rescan_secs = mak_scan_axis_secs(audio_end, sample_rate);
         if (rescan_secs <= MAK_WAVEFORM_FED_MAX_SECS) {
-            mak_waveform_drop_partial(my_gen);
+            mak_waveform_drop_partial(an);
             goto cleanup;
         }
         rescan_secs = 0;
@@ -461,7 +460,7 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     }
 
     /* Merge the disjoint per-worker fill flags into one global mask. Without
-     * it the bulk path leaves g_wave.bins_filled NULL and the reader
+     * it the bulk path leaves the bins_filled of the analysis NULL and the reader
      * fabricates "all filled", so a bin no worker ever touched (a decode gap
      * or failed sub-range that still sits inside the valid_bins high-water)
      * would render as a real silent sample instead of an unloaded baseline.
@@ -475,15 +474,15 @@ MP_THREAD_VOID mak_scan_coordinator_thread(void *p)
     }
 
     /* Commit the final envelope through the product (installs under its lock,
-     * only if we are still the current generation; takes ownership of the
+     * only if the analysis was not cancelled; takes ownership of the
      * arrays on success). */
     bool committed = sequential
-        ? mak_waveform_fed_complete(my_gen)
-        : mak_waveform_commit(my_gen, bins, duration_us,
+        ? mak_waveform_fed_complete(an)
+        : mak_waveform_commit(an, bins, duration_us,
                               bins_min, bins_max, bins_sq, bins_n,
                               bins_filled, valid_bins);
     if (committed) {
-        bins_min    = NULL;  /* ownership moved into g_wave */
+        bins_min    = NULL;  /* ownership moved to the analysis */
         bins_max    = NULL;
         bins_sq     = NULL;
         bins_n      = NULL;
@@ -498,10 +497,10 @@ fail:
     for (int w = joined; w < spawned; w++) mp_thread_join(threads[w]);
     spawned = 0;
     /* Drop any partial envelope the live publish loop attached, then mark
-     * FAILED (the partial is g_wave-owned, so the product frees it). */
-    mak_waveform_fed_abandon(my_gen);
-    mak_waveform_drop_partial(my_gen);
-    mak_waveform_mark_failed(my_gen);
+     * FAILED (the partial belongs to the analysis, which frees it). */
+    mak_waveform_fed_abandon(an);
+    mak_waveform_drop_partial(an);
+    mak_scan_failed(an);
 
 cleanup:
     for (int w = 0; w < MAK_WAVEFORM_WORKERS; w++) {
@@ -515,63 +514,65 @@ cleanup:
     if (bins_n) av_free(bins_n);
     if (bins_filled) av_free(bins_filled);
     if (probe_fmt) mak_scan_close_source(&probe_fmt);
-    if (rescan_secs > 0 && mak_waveform_current_gen() == my_gen) {
+    if (rescan_secs > 0 && mak_analysis_live(an)) {
         args = calloc(1, sizeof(*args));
         if (args) {
             /* It takes over what this pass owned, and its place in the
              * count of live coordinators. */
             *args = (struct coord_args){
-                .url = url, .my_gen = my_gen, .duration_secs = rescan_secs,
+                .url = url, .an = an, .duration_secs = rescan_secs,
                 .net_opts = net_opts, .track = track, .fd = fd,
                 .measured = true,
             };
             return mak_scan_coordinator_thread(args);
         }
-        mak_scan_failed(my_gen);
+        mak_scan_failed(an);
     }
     mak_scan_close_fd(fd);
     av_dict_free(&net_opts);
     free(url);
+    mak_analysis_unref(an);
     /* Last touch of shared state: a drain waiting on this count may let the
      * process tear libav down as soon as it reads zero. */
     mak_scan_thread_leave();
     MP_THREAD_RETURN();
 }
 
-/* Settles generation [gen] as failed, the loudness scan with it: for the
+/* Settles [an] as failed, the loudness scan with it: for the
  * failure paths of the start and the re-open, which would otherwise leave
  * the waveform on decoding and the loudness on scanning until the next
  * file. The loudness patch weaves its include in after this point, so this
  * holds with or without it. */
-void mak_scan_failed(int gen)
+void mak_scan_failed(struct mak_analysis *an)
 {
-    mak_waveform_mark_failed(gen);
+    mak_waveform_mark_failed(an);
 #if __has_include("audio/mak_loudness.h")
-    mak_loudness_mark_failed(gen);
+    mak_loudness_mark_failed(an);
 #endif
 }
 
-void mak_scan_reopen(int gen, const char *url, double duration_secs,
+void mak_scan_reopen(struct mak_analysis *an, const char *url, double duration_secs,
                      const AVDictionary *net_opts,
                      const struct mak_scan_track *track)
 {
-    if (mak_waveform_current_gen() != gen)
+    if (!mak_analysis_live(an))
         return;
     struct coord_args *args = calloc(1, sizeof(*args));
     if (!args) {
-        mak_scan_failed(gen);
+        mak_scan_failed(an);
         return;
     }
     args->url           = strdup(url);
-    args->my_gen        = gen;
+    args->an            = mak_analysis_ref(an);
     args->duration_secs = duration_secs;
     args->track         = *track;
     args->fd            = -1;   /* the cache feed takes network files only */
     if (!args->url || (net_opts && av_dict_copy(&args->net_opts, net_opts, 0) < 0)) {
         av_dict_free(&args->net_opts);
+        mak_analysis_unref(args->an);
         free(args->url);
         free(args);
-        mak_scan_failed(gen);
+        mak_scan_failed(an);
         return;
     }
     mp_thread t;
@@ -579,9 +580,10 @@ void mak_scan_reopen(int gen, const char *url, double duration_secs,
     if (mp_thread_create(&t, mak_scan_coordinator_thread, args) != 0) {
         mak_scan_thread_leave();
         av_dict_free(&args->net_opts);
+        mak_analysis_unref(args->an);
         free(args->url);
         free(args);
-        mak_scan_failed(gen);
+        mak_scan_failed(an);
         return;
     }
     mp_thread_detach(t);

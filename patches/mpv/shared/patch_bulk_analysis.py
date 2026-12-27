@@ -59,20 +59,20 @@ One coordinator + N workers. Coordinator owns the per-track
 `AVCodecParameters` snapshot, the global min/max bin arrays, and the
 join point for the workers. Workers write to disjoint slices of those
 arrays (no overlap by construction → no mutex on the hot path). Final
-commit to the visible `g_wave` state is done by the coordinator under
-`g_wave_lock`, only if the generation is still current.
+commit to the analysis (`struct mak_analysis`) is done by the coordinator
+under its `wave_lock`, only if it was not cancelled.
 
 Cancellation
 ============
 
-Detached coordinator (never joined). Each `start()` bumps a global
-generation counter, and so does the close of the file while a scan
-runs; coordinator and workers carry their own gen and:
-  - exit once it is no longer the current one: a worker within
+Detached coordinator (never joined). Each `start()` cancels the analysis
+of the same core and makes a new one, and the close of the file cancels
+one that still runs. Coordinator and workers hold their own analysis and:
+  - exit once it is cancelled: a worker within
     MAK_WAVE_CANCEL_CHECK_INTERVAL samples (4096, about 85 ms at
     48 kHz), the coordinator at its next pass of the 100 ms publish
     loop, a blocked open or read through the interrupt callback,
-  - refuse to commit the final result if their gen is stale.
+  - refuse to commit the final result once it is cancelled.
 
 This avoids blocking the mpv main thread on a still-decoding analysis
 during a track-change boundary.
@@ -108,7 +108,7 @@ has to care which path produced the envelope:
     clean pass is not possible (playback starting further in, any seek the
     cache cannot serve, an audio track switch, a cut download, the cache off
     or on disk, a file larger than the forward cache, a read-ahead that
-    stops before the end, a timeline), the generation goes to the
+    stops before the end, a timeline), the analysis goes to the
     single-worker re-open above, so the result is never partial.
 
   * **Adaptive / live source** (DASH/HLS — a Plex/Jellyfin transcode —
@@ -155,17 +155,16 @@ dependency on `patch_pcm_tap.py` (which now serves only the visualizer).
 Multi-Player note
 =================
 
-Like `pcm-tap-frame`, the bulk-analysis state is a process-wide
-singleton. With more than one Player loaded into the same process the
-LAST `loadfile` wins; every Player sees the same `waveform-data` until
-the next track-change. Pragmatic — the typical app runs one Player —
-and matches the existing tap's concurrency model. Likewise a Player
-that closes its file (stop, the next file) stops an analysis still
-running, whichever Player started it.
+Each core has its own analysis and its own two flags (`struct mak_core`,
+patch_core_state.py, which must run first). A file a Player loads or closes
+touches no analysis of another one. Shared by the process on purpose: the
+count of live threads, which the exit waits for, the flag that stops them
+all then, and the descriptors kept for fd:// files.
 
 Files patched
 =============
 
+    audio/mak_analysis.h/.c  NEW: one analysis, counted by reference
     audio/mak_waveform.h   NEW: waveform product API and scan-engine interface
     audio/mak_waveform.c   NEW: waveform state, with its parts
                            mak_waveform_grow.c, _fed.c, _read.c, _internal.h
@@ -199,15 +198,17 @@ Layout
 The C sources are REAL files in `bulk_analysis/` next to this script:
 
     mak_wave_fold.h     shared min/max-per-bin kernel
+    mak_analysis.h/.c   one analysis: its results, their locks, its cancel,
+                        counted by reference
     mak_waveform.h      waveform product API + scan-engine interface
                         (MAK_WAVEFORM_BINS / _WORKERS #defines live here —
                         single source of truth)
     mak_waveform.c      waveform state and the scan-engine interface
-                        (generations, publish, commit)
+                        (publish, commit)
     mak_waveform_grow.c progressive and rolling: grown from playback
     mak_waveform_fed.c  filled by one sequential decode, on a growing axis
     mak_waveform_read.c the waveform-data node
-    mak_waveform_internal.h  the state, for those four
+    mak_waveform_internal.h  what those four share
     mak_scan.h          scan engine API (mak_scan_start)
     mak_scan.c          lifetime of the threads and entry points
     mak_scan_coord.c    coordinator: source classify, workers, commit;
@@ -307,7 +308,7 @@ LOADFILE_CLOSE_PATCHED = (
     '    mpctx->playback_initialized = false;\n'
     '\n'
     '    /* ' + MARKER + ' */\n'
-    '    mak_scan_file_closed(mpctx->demuxer);\n'
+    '    mak_scan_file_closed(mpctx->global, mpctx->demuxer);\n'
     '    uninit_demuxer(mpctx);\n'
 )
 
@@ -356,6 +357,8 @@ COMMAND_TABLE = (
 # player/mak_property_headers.inc.
 COMMAND_INCLUDE = (
     '/* ' + MARKER + ' */\n'
+    '#include "audio/mak_analysis.h"\n'
+    '#include "audio/mak_core.h"\n'
     '#include "audio/mak_scan.h"\n'
     '#include "audio/mak_waveform.h"\n'
     '#include "demux/demux.h"\n'
@@ -395,7 +398,7 @@ MAIN_DESTROY_PATCHED = (
     '{\n'
     '    mp_shutdown_clients(mpctx);\n'
     '    /* ' + MARKER + ' */\n'
-    '    mak_scan_core_release();'
+    '    mak_scan_core_release(mpctx->global->mak_core);'
 )
 
 MAIN_CREATE_PRISTINE = '    mp_time_init();\n'
@@ -617,6 +620,7 @@ MESON_AFTER_PCM_TAP_PATCHED = (
     "    'audio/out/mak_pcm_tap.c',\n"
     "    # " + MARKER + "\n"
     "    'audio/mak_waveform.c',\n"
+    "    'audio/mak_analysis.c',\n"
     "    'audio/mak_waveform_grow.c',\n"
     "    'audio/mak_waveform_fed.c',\n"
     "    'audio/mak_waveform_read.c',\n"
@@ -635,6 +639,7 @@ MESON_PATCHED = (
     "    'audio/out/ao.c',\n"
     "    # " + MARKER + "\n"
     "    'audio/mak_waveform.c',\n"
+    "    'audio/mak_analysis.c',\n"
     "    'audio/mak_waveform_grow.c',\n"
     "    'audio/mak_waveform_fed.c',\n"
     "    'audio/mak_waveform_read.c',\n"
@@ -653,6 +658,8 @@ MESON_PATCHED = (
 NEW_FILES = [
     ('audio', 'mak_wave_fold.h'),
     ('audio', 'mak_waveform.h'),
+    ('audio', 'mak_analysis.h'),
+    ('audio', 'mak_analysis.c'),
     ('audio', 'mak_waveform_internal.h'),
     ('audio', 'mak_waveform.c'),
     ('audio', 'mak_waveform_grow.c'),

@@ -122,7 +122,7 @@ def patch_mak_scan_c(p):
          '     * converts what the decoder outputs: the probe\'s format can be\n'
          '     * another decoder\'s (MP2 probes as float, decodes as s16). */\n'
          '    a->codecpar->format = dec->sample_fmt;\n'
-         '    if (mak_loudness_is_enabled()) {\n'
+         '    if (mak_loudness_wanted(a->an)) {\n'
          '        a->loud = mak_loud_worker_create(a->codecpar, a->sample_rate,\n'
          '                                         a->sample_start, a->sample_end,\n'
          '                                         a->total_samples);\n'
@@ -200,7 +200,7 @@ def patch_mak_scan_c(p):
 
         ('coordinator merge + publish',
          '    if (committed) {\n'
-         '        bins_min    = NULL;  /* ownership moved into g_wave */\n'
+         '        bins_min    = NULL;  /* ownership moved to the analysis */\n'
          '        bins_max    = NULL;\n'
          '        bins_sq     = NULL;\n'
          '        bins_n      = NULL;\n'
@@ -208,7 +208,7 @@ def patch_mak_scan_c(p):
          '    }\n'
          '    goto cleanup;',
          '    if (committed) {\n'
-         '        bins_min    = NULL;  /* ownership moved into g_wave */\n'
+         '        bins_min    = NULL;  /* ownership moved to the analysis */\n'
          '        bins_max    = NULL;\n'
          '        bins_sq     = NULL;\n'
          '        bins_n      = NULL;\n'
@@ -216,7 +216,7 @@ def patch_mak_scan_c(p):
          '    }\n'
          '\n'
          '    /* ' + MARKER + ' ─── merge the per-worker slices and publish\n'
-         '     * the loudness result (generation- and flag-checked inside).\n'
+         '     * the loudness result (cancel- and flag-checked inside).\n'
          '     * Nothing is published when a worker that owns a part of the\n'
          '     * grid has no slice (its accumulator failed, or met a frame of\n'
          '     * another layout): the others would give the loudness of a\n'
@@ -236,21 +236,15 @@ def patch_mak_scan_c(p):
          '            }\n'
          '        }\n'
          '        if (miss == MAK_LOUD_MISS_UNAVAILABLE)\n'
-         '            mak_loudness_mark_unavailable(my_gen);\n'
+         '            mak_loudness_mark_unavailable(an);\n'
          '        else if (miss == MAK_LOUD_MISS_FAILED)\n'
-         '            mak_loudness_mark_failed(my_gen);\n'
+         '            mak_loudness_mark_failed(an);\n'
          '        else if (ln > 0)\n'
-         '            mak_loudness_publish(lslices, ln, sample_rate, my_gen);\n'
-         '        else if (mak_loudness_is_enabled())\n'
-         '            mak_loudness_mark_failed(my_gen);\n'
+         '            mak_loudness_publish(an, lslices, ln, sample_rate);\n'
+         '        else if (mak_loudness_wanted(an))\n'
+         '            mak_loudness_mark_failed(an);\n'
          '    }\n'
          '    goto cleanup;'),
-
-        ('coordinator fail marks loudness',
-         '    mak_waveform_mark_failed(my_gen);',
-         '    mak_waveform_mark_failed(my_gen);\n'
-         '    /* ' + MARKER + ' */\n'
-         '    mak_loudness_mark_failed(my_gen);'),
 
         ('coordinator cleanup frees slices',
          '    for (int w = 0; w < MAK_WAVEFORM_WORKERS; w++) {\n'
@@ -264,23 +258,17 @@ def patch_mak_scan_c(p):
          '            av_free(chunks[w].bins_filled);'),
 
         ('start gate admits either flag',
-         '    if (!mak_waveform_is_enabled()) return;',
+         '    if (!mak_waveform_is_enabled(core)) return;',
          '    /* ' + MARKER + ' ─── the scan rides this decode pass: run it\n'
          '     * when EITHER gate is on. */\n'
-         '    if (!mak_waveform_is_enabled() && !mak_loudness_is_enabled())\n'
+         '    if (!mak_waveform_is_enabled(core) && !mak_loudness_is_enabled(core))\n'
          '        return;'),
 
         ('start marks loudness scanning',
-         '    int new_gen = mak_waveform_begin_generation();',
-         '    int new_gen = mak_waveform_begin_generation();\n'
+         '    struct mak_analysis *an = mak_analysis_begin(core);',
+         '    struct mak_analysis *an = mak_analysis_begin(core);\n'
          '    /* ' + MARKER + ' */\n'
-         '    mak_loudness_mark_scanning(new_gen);'),
-
-        ('start fail marks loudness',
-         '        mak_waveform_mark_failed(new_gen);',
-         '        mak_waveform_mark_failed(new_gen);\n'
-         '        /* ' + MARKER + ' */\n'
-         '        mak_loudness_mark_failed(new_gen);'),
+         '    mak_loudness_mark_scanning(an);'),
     ]
     # The include and the worker's fields sit in the shared header, the
     # worker's and the coordinator's hooks in their own files, the rest where
@@ -305,20 +293,20 @@ def patch_mak_scan_c(p):
 def patch_mak_waveform_grow_c(p):
     edits = [
         ('arm_progressive marks unavailable',
-         'void mak_waveform_arm_progressive(int my_gen, double duration_secs)\n'
+         'void mak_waveform_arm_progressive(struct mak_analysis *an, double duration_secs)\n'
          '{\n',
-         'void mak_waveform_arm_progressive(int my_gen, double duration_secs)\n'
+         'void mak_waveform_arm_progressive(struct mak_analysis *an, double duration_secs)\n'
          '{\n'
          '    /* ' + MARKER + ' ─── playback-grown source: no offline scan. */\n'
-         '    mak_loudness_mark_unavailable(my_gen);\n'),
+         '    mak_loudness_mark_unavailable(an);\n'),
 
         ('arm_rolling marks unavailable',
-         'void mak_waveform_arm_rolling(int my_gen)\n'
+         'void mak_waveform_arm_rolling(struct mak_analysis *an)\n'
          '{\n',
-         'void mak_waveform_arm_rolling(int my_gen)\n'
+         'void mak_waveform_arm_rolling(struct mak_analysis *an)\n'
          '{\n'
          '    /* ' + MARKER + ' ─── live source: no offline scan. */\n'
-         '    mak_loudness_mark_unavailable(my_gen);\n'),
+         '    mak_loudness_mark_unavailable(an);\n'),
 
         ('include', '#include "audio/mak_waveform_internal.h"',
          '#include "audio/mak_waveform_internal.h"\n'

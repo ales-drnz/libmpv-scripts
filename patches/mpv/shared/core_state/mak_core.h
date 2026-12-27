@@ -15,15 +15,23 @@
 #define MP_AUDIO_MAK_CORE_H_
 
 #include <stdatomic.h>
+#include <stdbool.h>
 
 #include "common/global.h"
 
 struct mak_pcm_tap;
 struct mak_tap_table;
+struct mak_analysis;
 
 struct mak_core {
     _Atomic(struct mak_pcm_tap *) pcm_tap;   /* audio/out/mak_pcm_tap.c */
     _Atomic(struct mak_tap_table *) taps;    /* audio/mak_tap.c */
+
+    /* The core thread alone reads and writes these. The analysis is counted
+     * by reference, not a talloc child: its threads can outlive the core,
+     * which lets go of it in mak_scan_core_release (audio/mak_scan.c). */
+    struct mak_analysis *analysis;           /* audio/mak_analysis.c */
+    bool waveform_on, loudness_on;           /* the two -enabled properties */
 };
 
 #endif

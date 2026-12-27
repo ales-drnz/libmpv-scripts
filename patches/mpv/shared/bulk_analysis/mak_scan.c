@@ -25,10 +25,11 @@
 /* Coordinators are detached so a track change never blocks mpv's core on a
  * still-decoding analysis. They must still not outlive the process's libav
  * and TLS state: exit handlers freeing those under a running decode crash
- * the process. Every coordinator is counted; teardown cancels the current
- * generation (the workers stop within one 4096-sample budget) and waits for
- * the count to drain, when the last core is destroyed and, for a process
- * that exits without destroying its cores, from an atexit handler.
+ * the process. Every coordinator is counted, for the process. A core that goes
+ * cancels its analysis (the workers stop within one 4096-sample budget), and
+ * the last one waits for the count to drain; for a process that exits
+ * without destroying its cores an atexit handler stops every analysis and
+ * waits.
  *
  * No atexit on Windows: the OS terminates the other threads before DLL
  * teardown, so a drain there could only time out. */
@@ -39,9 +40,6 @@ static atomic_int g_live_cores;
 
 static void drain_coordinators(void)
 {
-    if (atomic_load(&g_live_coordinators) == 0)
-        return;
-    mak_waveform_stop();
     int64_t deadline = mp_time_ns() + MAK_SCAN_DRAIN_TIMEOUT_NS;
     while (atomic_load(&g_live_coordinators) > 0 && mp_time_ns() < deadline)
         mp_sleep_ns(MP_TIME_MS_TO_NS(1));
@@ -50,6 +48,7 @@ static void drain_coordinators(void)
 #if !defined(_WIN32)
 static void drain_at_exit(void)
 {
+    atomic_store(&mak_analysis_exiting, true);
     drain_coordinators();
 }
 #endif
@@ -64,8 +63,9 @@ void mak_scan_core_acquire(void)
 #endif
 }
 
-void mak_scan_core_release(void)
+void mak_scan_core_release(struct mak_core *core)
 {
+    mak_analysis_drop(core);
     if (atomic_fetch_sub(&g_live_cores, 1) == 1)
         drain_coordinators();
 }
@@ -80,21 +80,19 @@ void mak_scan_thread_leave(void)
     atomic_fetch_sub(&g_live_coordinators, 1);
 }
 
-void mak_scan_file_closed(struct demuxer *demuxer)
+void mak_scan_file_closed(struct mpv_global *global, struct demuxer *demuxer)
 {
+    struct mak_core *core = global->mak_core;
 #if MAK_SCAN_FD_IO
     mak_scan_drop_fd(demuxer);
 #else
     (void)demuxer;
 #endif
-    int gen = mak_waveform_cancel_running();
+    if (core->analysis && mak_waveform_cancel_running(core->analysis)) {
 #if __has_include("audio/mak_loudness.h")
-    /* Under the new generation, as the core marks a new file's scan. */
-    if (gen)
-        mak_loudness_mark_failed(gen);
-#else
-    (void)gen;
+        mak_loudness_cancelled(core->analysis);
 #endif
+    }
 }
 
 /* ─── public entry point ─────────────────────────────────────────── */
@@ -131,30 +129,12 @@ static bool scan_track_of(struct demuxer *demuxer, struct sh_stream *audio,
     return false;
 }
 
-/* The last scan started, to keep its result when the same file is loaded
- * again (F166): a playlist of one entry with loop-playlist wraps by
- * loading it again, and each FILE_LOADED decoded the whole file once
- * more (over SMB, a new download) for the result the client already
- * holds. Each player's core thread calls mak_scan_start, hence the lock. */
-/* What tells the scanned source apart besides its URL: the track the
- * player plays, and for a local file its size and modification time. */
-struct scan_key {
-    char  *url;
-    double duration, hint;
-    int    lavf_index, mkv_id, ordinal;
-    int64_t size, mtime_s, mtime_ns;
-};
-
-static struct scan_key g_last;
-static int    g_last_gen;
-static mp_mutex g_last_lock = MP_STATIC_MUTEX_INITIALIZER;
-
 /* Size and modification time of [url] when it is a local file, -1
  * otherwise: a file written again under the same path is another file.
  * [url] is a path here, never a file:// URL (see mak_scan_start). Returns
  * false for a local file that has no stamp: nothing then tells a rewrite
  * of it apart, so its result is not kept. */
-static bool scan_file_stamp(const char *url, struct scan_key *k)
+static bool scan_file_stamp(const char *url, struct mak_scan_key *k)
 {
     k->size = k->mtime_s = k->mtime_ns = -1;
     if (strstr(url, "://"))
@@ -174,42 +154,36 @@ static bool scan_file_stamp(const char *url, struct scan_key *k)
     return true;
 }
 
-/* Whether [k] is the last scan's source, its analysis complete: the same
- * URL, duration, hint, track and file stamp, its envelope READY in the
- * generation it started (no scan or stop came since), and the loudness
- * READY when it is on (one turned on since then has no result yet). A
- * live, progressive or rolling source never turns READY in its own pass,
- * so it starts again. */
-static bool scan_still_ready(const struct scan_key *k)
+/* Whether [k] is the source of the current analysis, and that is complete:
+ * the same URL, duration, hint, track and file stamp, its envelope READY,
+ * and the loudness READY when it is on (one turned on since then has no
+ * result yet). It stays when the same file is loaded again (F166): a
+ * playlist of one entry with loop-playlist wraps by loading it again, and
+ * each FILE_LOADED decoded the whole file once more (over SMB, a new
+ * download) for the result the client already holds. A live, progressive or
+ * rolling source never turns READY in its own pass, so it starts again. */
+static bool scan_still_ready(struct mak_core *core,
+                             const struct mak_scan_key *k)
 {
-    mp_mutex_lock(&g_last_lock);
-    bool same = g_last.url && !strcmp(g_last.url, k->url) &&
-                fabs(g_last.duration - k->duration) < 0.5 &&
-                fabs(g_last.hint - k->hint) < 0.5 &&
-                g_last.lavf_index == k->lavf_index &&
-                g_last.mkv_id == k->mkv_id &&
-                g_last.ordinal == k->ordinal &&
-                g_last.size == k->size &&
-                g_last.mtime_s == k->mtime_s &&
-                g_last.mtime_ns == k->mtime_ns &&
-                g_last_gen != 0 && mak_waveform_ready_gen() == g_last_gen;
-    mp_mutex_unlock(&g_last_lock);
+    struct mak_analysis *an = core->analysis;
+    if (!an || !an->key.url)
+        return false;
+    const struct mak_scan_key *last = &an->key;
+    bool same = !strcmp(last->url, k->url) &&
+                fabs(last->duration - k->duration) < 0.5 &&
+                fabs(last->hint - k->hint) < 0.5 &&
+                last->lavf_index == k->lavf_index &&
+                last->mkv_id == k->mkv_id &&
+                last->ordinal == k->ordinal &&
+                last->size == k->size &&
+                last->mtime_s == k->mtime_s &&
+                last->mtime_ns == k->mtime_ns &&
+                mak_waveform_is_ready(an);
 #if __has_include("audio/mak_loudness.h")
-    if (same && mak_loudness_is_enabled() && !mak_loudness_is_ready())
+    if (same && mak_loudness_is_enabled(core) && !mak_loudness_is_ready(an))
         same = false;
 #endif
     return same;
-}
-
-/* Remembers [k] for generation [gen]; NULL forgets: the next start scans. */
-static void scan_remember(const struct scan_key *k, int gen)
-{
-    mp_mutex_lock(&g_last_lock);
-    free(g_last.url);
-    g_last = k ? *k : (struct scan_key){0};
-    g_last.url = k ? strdup(k->url) : NULL;
-    g_last_gen = g_last.url ? gen : 0;
-    mp_mutex_unlock(&g_last_lock);
 }
 
 static void scan_start(const char *url, double duration_secs,
@@ -250,7 +224,8 @@ static void scan_start(const char *url, double duration_secs,
     /* Before the gate: the file keeps its descriptor for a later start. */
     mak_scan_hold_fd(url, demuxer);
 #endif
-    if (!mak_waveform_is_enabled()) return;
+    struct mak_core *core = global->mak_core;
+    if (!mak_waveform_is_enabled(core)) return;
 
     /* The same file again, its analysis complete: the result stays. Never
      * for an external track (the result of another source) nor a
@@ -258,24 +233,25 @@ static void scan_start(const char *url, double duration_secs,
     struct mak_scan_track key_track;
     bool reusable = scan_track_of(demuxer, audio, &key_track) &&
                     !mak_scan_fd_num(url);
-    struct scan_key key = {
+    struct mak_scan_key key = {
         .url = (char *)url, .duration = duration_secs, .hint = duration_hint,
         .lavf_index = key_track.lavf_index, .mkv_id = key_track.mkv_id,
         .ordinal = key_track.ordinal,
     };
     if (!scan_file_stamp(url, &key))
         reusable = false;
-    if (reusable && scan_still_ready(&key)) {
+    if (reusable && scan_still_ready(core, &key)) {
         if (log)
             mp_verbose(log, "analysis: same file, the result stays\n");
         return;
     }
 
-    /* Bump the generation up front so any in-flight coordinator/workers and
-     * af-tap folds from the previous track self-cancel, and reset the visible
-     * state to "decoding". */
-    int new_gen = mak_waveform_begin_generation();
-    scan_remember(reusable ? &key : NULL, new_gen);
+    /* A new analysis: the threads of the one before stop. */
+    struct mak_analysis *an = mak_analysis_begin(core);
+    if (reusable) {
+        an->key = key;
+        an->key.url = strdup(url);   /* NULL: the next start scans */
+    }
 
     /* The length an axis grown from playback is laid on. A stream that opened
      * with none has none now either: what mpv says once it plays is the last
@@ -297,7 +273,7 @@ static void scan_start(const char *url, double duration_secs,
      * Matched by scheme, whatever flags the stream sets. */
     const char *pcm_sep = strstr(url, "://");
     if (pcm_sep && mak_scan_scheme_is(url, pcm_sep, "mak-pcm")) {
-        mak_waveform_arm_rolling(new_gen);
+        mak_waveform_arm_rolling(an);
         return;
     }
 
@@ -312,9 +288,9 @@ static void scan_start(const char *url, double duration_secs,
             mp_verbose(log, "analysis: external audio track, the waveform "
                        "grows from playback\n");
         if (axis_secs > 0)
-            mak_waveform_arm_progressive(new_gen, axis_secs);
+            mak_waveform_arm_progressive(an, axis_secs);
         else
-            mak_waveform_arm_rolling(new_gen);
+            mak_waveform_arm_rolling(an);
         return;
     }
 
@@ -335,9 +311,9 @@ static void scan_start(const char *url, double duration_secs,
 #endif
         if (fd < 0) {
             if (axis_secs > 0)
-                mak_waveform_arm_progressive(new_gen, axis_secs);
+                mak_waveform_arm_progressive(an, axis_secs);
             else
-                mak_waveform_arm_rolling(new_gen);
+                mak_waveform_arm_rolling(an);
             return;
         }
     }
@@ -381,17 +357,17 @@ static void scan_start(const char *url, double duration_secs,
     if (is_http && !name_adaptive && !seekable && duration_hint > 0) {
         bool estimated = demuxer && demuxer->mak_duration_estimated;
         double axis = axis_secs > 0 && !estimated ? axis_secs : duration_hint;
-        if (!mak_feed_start(new_gen, demuxer, audio, axis, true, url,
+        if (!mak_feed_start(an, demuxer, audio, axis, true, url,
                             &track, global, log))
-            mak_waveform_arm_progressive(new_gen, axis);
+            mak_waveform_arm_progressive(an, axis);
         return;
     }
 
     if (is_network && (name_adaptive || !seekable)) {
         if (axis_secs > 0)
-            mak_waveform_arm_progressive(new_gen, axis_secs);
+            mak_waveform_arm_progressive(an, axis_secs);
         else
-            mak_waveform_arm_rolling(new_gen);   /* unknown duration → roll */
+            mak_waveform_arm_rolling(an);   /* unknown duration → roll */
         return;
     }
 
@@ -401,7 +377,7 @@ static void scan_start(const char *url, double duration_secs,
      * mak_demux_feed_attach). SMB and other file-like schemes keep the
      * parallel decode, which is faster than their download. */
     if (is_http &&
-        mak_feed_start(new_gen, demuxer, audio, duration_secs, false, url,
+        mak_feed_start(an, demuxer, audio, duration_secs, false, url,
                        &track, global, log))
         return;
 
@@ -413,18 +389,19 @@ static void scan_start(const char *url, double duration_secs,
     struct coord_args *args = calloc(1, sizeof(*args));
     if (!args) {
         mak_scan_close_fd(fd);
-        mak_scan_failed(new_gen);
+        mak_scan_failed(an);
         return;
     }
     args->url           = strdup(url);
-    args->my_gen        = new_gen;
+    args->an            = mak_analysis_ref(an);
     args->duration_secs = duration_secs;
     args->track         = track;
     args->fd            = fd;
     if (!args->url) {
         mak_scan_close_fd(fd);
+        mak_analysis_unref(args->an);
         free(args);
-        mak_scan_failed(new_gen);
+        mak_scan_failed(an);
         return;
     }
     /* Snapshot mpv's network options now, on the core thread: the current
@@ -432,7 +409,7 @@ static void scan_start(const char *url, double duration_secs,
      * detached coordinator must not read the core's config later. Keyed on
      * the URL scheme like the coordinator's own is_network, so a URL with no
      * demuxer yet still gets them; a local path and a descriptor need none. */
-    if (global && fd < 0 && strstr(url, "://"))
+    if (fd < 0 && strstr(url, "://"))
         mp_setup_av_network_options(&args->net_opts, NULL, global, log);
 
     mp_thread t;
@@ -441,9 +418,10 @@ static void scan_start(const char *url, double duration_secs,
         mak_scan_thread_leave();
         mak_scan_close_fd(fd);
         av_dict_free(&args->net_opts);
+        mak_analysis_unref(args->an);
         free(args->url);
         free(args);
-        mak_waveform_mark_failed(new_gen);
+        mak_scan_failed(an);
         return;
     }
     mp_thread_detach(t);

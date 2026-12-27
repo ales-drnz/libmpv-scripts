@@ -129,8 +129,7 @@ void mak_waveform_tap_in(struct mak_core *core, const char *name,
 #else
     if (!name || !aframe) return;
     if (strcmp(name, "in") != 0) return;
-    if (!mak_waveform_wants_frames()) return;
-    int gen = mak_waveform_current_gen();
+    if (!mak_waveform_wants_frames(core)) return;
     double pts = mp_aframe_get_pts(aframe);
     struct mak_tap_table *t = mak_tap_table_make(core);
     mp_mutex_lock(&t->write_lock);
@@ -144,9 +143,8 @@ void mak_waveform_tap_in(struct mak_core *core, const char *name,
         int n = (int)(produced / (size_t)channels);
         if (n <= 0) break;
         mak_downmix_mono(t->scratch, n, channels, t->mono);
-        mak_waveform_fold_samples(t->mono, n,
-                                  pts + (double)offset / (double)rate,
-                                  rate, gen);
+        mak_waveform_fold_samples(core->analysis, t->mono, n,
+                                  pts + (double)offset / (double)rate, rate);
         offset += n;
     }
     mp_mutex_unlock(&t->write_lock);

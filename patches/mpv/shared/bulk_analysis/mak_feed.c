@@ -1,13 +1,13 @@
 /* MAK_WAVEFORM_PATCH_V5 ─── cache-fed analysis of an HTTP file.
- * See mak_feed.h. One detached thread per generation: it pops the demuxer
+ * See mak_feed.h. One detached thread per analysis: it pops the demuxer
  * feed, decodes with libavcodec the way mpv's own audio decoder does, folds
  * the mono downmix into the waveform and, with the loudness patch in, feeds
  * the loudness accumulator. It takes one clean pass from the start of the
  * file to its end. Anything else (a packet that does not come from the
  * start, a gap, a timestamp jump, an end of file short of the duration)
- * hands the generation to the re-open of mak_scan.c, as before the feed
+ * hands the analysis to the re-open of mak_scan.c, as before the feed
  * existed, or for a stream on a hinted length to the waveform grown from
- * playback. It also exits when the generation moves on or the demuxer goes
+ * playback. It also exits when the analysis is cancelled or the demuxer goes
  * away. */
 #include <math.h>
 #include <stdbool.h>
@@ -29,6 +29,7 @@
 #include "osdep/timer.h"
 #include "stream/stream.h"
 
+#include "audio/mak_analysis.h"
 #include "audio/mak_feed.h"
 #include "audio/mak_scan.h"
 #include "audio/mak_wave_fold.h"
@@ -40,7 +41,7 @@
 #define MAK_FEED_LOUDNESS 0
 #endif
 
-/* How long one wait on the feed lasts before the generation is checked
+/* How long one wait on the feed lasts before the cancel is checked
  * again: a superseded engine exits within this. */
 #define MAK_FEED_POLL_NS MP_TIME_MS_TO_NS(100)
 
@@ -67,7 +68,7 @@
 #define MAK_FEED_TAIL_BYTES 4096
 
 struct feed_args {
-    int gen;
+    struct mak_analysis *an;  /* a reference */
     struct mak_demux_feed *feed;
     AVCodecParameters *par;
     AVRational tb;
@@ -185,7 +186,7 @@ static bool fold_frame(struct feed_dec *d, struct feed_args *a, AVFrame *f)
         return true;
     /* The axis counts samples at the demuxer's rate: frames decoded at
      * another one (implicit SBR in Matroska) would stretch the envelope.
-     * The re-open takes the generation over. */
+     * The re-open takes the analysis over. */
     if (f->sample_rate != a->rate) {
         d->rate_changed = true;
         return true;
@@ -253,7 +254,7 @@ static bool fold_frame(struct feed_dec *d, struct feed_args *a, AVFrame *f)
     d->anchored = true;
     mak_scrub_samples(d->buf, (size_t)n * channels);
     mak_downmix_mono(d->buf, n, channels, d->mono);
-    mak_waveform_fold_fed(d->mono, n, d->emitted, a->gen);
+    mak_waveform_fold_fed(a->an, d->mono, n, d->emitted);
     d->emitted += n;
     return true;
 }
@@ -286,7 +287,7 @@ static MP_THREAD_VOID feed_main(void *p)
     struct feed_args *a = p;
     struct feed_dec d = { .pkt_end = MP_NOPTS_VALUE, .byte_end = -1 };
 #if MAK_FEED_LOUDNESS
-    d.loud_on = mak_loudness_is_enabled();
+    d.loud_on = mak_loudness_wanted(a->an);
 #endif
     bool complete = false;
     bool reopen = false;
@@ -307,7 +308,7 @@ static MP_THREAD_VOID feed_main(void *p)
     if (avcodec_open2(d.dec, codec, NULL) < 0)
         goto fail;
 
-    while (mak_waveform_current_gen() == a->gen) {
+    while (mak_analysis_live(a->an)) {
         struct demux_packet *dp = NULL;
         enum mak_feed_item item;
         if (d.batch_i < d.batch_n) {
@@ -403,7 +404,7 @@ static MP_THREAD_VOID feed_main(void *p)
         }
     }
 
-    if (complete && mak_waveform_fed_complete(a->gen)) {
+    if (complete && mak_waveform_fed_complete(a->an)) {
 #if MAK_FEED_LOUDNESS
         struct mak_loud_slice slice;
         int rate = a->rate;
@@ -413,36 +414,36 @@ static MP_THREAD_VOID feed_main(void *p)
         bool sliced = d.loud && mak_loud_worker_finish(d.loud, &slice);
         d.loud = NULL;
         if (sliced)
-            mak_loudness_publish(&slice, 1, rate, a->gen);
+            mak_loudness_publish(a->an, &slice, 1, rate);
         else if (unmeasured)
-            mak_loudness_mark_unavailable(a->gen);
+            mak_loudness_mark_unavailable(a->an);
         else if (d.loud_on)
-            mak_loudness_mark_failed(a->gen);
+            mak_loudness_mark_failed(a->an);
 #endif
     }
-    /* The pass cannot cover the file: the re-open takes the generation over,
+    /* The pass cannot cover the file: the re-open takes the analysis over,
      * from a clean state, as it would have without the feed. */
     /* A stream on a hinted length is not opened again (a second request
      * would start a second transcode): it grows from playback on the same
      * axis, as when the cache cannot be fed at all. */
-    if (reopen && mak_waveform_fed_abandon(a->gen)) {
+    if (reopen && mak_waveform_fed_abandon(a->an)) {
         if (a->hinted)
-            mak_waveform_arm_progressive(a->gen, a->duration_secs);
+            mak_waveform_arm_progressive(a->an, a->duration_secs);
         else
-            mak_scan_reopen(a->gen, a->url, a->duration_secs, a->net_opts,
+            mak_scan_reopen(a->an, a->url, a->duration_secs, a->net_opts,
                             &a->track);
     }
     /* The demuxer went away before the end (stop, next file): nothing will
-     * finish this generation, so close it instead of leaving a partial
+     * finish this analysis, so close it instead of leaving a partial
      * envelope on "decoding" and the loudness on "scanning". */
-    if (closed && !complete && mak_waveform_fed_abandon(a->gen))
+    if (closed && !complete && mak_waveform_fed_abandon(a->an))
         goto fail;
     goto done;
 
 fail:
-    mak_waveform_mark_failed(a->gen);
+    mak_waveform_mark_failed(a->an);
 #if MAK_FEED_LOUDNESS
-    mak_loudness_mark_failed(a->gen);
+    mak_loudness_mark_failed(a->an);
 #endif
 
 done:
@@ -462,13 +463,15 @@ done:
     avcodec_parameters_free(&a->par);
     av_dict_free(&a->net_opts);
     free(a->url);
+    mak_analysis_unref(a->an);
     free(a);
     /* Last touch of shared state, as for the coordinators. */
     mak_scan_thread_leave();
     MP_THREAD_RETURN();
 }
 
-bool mak_feed_start(int gen, struct demuxer *demuxer, struct sh_stream *audio,
+bool mak_feed_start(struct mak_analysis *an, struct demuxer *demuxer,
+                    struct sh_stream *audio,
                     double duration_secs, bool hinted, const char *url,
                     const struct mak_scan_track *track,
                     struct mpv_global *global, struct mp_log *log)
@@ -491,7 +494,6 @@ bool mak_feed_start(int gen, struct demuxer *demuxer, struct sh_stream *audio,
         avcodec_parameters_free(&par);
         return false;
     }
-    a->gen = gen;
     a->hinted = hinted;
     a->par = par;
     a->track = *track;
@@ -512,7 +514,7 @@ bool mak_feed_start(int gen, struct demuxer *demuxer, struct sh_stream *audio,
     a->duration_secs = duration_secs;
     a->total_samples = llround(duration_secs * 1e6) * a->rate / 1000000;
     a->feed = mak_demux_feed_attach(demuxer, audio);
-    if (!a->feed || !mak_waveform_arm_fed(gen, duration_secs, par->sample_rate,
+    if (!a->feed || !mak_waveform_arm_fed(an, duration_secs, par->sample_rate,
                                            !hinted)) {
         if (a->feed)
             mak_demux_feed_close(a->feed);
@@ -523,6 +525,7 @@ bool mak_feed_start(int gen, struct demuxer *demuxer, struct sh_stream *audio,
         return false;
     }
 
+    a->an = mak_analysis_ref(an);
     mp_thread t;
     mak_scan_thread_enter();
     if (mp_thread_create(&t, feed_main, a) != 0) {
@@ -531,12 +534,13 @@ bool mak_feed_start(int gen, struct demuxer *demuxer, struct sh_stream *audio,
         avcodec_parameters_free(&a->par);
         av_dict_free(&a->net_opts);
         free(a->url);
+        mak_analysis_unref(a->an);
         free(a);
-        mak_waveform_mark_failed(gen);
+        mak_waveform_mark_failed(an);
 #if MAK_FEED_LOUDNESS
-        mak_loudness_mark_failed(gen);
+        mak_loudness_mark_failed(an);
 #endif
-        return true;   /* the generation is settled; no second attempt */
+        return true;   /* the analysis is settled; no second attempt */
     }
     mp_thread_detach(t);
     return true;

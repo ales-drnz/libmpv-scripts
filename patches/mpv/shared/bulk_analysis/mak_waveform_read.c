@@ -20,31 +20,34 @@ static const char *state_string(enum mak_wave_state s)
  * sealed-bin fraction while DECODING, 1.0 once the envelope is READY (so the
  * brief window between the waveform commit and the loudness merge still reads
  * ~done), 0 otherwise. References no loudness symbol. */
-double mak_waveform_decode_fraction(void)
+double mak_waveform_decode_fraction(struct mak_analysis *an)
 {
     double f = 0.0;
-    mp_mutex_lock(&g_wave_lock);
-    if (g_wave.state == MAK_WAVE_DECODING && g_wave.bins > 0)
-        f = (double)g_wave.coverage_bins / (double)g_wave.bins;
-    else if (g_wave.fed && g_wave.state == MAK_WAVE_PROGRESSIVE &&
-             g_wave.bins > 0)
-        f = (double)g_wave.valid_bins / (double)g_wave.bins;
-    else if (g_wave.state == MAK_WAVE_READY)
+    mp_mutex_lock(&an->wave_lock);
+    if (an->wave.state == MAK_WAVE_DECODING && an->wave.bins > 0)
+        f = (double)an->wave.coverage_bins / (double)an->wave.bins;
+    else if (an->wave.fed && an->wave.state == MAK_WAVE_PROGRESSIVE &&
+             an->wave.bins > 0)
+        f = (double)an->wave.valid_bins / (double)an->wave.bins;
+    else if (an->wave.state == MAK_WAVE_READY)
         f = 1.0;
-    mp_mutex_unlock(&g_wave_lock);
+    mp_mutex_unlock(&an->wave_lock);
     if (f < 0.0) f = 0.0;
     if (f > 1.0) f = 1.0;
     return f;
 }
 
-int mak_waveform_read(struct mpv_node *out, void *parent)
+int mak_waveform_read(struct mak_analysis *an, struct mpv_node *out)
 {
-    (void)parent;
     if (!out) return -1;
 
-    mp_mutex_lock(&g_wave_lock);
-    enum mak_wave_state state = g_wave.state;
-    int64_t duration_us = g_wave.duration_us;
+    mp_mutex_lock(&an->wave_lock);
+    enum mak_wave_state state = an->wave.state;
+    /* The process is ending: the threads stopped where they were, and
+     * nothing will finish what they left. */
+    if (atomic_load(&mak_analysis_exiting))
+        state = MAK_WAVE_IDLE;
+    int64_t duration_us = an->wave.duration_us;
     int64_t range_start_us = 0;
     int64_t range_end_us   = 0;
     int     roll_lead      = 0;  /* ROLLING: leading not-yet-filled bins to skip */
@@ -52,21 +55,21 @@ int mak_waveform_read(struct mpv_node *out, void *parent)
                            state == MAK_WAVE_PROGRESSIVE ||
                            state == MAK_WAVE_ROLLING ||
                            /* BULK mid-decode: the live publish loop has
-                            * attached a partial g_wave-owned buffer. valid_bins
+                            * attached a partial buffer. valid_bins
                             * is 0, so the snapshot below emits the full axis and
                             * the per-bin "filled" mask marks the sealed bins. */
-                           (state == MAK_WAVE_DECODING && g_wave.bins_min));
+                           (state == MAK_WAVE_DECODING && an->wave.bins_min));
     /* Live decode progress for the new property keys (snapshot under the lock). */
-    int     snap_coverage   = g_wave.coverage_bins;
-    int     snap_total_bins = g_wave.bins;
+    int     snap_coverage   = an->wave.coverage_bins;
+    int     snap_total_bins = an->wave.bins;
     /* A cache-fed pass decodes the whole file and turns READY at its end,
      * like the bulk decode: it reads as a decode, with the bins it reached
      * as its coverage (as in mak_waveform_decode_fraction), so a reader
      * tells its partial envelopes from the final one, and from an envelope
      * that grows from playback and never ends. */
-    if (g_wave.fed && state == MAK_WAVE_PROGRESSIVE) {
+    if (an->wave.fed && state == MAK_WAVE_PROGRESSIVE) {
         state = MAK_WAVE_DECODING;
-        snap_coverage = g_wave.valid_bins;
+        snap_coverage = an->wave.valid_bins;
     }
 
     /* ROLLING has no total. The axis is derived straight from the bin grid so
@@ -90,17 +93,17 @@ int mak_waveform_read(struct mpv_node *out, void *parent)
          * (e.g. AAC decoder delay ≈ 0.05 s), which would otherwise render as an
          * empty gap at the window's left edge. Anchor the surfaced window at
          * the first filled bin; interior gaps (filled==0) are kept as-is. */
-        if (g_wave.bins_filled) {
-            while (roll_lead < g_wave.valid_bins &&
-                   !g_wave.bins_filled[roll_lead])
+        if (an->wave.bins_filled) {
+            while (roll_lead < an->wave.valid_bins &&
+                   !an->wave.bins_filled[roll_lead])
                 roll_lead++;
         }
-        int held = g_wave.valid_bins - roll_lead;
+        int held = an->wave.valid_bins - roll_lead;
         if (held < 0) held = 0;
         range_start_us =
-            (g_wave.roll_base_bin + roll_lead) * MAK_WAVE_ROLL_BIN_US;
+            (an->wave.roll_base_bin + roll_lead) * MAK_WAVE_ROLL_BIN_US;
         range_end_us =
-            (g_wave.roll_base_bin + g_wave.valid_bins) * MAK_WAVE_ROLL_BIN_US;
+            (an->wave.roll_base_bin + an->wave.valid_bins) * MAK_WAVE_ROLL_BIN_US;
         duration_us = (int64_t)held * MAK_WAVE_ROLL_BIN_US;
     }
 
@@ -127,40 +130,40 @@ int mak_waveform_read(struct mpv_node *out, void *parent)
          * emitted bins line up with range_start_us (held * BIN == duration_us,
          * one bin == 0.04 s exactly). Interior gaps (filled==0 past roll_lead)
          * are preserved. BULK/PROGRESSIVE start at bin 0 (off == 0). */
-        int off = g_wave.rolling ? roll_lead : 0;
-        int b = g_wave.rolling
-                ? (g_wave.valid_bins - roll_lead)
-                : ((!g_wave.progressive &&
-                    g_wave.valid_bins > 0 && g_wave.valid_bins <= g_wave.bins)
-                   ? g_wave.valid_bins : g_wave.bins);
-        if (b > 0 && g_wave.bins_min && g_wave.bins_max) {
+        int off = an->wave.rolling ? roll_lead : 0;
+        int b = an->wave.rolling
+                ? (an->wave.valid_bins - roll_lead)
+                : ((!an->wave.progressive &&
+                    an->wave.valid_bins > 0 && an->wave.valid_bins <= an->wave.bins)
+                   ? an->wave.valid_bins : an->wave.bins);
+        if (b > 0 && an->wave.bins_min && an->wave.bins_max) {
             snap_min  = av_malloc((size_t)b * sizeof(float));
             snap_max  = av_malloc((size_t)b * sizeof(float));
             snap_rms  = av_malloc((size_t)b * sizeof(float));
             snap_fill = av_malloc((size_t)b);   /* one byte per bin */
             if (snap_min && snap_max && snap_rms && snap_fill) {
-                memcpy(snap_min, g_wave.bins_min + off, (size_t)b * sizeof(float));
-                memcpy(snap_max, g_wave.bins_max + off, (size_t)b * sizeof(float));
+                memcpy(snap_min, an->wave.bins_min + off, (size_t)b * sizeof(float));
+                memcpy(snap_max, an->wave.bins_max + off, (size_t)b * sizeof(float));
                 /* Energy cells → RMS here, so only the mean square leaves
                  * the lock. A bin with no samples reads 0. */
                 for (int k = 0; k < b; k++)
-                    snap_rms[k] = (g_wave.bins_sq && g_wave.bins_n)
-                        ? mak_bin_rms(g_wave.bins_sq[off + k],
-                                      g_wave.bins_n[off + k])
+                    snap_rms[k] = (an->wave.bins_sq && an->wave.bins_n)
+                        ? mak_bin_rms(an->wave.bins_sq[off + k],
+                                      an->wave.bins_n[off + k])
                         : 0.0f;
                 /* "filled" lets the UI tell "not yet covered" (0) from
                  * "covered + silent" (1). All paths track it per bin now
                  * (BULK fills it as each region seals), so copy it through;
                  * fall back to all-1 only if somehow absent. */
-                if (g_wave.bins_filled)
-                    memcpy(snap_fill, g_wave.bins_filled + off, (size_t)b);
+                if (an->wave.bins_filled)
+                    memcpy(snap_fill, an->wave.bins_filled + off, (size_t)b);
                 else
                     memset(snap_fill, 1, (size_t)b);
                 snap_bins = b;
             }
         }
     }
-    mp_mutex_unlock(&g_wave_lock);
+    mp_mutex_unlock(&an->wave_lock);
 
     /* Decode progress [0,1]: the sealed-bin fraction while DECODING, 1.0 once
      * READY, 0 otherwise. Mirrors mak_waveform_decode_fraction(). */

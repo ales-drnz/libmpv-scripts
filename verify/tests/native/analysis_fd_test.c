@@ -144,8 +144,7 @@ int main(int argc, char **argv)
 
     if (!strcmp(mode, "two")) {
         // The references, by path, then b.flac as fd:// on h and a.flac as
-        // fd:// on a second player: the analysis is the process's, of the
-        // file loaded last.
+        // fd:// on a second player.
         struct an_wave refa = {0};
         load(h, a);
         an_wait_final(h, 1, 1, 30, &refa, &lref);
@@ -156,6 +155,8 @@ int main(int argc, char **argv)
         an_wave_free(&w);
         mpv_handle *h2 = an_create();
         mpv_initialize(h2);
+        an_flag(h2, "waveform-enabled", 1);
+        an_flag(h2, "loudness-scan-enabled", 1);
         mpv_set_property_string(h2, "pause", "yes");
         snprintf(url, sizeof url, "fd://%d", fa);
         load(h2, url);

@@ -30,13 +30,17 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#include "audio/mak_analysis.c"
 #include "audio/mak_waveform.c"
 #include "audio/mak_waveform_grow.c"
 #include "audio/mak_waveform_fed.c"
 #include "audio/mak_waveform_read.c"
 
 // The loudness scan's state, which the arm calls set.
-void mak_loudness_mark_unavailable(int gen) { (void)gen; }
+void mak_loudness_mark_unavailable(struct mak_analysis *a) { (void)a; }
+
+static struct mak_core core;
+static struct mak_analysis *an;
 
 static int failures;
 
@@ -58,7 +62,7 @@ static void check(int ok, const char *fmt, ...)
 // [secs] seconds from [start] at [rate], each sample its own time over 1000.
 // The samples sit half a period after the grid, so none is on the edge of a
 // bin.
-static void fold(double start, double secs, int rate, int gen)
+static void fold(double start, double secs, int rate)
 {
     static float chunk[1000];
     int left = (int)(secs * rate + 0.5);
@@ -67,7 +71,7 @@ static void fold(double start, double secs, int rate, int gen)
         int n = left < rate ? left : rate;
         for (int i = 0; i < n; i++)
             chunk[i] = (float)((pts + (double)i / rate) / 1000.0);
-        mak_waveform_fold_samples(chunk, n, pts, rate, gen);
+        mak_waveform_fold_samples(an, chunk, n, pts, rate);
         pts += (double)n / rate;
         left -= n;
     }
@@ -89,7 +93,7 @@ static void snap(struct snap *s)
     const uint8_t *fl = NULL;
     memset(s, 0, sizeof(*s));
     s->first_gap = -1;
-    mak_waveform_read(&n, NULL);
+    mak_waveform_read(an, &n);
     struct mpv_node_list *l = n.u.list;
     for (int i = 0; i < l->num; i++) {
         struct mpv_node *v = &l->values[i];
@@ -158,58 +162,58 @@ int main(int argc, char **argv)
 {
     const char *mode = argc > 1 ? argv[1] : "";
     struct snap s;
-    int gen = mak_waveform_begin_generation();
-    mak_waveform_arm_rolling(gen);
+    an = mak_analysis_begin(&core);
+    mak_waveform_arm_rolling(an);
     if (!strcmp(mode, "evict")) {
         window("armed", 0, 0, 0, 0);
-        fold(0, 10, 1000, gen);
-        mak_waveform_update_cache_range(0, 10);
+        fold(0, 10, 1000);
+        mak_waveform_update_cache_range(an, 0, 10);
         window("10 s folded", 0, 10, 250, 250);
-        mak_waveform_update_cache_range(4.02, 10);
+        mak_waveform_update_cache_range(an, 4.02, 10);
         window("the cache starts at 4.02 s", 4, 10, 150, 150);
-        mak_waveform_update_cache_range(2.02, 10);
+        mak_waveform_update_cache_range(an, 2.02, 10);
         window("the cache starts at 2.02 s again", 4, 10, 150, 150);
-        fold(1, 1, 1000, gen);
+        fold(1, 1, 1000);
         window("a frame before the window", 4, 10, 150, 150);
-        fold(3.9, 0.2, 1000, gen);
+        fold(3.9, 0.2, 1000);
         window("a frame across its start", 4, 10, 150, 150);
-        mak_waveform_update_cache_range(-1, -1);
+        mak_waveform_update_cache_range(an, -1, -1);
         window("a cache without a range", 4, 10, 150, 150);
-        mak_waveform_update_cache_range(20.02, 30);
+        mak_waveform_update_cache_range(an, 20.02, 30);
         window("the cache starts past the window", 20, 20, 0, 0);
-        fold(20.4, 0.2, 1000, gen);
+        fold(20.4, 0.2, 1000);
         window("a frame after that", 20.4, 20.6, 5, 5);
     } else if (!strcmp(mode, "lead")) {
-        mak_waveform_update_cache_range(0.9, 5);
-        fold(1, 1, 1000, gen);
+        mak_waveform_update_cache_range(an, 0.9, 5);
+        fold(1, 1, 1000);
         window("audio from 1 s, cache from 0.9 s", 1, 2, 25, 25);
-        fold(3, 1, 1000, gen);
+        fold(3, 1, 1000);
         window("a second frame at 3 s", 1, 4, 75, 50);
         snap(&s);
         check(s.first_gap == 25 && s.gap_bins == 25,
               "the gap is the 25 bins from 2 s to 3 s (%d from bin %d)",
               s.gap_bins, s.first_gap);
-        mak_waveform_update_cache_range(2.5, 5);
+        mak_waveform_update_cache_range(an, 2.5, 5);
         window("the cache starts in the gap", 3, 4, 25, 25);
-        mak_waveform_update_cache_range(3.5, 5);
+        mak_waveform_update_cache_range(an, 3.5, 5);
         window("the cache starts in the audio", 3.48, 4, 13, 13);
     } else if (!strcmp(mode, "cap")) {
-        fold(0, 5300, 100, gen);
+        fold(0, 5300, 100);
         window("5300 s folded", 5300 - CAP * 0.04, 5300, CAP, CAP);
         // The window slides to end at 6001 s: what is left of the first run
         // (758.12 s to 5300 s), 700 s unfilled, then the 25 new bins.
-        fold(6000, 1, 100, gen);
+        fold(6000, 1, 100);
         window("a frame at 6000 s", 6001 - CAP * 0.04, 6001, CAP, CAP - 17500);
         snap(&s);
         check(s.first_gap == CAP - 17525 && s.gap_bins == 17500,
               "the gap is the 17500 bins from 5300 s to 6000 s (%d from bin %d)",
               s.gap_bins, s.first_gap);
-        fold(20000, 1, 100, gen);
+        fold(20000, 1, 100);
         window("a frame far past the window", 20000, 20001, 25, 25);
     } else if (!strcmp(mode, "stale")) {
-        fold(0, 10, 1000, gen);
-        mak_waveform_update_cache_range(5.02, 10);
-        fold(12, 1, 1000, gen);
+        fold(0, 10, 1000);
+        mak_waveform_update_cache_range(an, 5.02, 10);
+        fold(12, 1, 1000);
         window("5 s to 10 s, then a frame at 12 s", 5, 13, 200, 150);
         snap(&s);
         check(s.first_gap == 125 && s.gap_bins == 50,
@@ -221,7 +225,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s evict|lead|cap|stale\n", argv[0]);
         return 2;
     }
-    mak_waveform_stop();
+    mak_waveform_stop(an);
+    mak_analysis_drop(&core);
     printf(failures ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", failures);
     return failures ? 1 : 0;
 }

@@ -21,13 +21,17 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#include "audio/mak_analysis.c"
 #include "audio/mak_waveform.c"
 #include "audio/mak_waveform_grow.c"
 #include "audio/mak_waveform_fed.c"
 #include "audio/mak_waveform_read.c"
 
 // The loudness scan's state, which the arm calls set.
-void mak_loudness_mark_unavailable(int gen) { (void)gen; }
+void mak_loudness_mark_unavailable(struct mak_analysis *a) { (void)a; }
+
+static struct mak_core core;
+static struct mak_analysis *an;
 
 static int failures;
 
@@ -47,11 +51,11 @@ static void check(int ok, const char *fmt, ...)
 static float chunk[4800];
 
 // 100 ms at [pts]: [v] before [split] seconds, [after] from there on.
-static void fold(double pts, float v, double split, float after, int gen)
+static void fold(double pts, float v, double split, float after)
 {
     for (int i = 0; i < 4800; i++)
         chunk[i] = pts + (double)i / RATE < split ? v : after;
-    mak_waveform_fold_samples(chunk, 4800, pts, RATE, gen);
+    mak_waveform_fold_samples(an, chunk, 4800, pts, RATE);
 }
 
 struct snap {
@@ -64,7 +68,7 @@ static void snap(struct snap *s)
 {
     struct mpv_node n;
     memset(s, 0, sizeof(*s));
-    mak_waveform_read(&n, NULL);
+    mak_waveform_read(an, &n);
     struct mpv_node_list *l = n.u.list;
     for (int i = 0; i < l->num; i++) {
         if (!strcmp(l->keys[i], "max")) {
@@ -91,19 +95,19 @@ int main(int argc, char **argv)
 {
     const char *mode = argc > 1 ? argv[1] : "";
     struct snap s;
-    int gen = mak_waveform_begin_generation();
+    an = mak_analysis_begin(&core);
     if (!strcmp(mode, "tail") || !strcmp(mode, "far")) {
-        mak_waveform_arm_progressive(gen, 10.0);
+        mak_waveform_arm_progressive(an, 10.0);
         // Quiet to the end of the axis; the frame at 9.95 s crosses it.
         for (int k = 0; k < 100; k++)
-            fold(k * 0.1, 0.01f, 10.0, 0.9f, gen);
-        fold(9.95, 0.01f, 10.0, 0.9f, gen);
+            fold(k * 0.1, 0.01f, 10.0, 0.9f);
+        fold(9.95, 0.01f, 10.0, 0.9f);
         if (!strcmp(mode, "tail")) {
             for (int k = 100; k < 120; k++)
-                fold(k * 0.1, 0.9f, 0, 0.9f, gen);
+                fold(k * 0.1, 0.9f, 0, 0.9f);
         } else {
-            fold(1e12, 0.9f, 0, 0.9f, gen);
-            fold(1e30, 0.9f, 0, 0.9f, gen);
+            fold(1e12, 0.9f, 0, 0.9f);
+            fold(1e30, 0.9f, 0, 0.9f);
         }
         snap(&s);
         check(s.bins == 250 && s.filled == 250, "250 bins, all filled (%d, %d)",
@@ -113,10 +117,10 @@ int main(int argc, char **argv)
         check(s.peak_all < 0.02f, "no bin holds audio past the axis (peak %.2f)",
               s.peak_all);
     } else if (!strcmp(mode, "roll")) {
-        mak_waveform_arm_rolling(gen);
-        fold(1.0, 0.25f, 0, 0.25f, gen);
-        fold(1e30, 0.9f, 0, 0.9f, gen);
-        mak_waveform_update_cache_range(1e30, 1e30);
+        mak_waveform_arm_rolling(an);
+        fold(1.0, 0.25f, 0, 0.25f);
+        fold(1e30, 0.9f, 0, 0.9f);
+        mak_waveform_update_cache_range(an, 1e30, 1e30);
         snap(&s);
         check(s.bins >= 2 && s.bins <= 4 && s.peak_all < 0.3f,
               "the window holds the frame at 1 s alone (%d bins, peak %.2f)",
@@ -127,7 +131,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s tail|far|roll\n", argv[0]);
         return 2;
     }
-    mak_waveform_stop();
+    mak_waveform_stop(an);
+    mak_analysis_drop(&core);
     printf(failures ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", failures);
     return failures ? 1 : 0;
 }

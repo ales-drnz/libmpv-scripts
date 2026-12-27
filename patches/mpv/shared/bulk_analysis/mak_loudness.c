@@ -1,6 +1,6 @@
 /* MAK_LOUDNESS_PATCH_V4 ─── offline loudness scan (EBU R128 / BS.1770).
- * The
- * merge of the workers' slices, the result and its reader. See mak_loudness.h for the architecture and the merge math. */
+ * The merge of the workers' slices, the result and its reader. See
+ * mak_loudness.h for the architecture and the merge math. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -18,19 +18,13 @@
 #include "osdep/threads.h"
 #include <mpv/client.h>
 
+#include "audio/mak_analysis.h"
+#include "audio/mak_core.h"
 #include "audio/mak_loudness.h"
 #include "audio/mak_wave_fold.h"
 #include "audio/mak_waveform.h"
 
-/* ─── global result store ─────────────────────────────────────────── */
-
-enum mak_loud_state {
-    MAK_LOUD_IDLE        = 0,
-    MAK_LOUD_SCANNING    = 1,
-    MAK_LOUD_READY       = 2,
-    MAK_LOUD_FAILED      = 3,
-    MAK_LOUD_UNAVAILABLE = 4,
-};
+/* ─── the result ─────────────────────────────────────────────────── */
 
 static const char *loud_state_string(enum mak_loud_state s)
 {
@@ -44,88 +38,73 @@ static const char *loud_state_string(enum mak_loud_state s)
     }
 }
 
-static atomic_bool g_loud_enabled = false;
-
-static struct {
-    enum mak_loud_state state;
-    double  integrated_lufs;
-    double  lra_lu;
-    double  sample_peak;
-    double  true_peak;
-    int64_t gated_block_count;
-} g_loud;   /* zero-init: state == MAK_LOUD_IDLE */
-/* The lock lives OUTSIDE the state struct on purpose: Darwin's
- * PTHREAD_MUTEX_INITIALIZER carries a non-zero signature, and a single
- * initialized member drags the WHOLE struct out of __bss into __data —
- * every embedded buffer byte then ships as on-disk zeros (~0.5 MiB per
- * Apple slice for the ring structs). A separate statically-initialized
- * lock plus a zero-init struct keeps identical semantics at zero file
- * cost. (ELF/PE are immune: their static lock initializers are all
- * zero.) */
-static mp_mutex g_loud_lock = MP_STATIC_MUTEX_INITIALIZER;
-
-/* The flag and the generation are checked under the lock, as publish does.
- * The core marks a new generation (mark_scanning, or unavailable from the
- * arm calls) right after bumping it, under this lock: a thread of an older
- * generation then either writes first, and is overwritten, or sees the new
- * generation and writes nothing. Checked before the lock, its stale FAILED
- * could land after the new SCANNING. */
-static void loud_set_state(int gen, enum mak_loud_state s)
+/* Under loud_lock. */
+static void loud_clear_locked(struct mak_analysis *an, enum mak_loud_state s)
 {
-    mp_mutex_lock(&g_loud_lock);
-    if (atomic_load(&g_loud_enabled) && gen == mak_waveform_current_gen()) {
-        g_loud.state = s;
-        g_loud.integrated_lufs = 0;
-        g_loud.lra_lu = 0;
-        g_loud.sample_peak = 0;
-        g_loud.true_peak = 0;
-        g_loud.gated_block_count = 0;
+    an->loud = (struct mak_loud){.state = s};
+}
+
+/* The flag and the cancel are checked under the lock, as publish does, and
+ * the core sets either before it takes that lock to write its own state: a
+ * late thread then either writes first, and is overwritten, or writes
+ * nothing. */
+static void loud_set_state(struct mak_analysis *an, enum mak_loud_state s)
+{
+    mp_mutex_lock(&an->loud_lock);
+    if (atomic_load(&an->loud_on) && mak_analysis_live(an))
+        loud_clear_locked(an, s);
+    mp_mutex_unlock(&an->loud_lock);
+}
+
+void mak_loudness_mark_scanning(struct mak_analysis *an)    { loud_set_state(an, MAK_LOUD_SCANNING); }
+void mak_loudness_mark_unavailable(struct mak_analysis *an) { loud_set_state(an, MAK_LOUD_UNAVAILABLE); }
+void mak_loudness_mark_failed(struct mak_analysis *an)      { loud_set_state(an, MAK_LOUD_FAILED); }
+
+void mak_loudness_cancelled(struct mak_analysis *an)
+{
+    mp_mutex_lock(&an->loud_lock);
+    if (atomic_load(&an->loud_on))
+        loud_clear_locked(an, MAK_LOUD_FAILED);
+    mp_mutex_unlock(&an->loud_lock);
+}
+
+bool mak_loudness_set_enabled(struct mak_core *core, bool on)
+{
+    bool was_on = core->loudness_on;
+    core->loudness_on = on;
+    struct mak_analysis *an = mak_analysis_current(core);
+    atomic_store(&an->loud_on, on);
+    if (!on) {
+        mp_mutex_lock(&an->loud_lock);
+        loud_clear_locked(an, MAK_LOUD_IDLE);
+        mp_mutex_unlock(&an->loud_lock);
     }
-    mp_mutex_unlock(&g_loud_lock);
-}
-
-void mak_loudness_mark_scanning(int gen)    { loud_set_state(gen, MAK_LOUD_SCANNING); }
-void mak_loudness_mark_unavailable(int gen) { loud_set_state(gen, MAK_LOUD_UNAVAILABLE); }
-void mak_loudness_mark_failed(int gen)      { loud_set_state(gen, MAK_LOUD_FAILED); }
-
-void mak_loudness_reset(void)
-{
-    mp_mutex_lock(&g_loud_lock);
-    g_loud.state = MAK_LOUD_IDLE;
-    g_loud.integrated_lufs = 0;
-    g_loud.lra_lu = 0;
-    g_loud.sample_peak = 0;
-    g_loud.true_peak = 0;
-    g_loud.gated_block_count = 0;
-    mp_mutex_unlock(&g_loud_lock);
-}
-
-bool mak_loudness_set_enabled(bool on)
-{
-    bool was_on = atomic_exchange(&g_loud_enabled, on);
-    if (!on)
-        mak_loudness_reset();
     return was_on;
 }
 
-bool mak_loudness_is_enabled(void)
+bool mak_loudness_is_enabled(struct mak_core *core)
 {
-    return atomic_load(&g_loud_enabled);
+    return core->loudness_on;
 }
 
-bool mak_loudness_is_scanning(void)
+bool mak_loudness_wanted(struct mak_analysis *an)
 {
-    mp_mutex_lock(&g_loud_lock);
-    bool scanning = g_loud.state == MAK_LOUD_SCANNING;
-    mp_mutex_unlock(&g_loud_lock);
+    return atomic_load(&an->loud_on);
+}
+
+bool mak_loudness_is_scanning(struct mak_analysis *an)
+{
+    mp_mutex_lock(&an->loud_lock);
+    bool scanning = an->loud.state == MAK_LOUD_SCANNING;
+    mp_mutex_unlock(&an->loud_lock);
     return scanning;
 }
 
-bool mak_loudness_is_ready(void)
+bool mak_loudness_is_ready(struct mak_analysis *an)
 {
-    mp_mutex_lock(&g_loud_lock);
-    bool ready = g_loud.state == MAK_LOUD_READY;
-    mp_mutex_unlock(&g_loud_lock);
+    mp_mutex_lock(&an->loud_lock);
+    bool ready = an->loud.state == MAK_LOUD_READY;
+    mp_mutex_unlock(&an->loud_lock);
     return ready;
 }
 
@@ -141,8 +120,9 @@ static int cmp_double(const void *a, const void *b)
     return (da > db) - (da < db);
 }
 
-void mak_loudness_publish(struct mak_loud_slice *slices, int n,
-                          int sample_rate, int gen)
+void mak_loudness_publish(struct mak_analysis *an,
+                          struct mak_loud_slice *slices, int n,
+                          int sample_rate)
 {
     /* Concatenate the slices onto one global sub-block array. */
     int64_t first = INT64_MAX, last = INT64_MIN;
@@ -159,15 +139,15 @@ void mak_loudness_publish(struct mak_loud_slice *slices, int n,
             true_peak = slices[i].true_peak;
     }
 
-    bool want = atomic_load(&g_loud_enabled) &&
-                gen == mak_waveform_current_gen();
+    bool want = atomic_load(&an->loud_on) &&
+                mak_analysis_live(an);
     /* The slices of one file span MAK_LOUD_MAX_SECS at most (their
      * accumulators refuse more); anything wider is not a grid to merge. */
     if (!want || first == INT64_MAX || last <= first ||
         last - first > (int64_t)MAK_LOUD_MAX_SECS *
                        MAK_LOUD_SUBBLOCK_HOPS_PER_SEC + 1) {
         for (int i = 0; i < n; i++) mak_loud_slice_free(&slices[i]);
-        if (want) loud_set_state(gen, MAK_LOUD_FAILED);
+        if (want) loud_set_state(an, MAK_LOUD_FAILED);
         return;
     }
 
@@ -183,7 +163,7 @@ void mak_loudness_publish(struct mak_loud_slice *slices, int n,
         if (mom) av_free(mom);
         if (st) av_free(st);
         for (int i = 0; i < n; i++) mak_loud_slice_free(&slices[i]);
-        loud_set_state(gen, MAK_LOUD_FAILED);
+        loud_set_state(an, MAK_LOUD_FAILED);
         return;
     }
     for (int i = 0; i < n; i++) {
@@ -292,48 +272,48 @@ void mak_loudness_publish(struct mak_loud_slice *slices, int n,
     av_free(mom);
     av_free(st);
 
-    mp_mutex_lock(&g_loud_lock);
-    if (atomic_load(&g_loud_enabled) && gen == mak_waveform_current_gen()) {
+    mp_mutex_lock(&an->loud_lock);
+    if (atomic_load(&an->loud_on) && mak_analysis_live(an)) {
         if (integrated > -HUGE_VAL) {
-            g_loud.state             = MAK_LOUD_READY;
-            g_loud.integrated_lufs   = integrated;
-            g_loud.lra_lu            = lra;
-            g_loud.sample_peak       = sample_peak;
-            g_loud.true_peak         = true_peak;
-            g_loud.gated_block_count = gated_blocks;
+            an->loud.state             = MAK_LOUD_READY;
+            an->loud.integrated_lufs   = integrated;
+            an->loud.lra_lu            = lra;
+            an->loud.sample_peak       = sample_peak;
+            an->loud.true_peak         = true_peak;
+            an->loud.gated_block_count = gated_blocks;
         } else {
             /* nothing above the absolute gate — silence-only track */
-            g_loud.state             = MAK_LOUD_READY;
-            g_loud.integrated_lufs   = -70.0;
-            g_loud.lra_lu            = 0;
-            g_loud.sample_peak       = sample_peak;
-            g_loud.true_peak         = true_peak;
-            g_loud.gated_block_count = 0;
+            an->loud.state             = MAK_LOUD_READY;
+            an->loud.integrated_lufs   = -70.0;
+            an->loud.lra_lu            = 0;
+            an->loud.sample_peak       = sample_peak;
+            an->loud.true_peak         = true_peak;
+            an->loud.gated_block_count = 0;
         }
     }
-    mp_mutex_unlock(&g_loud_lock);
+    mp_mutex_unlock(&an->loud_lock);
 }
 
-int mak_loudness_read(struct mpv_node *out)
+int mak_loudness_read(struct mak_analysis *an, struct mpv_node *out)
 {
     if (!out) return -1;
 
-    mp_mutex_lock(&g_loud_lock);
-    enum mak_loud_state state = g_loud.state;
-    double  integrated = g_loud.integrated_lufs;
-    double  lra        = g_loud.lra_lu;
-    double  speak      = g_loud.sample_peak;
-    double  tpeak      = g_loud.true_peak;
-    int64_t blocks     = g_loud.gated_block_count;
-    mp_mutex_unlock(&g_loud_lock);
+    mp_mutex_lock(&an->loud_lock);
+    enum mak_loud_state state = an->loud.state;
+    double  integrated = an->loud.integrated_lufs;
+    double  lra        = an->loud.lra_lu;
+    double  speak      = an->loud.sample_peak;
+    double  tpeak      = an->loud.true_peak;
+    int64_t blocks     = an->loud.gated_block_count;
+    mp_mutex_unlock(&an->loud_lock);
 
     /* Scanning progress [0,1]: the offline scan rides the bulk waveform decode
      * pass, so its progress IS the waveform's sealed-bin fraction. Read after
-     * releasing g_loud_lock — mak_waveform_decode_fraction() takes g_wave_lock,
+     * releasing loud_lock — mak_waveform_decode_fraction() takes wave_lock,
      * so this avoids nesting the two locks. 1.0 when ready, 0 otherwise. */
     double progress = 0.0;
     if (state == MAK_LOUD_SCANNING)
-        progress = mak_waveform_decode_fraction();
+        progress = mak_waveform_decode_fraction(an);
     else if (state == MAK_LOUD_READY)
         progress = 1.0;
 
