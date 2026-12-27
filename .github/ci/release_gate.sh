@@ -1,33 +1,49 @@
 #!/usr/bin/env bash
 # release_gate.sh <Build run id> <kit commit>: whether the libraries of that
 # Build and that commit of mpv_audio_kit may be published together. They may
-# when, on that same commit:
+# when:
 #
 #   - the newest complete run of Check mpv_audio_kit on that Build is green:
 #     the kit's tests on macOS and Windows, the app builds, the iOS
 #     simulator and the Android emulators, on a Build started by a push to
-#     release/rN. The Summary job of the check writes that verdict in its
-#     check-result artifact, which this reads;
-#   - the newest run of the kit's own CI is green;
+#     release/rN and on the Flutter the kit pins. The Summary job of the
+#     check writes that verdict in its check-result artifact, which this
+#     reads;
+#   - the newest complete run of the kit's own CI with the libraries of that
+#     Build is green, and so is the newest run on the commit itself, with the
+#     same versions of the dependencies;
 #   - so is the newest run on that Build of each workflow of the kit for a
 #     system the check does not run on: the tvOS simulator, the Tizen and
 #     OpenHarmony emulators, and webOS under qemu. Each names its Build in
-#     its title.
+#     its title;
+#   - Checks is green here on the commit of the Build: the Build itself runs
+#     the native tests with AddressSanitizer alone, not under memcheck nor
+#     with UndefinedBehaviorSanitizer;
+#   - every red of those runs, an earlier attempt or an older run on the same
+#     content, is explained in the register of reds: release_checks.sh writes
+#     it. libmpv-r30 and the kit 0.9.5 went out with a defect that a test had
+#     shown and a second try had hidden.
+#
+# A run counts for every commit of the kit with the same content, the files
+# of .github/not-tested.txt there (documents and images) left out. What the
+# others read did not change, so there is nothing to run again; the run on
+# the commit itself covers the documents. A run older than a week does not
+# count: the images of the runners move.
 #
 # libmpv-r24 was published after nine green checks that had run the native
-# tests alone: green is not enough, the run has to be complete. And a green
-# check of an earlier commit says nothing of the ones after it.
+# tests alone: green is not enough, the run has to be complete.
 #
 # There is no exception for a red whose cause is known, and no older green
 # run covers a newer red one: run the failed jobs of that run again
 # (gh run rerun <run> --failed), and it counts once it is green.
 #
-# Exit 0 and the runs that count, or exit 1 and what is missing. It only
-# reads: it publishes nothing.
+# Exit 0 and the runs that count; 1 and what is missing; 3 when all that is
+# missing still runs; 2 for a wrong call. It only reads.
 #
 # Reads GH_TOKEN, or the login of gh, GITHUB_REPOSITORY
-# (ales-drnz/libmpv-scripts by default) and KIT_REPO
-# (ales-drnz/mpv_audio_kit by default).
+# (ales-drnz/libmpv-scripts by default), KIT_REPO (ales-drnz/mpv_audio_kit by
+# default), RELEASE_REDS (the register, ~/.local/state/mak-release/reds.tsv)
+# and RELEASE_MAX_DAYS (7).
 #
 #   .github/ci/release_gate.sh 42703687387 "$(git -C ../mpv_audio_kit rev-parse HEAD)"
 set -euo pipefail
@@ -37,74 +53,178 @@ build="${1:-}" kit="${2:-}"
   { echo "usage: $0 <Build run id> <kit commit, all 40 characters>" >&2; exit 2; }
 repo="${GITHUB_REPOSITORY:-ales-drnz/libmpv-scripts}"
 kit_repo="${KIT_REPO:-ales-drnz/mpv_audio_kit}"
+reds="${RELEASE_REDS:-${XDG_STATE_HOME:-$HOME/.local/state}/mak-release/reds.tsv}"
+max_days="${RELEASE_MAX_DAYS:-7}"
+# shellcheck source=kit_content.sh
+source "$(dirname "${BASH_SOURCE[0]}")/kit_content.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-missing=0
+KIT_CONTENT_CACHE="$tmp/content"
+mkdir "$KIT_CONTENT_CACHE"
+missing=0 running=0
 lacks() { echo "$*" >&2; missing=1; }
+# The same for a run that has not ended: it may still turn green.
+waits() { echo "$*" >&2; running=1; }
+
+# verdict <what> <repository> <run id>: says whether that run counts, and
+# puts it with the ones whose reds are looked at. One line for each kind of
+# answer, which release.sh of the kit reads.
+counted=()
+verdict() {
+  local what="$1" of="$2" run="$3" line state at url head note=''
+  line="$(gh api "repos/$of/actions/runs/$run" --jq '"\(.conclusion // .status) \(.created_at) \(.head_sha)"')"
+  read -r state at head <<<"$line"
+  url="https://github.com/$of/actions/runs/$run"
+  counted+=("$of $run")
+  [[ "${4:-}" ]] && head="$4"
+  [[ "$of" == "$kit_repo" || "${4:-}" ]] && [[ "$head" != "$kit" ]] && note=" (run at ${head:0:8}, the same content)"
+  case "$state" in
+    success) ;;
+    queued | in_progress | waiting | pending | requested) waits "$what still runs ($state): $url"; return ;;
+    *) lacks "$what is not green ($state): $url"; return ;;
+  esac
+  if (( $(date -d "$at" +%s) < $(date +%s) - max_days * 86400 )); then
+    lacks "$what is of ${at%T*}, more than $max_days days ago: run it again. $url"
+    return
+  fi
+  echo "$what: green$note, $url"
+}
+
+content="$(kit_content "$kit")"
+same() { [[ "$1" == "$kit" || "$(kit_content "$1")" == "$content" ]]; }
 
 # ── The complete check ──────────────────────────────────────────────────────
 
-# Every check-result, newest first. A run whose failed jobs ran again has one
-# for each attempt under the same name: the newest is the one that holds.
+# Every check-result, by run and then by attempt, newest first: a run whose
+# failed jobs ran again has one for each attempt under the same name.
 artifacts="$(gh api "repos/$repo/actions/artifacts?name=check-result&per_page=100" \
-  --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse
+  --jq '[.artifacts[] | select(.expired | not)] | sort_by([.workflow_run.id, .created_at]) | reverse
         | .[] | "\(.id) \(.workflow_run.id)"')"
-found='' others=''
+found='' others='' older=()
 while read -r artifact run; do
   [[ -n "$artifact" ]] || continue
   gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$tmp/result.zip"
   result="$(unzip -p "$tmp/result.zip" check-result.json)"
-  read -r of_build of_kit complete counts < <(jq -r \
-    '"\(.build_run) \(.kit_sha // "unknown") \(.complete) \(.counts_for_release)"' <<<"$result")
+  read -r of_build of_kit complete counts of_flutter < <(jq -r \
+    '"\(.build_run) \(.kit_sha // "unknown") \(.complete) \(.counts_for_release) \(.flutter // "unknown")"' <<<"$result")
   [[ "$of_build" == "$build" && "$complete" == true ]] || continue
-  if [[ "$of_kit" != "$kit" ]]; then
+  if [[ "$of_kit" == unknown ]] || ! same "$of_kit"; then
     others+="  run $run, kit ${of_kit:0:8}"$'\n'
     continue
   fi
-  found="$run"
-  break
+  if [[ -n "$found" ]]; then
+    [[ "$run" == "$found" ]] || older+=("$repo $run")
+    continue
+  fi
+  found="$run" found_kit="$of_kit" found_counts="$counts" found_flutter="$of_flutter" found_result="$result"
 done <<<"$artifacts"
 
+check="Complete check of Build $build on the kit at ${kit:0:8}"
 if [[ -z "$found" ]]; then
   lacks "No complete check of Build $build on the kit at ${kit:0:8}: run Check mpv_audio_kit with [full check], no other tag, and that commit as kit_ref."
-  [[ -z "$others" ]] || printf 'Complete checks of that Build on other commits, which do not count:\n%s' "$others" >&2
+  [[ -z "$others" ]] || printf 'Complete checks of that Build on other contents of the kit, which do not count:\n%s' "$others" >&2
 else
-  conclusion="$(gh api "repos/$repo/actions/runs/$found" --jq '.conclusion // .status')"
-  if [[ "$counts" == true && "$conclusion" == success ]]; then
-    echo "Complete check of Build $build on the kit at ${kit:0:8}: green, https://github.com/$repo/actions/runs/$found"
+  flutter="$(gh api "repos/$kit_repo/contents/.github/flutter-version?ref=$kit" -H 'Accept: application/vnd.github.raw')"
+  flutter="${flutter//[[:space:]]/}"
+  state="$(gh api "repos/$repo/actions/runs/$found" --jq '.conclusion // .status')"
+  if [[ "$state" == success && "$found_counts" != true ]]; then
+    lacks "$check does not count ($(jq -r '"green=\(.green) release_build=\(.release_build) never_started=\(.never_started // [] | length)"' <<<"$found_result")): run its failed jobs again, or the whole check when files never started. https://github.com/$repo/actions/runs/$found"
+  elif [[ "$state" == success && "$found_flutter" != "$flutter" ]]; then
+    lacks "$check ran on Flutter $found_flutter, and the kit pins $flutter: run it without the flutter input. https://github.com/$repo/actions/runs/$found"
   else
-    lacks "The newest complete check of Build $build on the kit at ${kit:0:8} does not count ($conclusion, $(jq -r '"green=\(.green) release_build=\(.release_build) never_started=\(.never_started // [] | length)"' <<<"$result")): run its failed jobs again, or the whole check when files never started. https://github.com/$repo/actions/runs/$found"
+    verdict "$check" "$repo" "$found" "$found_kit"
   fi
 fi
 
 # ── The CI of the kit ───────────────────────────────────────────────────────
 
-ci="$(gh api "repos/$kit_repo/actions/workflows/ci.yml/runs?head_sha=$kit&per_page=100" \
-  --jq '.workflow_runs | sort_by(.created_at) | last // empty | "\(.id) \(.conclusion // .status)"')"
-if [[ -z "$ci" ]]; then
-  lacks "The CI of the kit never ran at ${kit:0:8}."
-elif [[ "${ci#* }" != success ]]; then
-  lacks "The newest CI of the kit at ${kit:0:8} is not green (${ci#* }): https://github.com/$kit_repo/actions/runs/${ci%% *}"
+# The name of the artifact with the versions a run resolved.
+lock_of() {
+  gh api "repos/$kit_repo/actions/runs/$1/artifacts?per_page=100" \
+    --jq '[.artifacts[] | select(.name | startswith("ci-lock-"))] | sort_by(.created_at) | last | .name // empty'
+}
+by_us='select(.event == "push" or .event == "workflow_dispatch")'
+own="$(gh api "repos/$kit_repo/actions/workflows/ci.yml/runs?head_sha=$kit&per_page=100" \
+  --jq "[.workflow_runs[] | $by_us] | sort_by(.id) | last // empty | .id")"
+# The complete ones on this content and this Build, newest first: the kit's
+# changes_gate.sh names their artifact.
+name="ci-complete-${content:0:20}-$build" complete=()
+while read -r run; do
+  [[ -n "$run" ]] || continue
+  event="$(gh api "repos/$kit_repo/actions/runs/$run" --jq .event)"
+  [[ "$event" != push && "$event" != workflow_dispatch ]] || complete+=("$run")
+done < <(gh api "repos/$kit_repo/actions/artifacts?name=$name&per_page=100" \
+  --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | unique | reverse | .[]')
+if [[ -z "$own" ]]; then
+  lacks "The CI of the kit never ran at ${kit:0:8}: gh workflow run ci.yml -R $kit_repo --ref <branch at that commit> -f libmpv_scripts_run=$build -f scope=auto"
 else
-  echo "CI of the kit at ${kit:0:8}: green, https://github.com/$kit_repo/actions/runs/${ci%% *}"
+  verdict "CI of the kit at ${kit:0:8}" "$kit_repo" "$own"
 fi
+if [[ ${#complete[@]} -eq 0 ]]; then
+  lacks "No complete CI of the kit on the content of ${kit:0:8} with the libraries of Build $build: gh workflow run ci.yml -R $kit_repo --ref <branch at that commit> -f libmpv_scripts_run=$build"
+elif [[ "${complete[0]}" != "$own" ]]; then
+  verdict "Complete CI of the kit on Build $build" "$kit_repo" "${complete[0]}"
+  if [[ -n "$own" ]]; then
+    here="$(lock_of "$own")" there="$(lock_of "${complete[0]}")"
+    [[ -n "$here" && "$here" == "$there" ]] ||
+      lacks "The CI at ${kit:0:8} resolved other dependencies (${here:-none named}) than the complete one (${there:-none named}): run the complete CI again."
+  fi
+fi
+for run in "${complete[@]:1}"; do older+=("$kit_repo $run"); done
 
 # ── The other systems, in the kit ──────────────────────────────────────────
 
 for workflow in tvos tizen-emulator webos-headless ohos-emulator; do
-  last="$(gh api "repos/$kit_repo/actions/workflows/$workflow.yml/runs?head_sha=$kit&per_page=100" \
+  first=''
+  while read -r run head; do
+    [[ -n "$run" ]] && same "$head" || continue
+    if [[ -z "$first" ]]; then first="$run"; else older+=("$kit_repo $run"); fi
+  done < <(gh api "repos/$kit_repo/actions/workflows/$workflow.yml/runs?event=workflow_dispatch&per_page=100" \
     --jq "[.workflow_runs[] | select(.display_title | test(\"Build $build\\\\b\"))]
-          | sort_by(.created_at) | last // empty | \"\(.id) \(.conclusion // .status)\"")"
-  if [[ -z "$last" ]]; then
+          | sort_by(.id) | reverse | .[] | \"\(.id) \(.head_sha)\"")
+  if [[ -z "$first" ]]; then
     lacks "$workflow.yml of the kit never ran at ${kit:0:8} on Build $build: gh workflow run $workflow.yml -R $kit_repo --ref <branch at that commit> -f libmpv_scripts_run=$build"
-  elif [[ "${last#* }" != success ]]; then
-    lacks "The newest $workflow.yml of the kit at ${kit:0:8} on Build $build is not green (${last#* }): https://github.com/$kit_repo/actions/runs/${last%% *}"
   else
-    echo "$workflow.yml of the kit at ${kit:0:8} on Build $build: green, https://github.com/$kit_repo/actions/runs/${last%% *}"
+    verdict "$workflow.yml of the kit at ${kit:0:8} on Build $build" "$kit_repo" "$first"
   fi
 done
+
+# ── The checks of this repository ──────────────────────────────────────────
+
+source_sha="$(gh api "repos/$repo/actions/runs/$build" --jq .head_sha)"
+checks="$(gh api "repos/$repo/actions/workflows/checks.yml/runs?head_sha=$source_sha&event=push&per_page=100" \
+  --jq '.workflow_runs | sort_by(.id) | last // empty | .id')"
+if [[ -z "$checks" ]]; then
+  lacks "Checks never ran at ${source_sha:0:8}, the commit of Build $build: push it to a wip/ branch."
+else
+  verdict "Checks at ${source_sha:0:8}" "$repo" "$checks"
+fi
+
+# ── The reds on the way ────────────────────────────────────────────────────
+
+# Every job that failed in an attempt of a run that counts, or in an older
+# run on the same content. The analysis on the Flutter of the day only tells
+# what is coming, and never fails its run.
+while read -r of run; do
+  [[ -n "$run" ]] || continue
+  while IFS=$'\t' read -r job attempt what; do
+    [[ -n "$job" ]] || continue
+    why="$(awk -F'\t' -v job="$job" '$1 == job { print $2 ": " $3; exit }' "$reds" 2> /dev/null || true)"
+    if [[ -n "$why" ]]; then
+      echo "Red before, explained: $what, attempt $attempt of run $run: $why"
+    else
+      lacks "Red before, not explained: $what, attempt $attempt of https://github.com/$of/actions/runs/$run/job/$job. Read it, then: .github/ci/release_checks.sh --explain $job \"<why>\""
+    fi
+  done < <(gh api --paginate "repos/$of/actions/runs/$run/jobs?filter=all&per_page=100" \
+    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
+          | select(.name | test("Flutter latest") | not) | "\(.id)\t\(.run_attempt)\t\(.name)"')
+done < <(printf '%s\n' "${counted[@]+"${counted[@]}"}" "${older[@]+"${older[@]}"}" | sort -u)
 
 if ((missing)); then
   echo "Build $build and the kit at ${kit:0:8} must not be published." >&2
   exit 1
+fi
+if ((running)); then
+  echo "Build $build and the kit at ${kit:0:8}: not yet." >&2
+  exit 3
 fi

@@ -4,7 +4,8 @@
 # Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
 # Checks .github/ci/release_gate.sh and resolve_kit.sh against a made-up
-# GitHub, and that check-mpv-audio-kit.yml tests one commit of the kit.
+# GitHub (fake_gh.py), and that check-mpv-audio-kit.yml tests one commit of
+# the kit.
 #
 # Usage: bash verify/tests/release_gate_test.sh
 
@@ -12,131 +13,165 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-export FAKE="$TMP/gh-data"
+export FAKE_GH="$TMP/state.json" RELEASE_REDS="$TMP/reds.tsv"
 mkdir -p "$TMP/bin"
-# gh api <path> [--jq <filter>], from the files under $FAKE.
-cat > "$TMP/bin/gh" <<'GH'
-#!/usr/bin/env bash
-set -euo pipefail
-[[ "$1" == api ]] || { echo "fake gh: $*" >&2; exit 99; }
-path="${2%%\?*}" query="${2#*\?}"
-case "$path" in
-  */actions/artifacts) body="$(jq -s '{artifacts: .}' "$FAKE"/artifact/*.json 2> /dev/null || echo '{"artifacts":[]}')" ;;
-  */actions/artifacts/*/zip) id="${path%/zip}"; exec cat "$FAKE/zip/${id##*/}" ;;
-  */ci.yml/runs)
-    [[ "$query" == *"head_sha="* ]] || { echo "fake gh: every commit asked" >&2; exit 99; }
-    sha="${query#*head_sha=}"; sha="${sha%%&*}"
-    body="$(cat "$FAKE/ci/$sha" 2> /dev/null || echo '{"workflow_runs":[]}')" ;;
-  */workflows/*.yml/runs)
-    name="${path%/runs}" sha="${query#*head_sha=}"
-    body="$(cat "$FAKE/other/${name##*/}-${sha%%&*}" 2> /dev/null || echo '{"workflow_runs":[]}')" ;;
-  */actions/runs/*) body="$(cat "$FAKE/run/${path##*/}")" ;;
-  */commits/*) [[ "${path#*/commits/}" == wip/x ]] || { echo '{"message":"No commit found"}'; exit 1; }
-    body="{\"sha\":\"$(printf 'a%.0s' {1..40})\"}" ;;
-  *) echo "fake gh: $path" >&2; exit 99 ;;
-esac
-jq -r "$4" <<<"$body"
-GH
-sed -i 's#^  \*/commits/\*)#  */contents/.github/flutter-version) [[ "$query" == "ref=$(printf "a%.0s" {1..40})" ]] || exit 99; cat "$FAKE/flutter" || exit 1; exit ;;\n&#' "$TMP/bin/gh"
-cat > "$TMP/bin/unzip" <<'UNZIP'
-#!/usr/bin/env bash
-cat "$2"
-UNZIP
+cp "$ROOT/verify/tests/fake_gh.py" "$TMP/bin/gh"
+printf '#!/usr/bin/env bash\ncat "$2"\n' > "$TMP/bin/unzip"
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH"
 
-A="$(printf 'a%.0s' {1..40})" B="$(printf 'b%.0s' {1..40})"
-failures=0
-# Every other system is green on Build 77 and commit A, unless a test says
-# otherwise with other <workflow> <kit> <conclusion> <title>.
-new() {
-  rm -rf "$FAKE"; mkdir -p "$FAKE"/{artifact,zip,ci,run,other}
-  local w
-  for w in tvos tizen-emulator webos-headless ohos-emulator; do other "$w" "$A" success 'x, Build 77'; done
+# Every case is the good state with one change: a line of Python on s. A is
+# the commit to publish, B has other code, D differs from A in documents
+# alone. Build 77 is the one of the libraries, of commit S.
+cat > "$TMP/state.py" <<'PY'
+import datetime, hashlib, itertools, json, sys
+A, B, D, S = (c * 40 for c in 'abde')
+ago = lambda days: (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+files = {'.github/not-tested.txt': '# comment\nREADME.md\nimgs/\n', '.github/flutter-version': '3.50.3\n',
+         'lib/a.dart': 'code', 'README.md': 'one', 'imgs/a.png': 'one'}
+trees = {A: files, B: {**files, 'lib/a.dart': 'other code'}, D: {**files, 'README.md': 'two', 'imgs/a.png': 'two'}}
+SCRIPTS, KIT = 'ales-drnz/libmpv-scripts', 'ales-drnz/mpv_audio_kit'
+def content(commit):
+    lines = sorted(f'100644 blob {hashlib.sha1(c.encode()).hexdigest()}\t{p}\n' for p, c in trees[commit].items()
+                   if p != 'README.md' and not p.startswith('imgs/'))
+    return hashlib.sha256(''.join(lines).encode()).hexdigest()[:20]
+s = {'trees': trees, 'runs': [], 'artifacts': [], 'jobs': [], 'refs': {'wip/x': A}, 'now': ago(0)}
+def run(id, repo, workflow, head, conclusion='success', title='', event='workflow_dispatch', days=0, attempt=1):
+    s['runs'].append({'id': id, 'repo': repo, 'workflow': workflow, 'head_sha': head, 'event': event, 'title': title,
+                      'status': 'completed' if conclusion else 'in_progress', 'conclusion': conclusion,
+                      'created_at': ago(days), 'run_attempt': attempt})
+numbers = itertools.count(1)
+def artifact(repo, run, name, body='', at=0):
+    s['artifacts'].append({'id': next(numbers), 'repo': repo, 'run': run, 'name': name,
+                           'created_at': f'2026-01-01T00:00:{at:02d}Z', 'content': body})
+def check(id, kit, counts=True, conclusion='success', complete=True, build='77', flutter='3.50.3', at=0, **more):
+    if not any(r['id'] == id for r in s['runs']): run(id, SCRIPTS, 'check-mpv-audio-kit.yml', S, conclusion, **more)
+    artifact(SCRIPTS, id, 'check-result', json.dumps({'build_run': build, 'complete': complete, 'green': counts,
+        'release_build': True, 'counts_for_release': counts, 'flutter': flutter, **({'kit_sha': kit} if kit else {})}), at)
+def ci(id, commit, conclusion='success', full=True, build='77', lock='x', **more):
+    run(id, KIT, 'ci.yml', commit, conclusion, **more)
+    if full: artifact(KIT, id, f'ci-complete-{content(commit)}-{build}')
+    artifact(KIT, id, f'ci-lock-{lock}')
+def system(id, name, commit, conclusion='success', build='77', **more):
+    run(id, KIT, name + '.yml', commit, conclusion, f'{name}, Build {build}', **more)
+def job(id, run, name, conclusion='failure', attempt=1):
+    s['jobs'].append({'id': id, 'run': run, 'name': name, 'conclusion': conclusion, 'run_attempt': attempt})
+def drop(*ids):
+    s['runs'] = [r for r in s['runs'] if r['id'] not in ids]
+    s['artifacts'] = [a for a in s['artifacts'] if a['run'] not in ids]
+def on(commit):
+    """The whole round, on that commit."""
+    check(1, commit); ci(2, commit)
+    for n, name in enumerate(('tvos', 'tizen-emulator', 'webos-headless', 'ohos-emulator')): system(3 + n, name, commit)
+run(77, SCRIPTS, 'build.yml', S, event='push')
+run(78, SCRIPTS, 'checks.yml', S, event='push')
+exec(sys.argv[1])
+json.dump(s, open(sys.argv[2], 'w'))
+PY
+A="$(printf 'a%.0s' {1..40})"
+failures=0 cases=0
+# One case, in a folder of its own: they run four at a time, and settle
+# reads what they said.
+gate() { # <what> <exit> <a line it prints> <the state>
+  local dir="$TMP/case$((cases += 1))"
+  mkdir "$dir"
+  while (($(jobs -rp | wc -l) >= 4)); do wait -n; done
+  (
+    export FAKE_GH="$dir/state.json"
+    cp "$RELEASE_REDS" "$dir/reds.tsv"
+    export RELEASE_REDS="$dir/reds.tsv"
+    got=0
+    python3 "$TMP/state.py" "$4" "$FAKE_GH" || { echo "$1: the state" > "$dir/failed"; exit; }
+    bash "$ROOT/.github/ci/release_gate.sh" 77 "$A" > "$dir/out" 2>&1 || got=$?
+    if [[ $got -ne $2 ]] || ! grep -qF -- "$3" "$dir/out"; then
+      { echo "$1: want exit $2 and \"$3\", got exit $got:"; cat "$dir/out"; } > "$dir/failed"
+    fi
+    touch "$dir/done"
+  ) &
 }
-other() {
-  jq -n --arg c "$3" --arg t "$4" '{workflow_runs: [{id: 5, created_at: "2026-01-01T00:00:05Z", display_title: $t, conclusion: $c}]}' > "$FAKE/other/$1.yml-$2"
-}
-# check <artifact, also its time> <run> <conclusion> <kit> <counts> [complete] [build]
-check() {
-  jq -n --argjson id "$1" --argjson run "$2" \
-    '{id: $id, expired: false, created_at: "2026-01-01T00:00:\($id)Z", workflow_run: {id: $run}}' > "$FAKE/artifact/$1.json"
-  jq -n --arg kit "$4" --argjson counts "$5" --argjson complete "${6:-true}" --arg build "${7:-77}" \
-    '{build_run: $build, kit_ref: "wip/x", complete: $complete, green: $counts, release_build: true, counts_for_release: $counts}
-     + (if $kit == "" then {} else {kit_sha: $kit} end)' > "$FAKE/zip/$1"
-  echo "{\"conclusion\":\"$3\",\"status\":\"completed\"}" > "$FAKE/run/$2"
-}
-# ci <kit> <conclusion, oldest first>...
-ci() {
-  local sha="$1" n=10 runs=() c
-  shift
-  for c in "$@"; do
-    n=$((n + 1))
-    if [[ $c == running ]]; then c='null,"status":"in_progress"'; else c="\"$c\",\"status\":\"completed\""; fi
-    runs=("{\"id\":$n,\"created_at\":\"2026-01-01T00:00:${n}Z\",\"conclusion\":$c}" "${runs[@]+"${runs[@]}"}")
+settle() {
+  local n
+  wait
+  for ((n = 1; n <= cases; n++)); do
+    if [[ -f "$TMP/case$n/failed" ]]; then
+      echo "FAIL: $(cat "$TMP/case$n/failed")"; failures=$((failures + 1))
+    elif [[ ! -f "$TMP/case$n/done" ]]; then
+      echo "FAIL: case $n did not end"; failures=$((failures + 1))
+    fi
   done
-  (IFS=,; echo "{\"workflow_runs\":[${runs[*]}]}") > "$FAKE/ci/$sha"
 }
-gate() { # <what> <0 or 1> <a line it prints>
-  local got=0
-  bash "$ROOT/.github/ci/release_gate.sh" 77 "$A" > "$TMP/out" 2>&1 || got=$?
-  if [[ $got -ne $2 ]] || ! grep -qF -- "$3" "$TMP/out"; then
-    echo "FAIL: $1: want exit $2 and \"$3\", got exit $got:"; cat "$TMP/out"
-    failures=$((failures + 1))
-  fi
-}
+: > "$RELEASE_REDS"
 
-new; check 11 1 success "$A" true; ci "$A" success
-gate "both green on the commit" 0 "CI of the kit at aaaaaaaa: green"
-new; ci "$A" success
-gate "no check at all" 1 "No complete check of Build 77"
-new; check 11 1 success "$B" true; ci "$A" success
-gate "the check of another commit" 1 "run 1, kit bbbbbbbb"
-new; check 11 1 success '' true; ci "$A" success
-gate "a check that does not say its commit" 1 "run 1, kit unknown"
-new; check 11 1 success "$A" true true 78; ci "$A" success
-gate "the check of another Build" 1 "No complete check of Build 77"
-new; check 11 1 success "$A" false false; ci "$A" success
-gate "a partial check" 1 "No complete check of Build 77"
-new; check 11 1 success "$A" true; check 12 2 failure "$A" false; ci "$A" success
-gate "a red check after a green one" 1 "does not count (failure"
-new; check 11 1 success "$A" true; check 12 2 success "$A" false false; ci "$A" success
-gate "a partial check after a complete one" 0 "actions/runs/1"
-new; check 11 1 failure "$A" false; check 12 1 success "$A" true; ci "$A" success
-gate "a red check whose failed jobs ran again" 0 "actions/runs/1"
-new; check 11 1 failure "$A" true; ci "$A" success
-gate "a check red outside the jobs of a release" 1 "does not count (failure"
-new; check 11 1 success "$A" true
-gate "the kit's CI never ran" 1 "never ran at aaaaaaaa"
-new; check 11 1 success "$A" true; ci "$A" success failure
-gate "the kit's newest CI is red" 1 "not green (failure)"
-new; check 11 1 success "$A" true; ci "$A" success running
-gate "the kit's newest CI still runs" 1 "not green (in_progress)"
-new; check 11 1 success "$A" true; ci "$A" failure success
-gate "a green CI after a red one" 0 "actions/runs/12"
+gate "all green on the commit" 0 "CI of the kit at aaaaaaaa: green, https" 'on(A)'
+gate "the line release.sh of the kit reads" 0 "Complete check of Build 77 on the kit at aaaaaaaa: green, https" 'on(A)'
 
-new; check 11 1 success "$A" true; ci "$A" success; rm "$FAKE/other/tvos.yml-$A"
-gate "tvOS never ran" 1 "tvos.yml of the kit never ran at aaaaaaaa on Build 77"
-new; check 11 1 success "$A" true; ci "$A" success; other webos-headless "$A" success 'webOS, Build 778'
-gate "webOS on another Build" 1 "webos-headless.yml of the kit never ran at aaaaaaaa on Build 77"
-new; check 11 1 success "$A" true; ci "$A" success; other tizen-emulator "$A" failure 'Tizen, Build 77'
-gate "Tizen is red" 1 "The newest tizen-emulator.yml of the kit at aaaaaaaa on Build 77 is not green (failure)"
+# ── The same content ──
+gate "a round on other documents, and a light CI here" 0 "green (run at dddddddd, the same content)" 'on(D); ci(20, A, full=False)'
+gate "a round on other documents, and no CI here" 1 "The CI of the kit never ran at aaaaaaaa" 'on(D)'
+gate "a round on other documents, and a red CI here" 1 "CI of the kit at aaaaaaaa is not green (failure)" 'on(D); ci(20, A, "failure", full=False)'
+gate "a round on other code" 1 "run 1, kit bbbbbbbb" 'on(B); ci(20, A, full=False)'
+gate "a light CI alone" 1 "No complete CI of the kit on the content" 'on(A); drop(2); ci(20, A, full=False)'
+gate "a light CI over a red complete one" 1 "Complete CI of the kit on Build 77 is not green (failure)" 'on(A); drop(2); ci(19, D, "failure"); ci(20, A, full=False)'
+gate "a newer red round on other documents" 1 "is not green (failure)" 'on(A); check(20, D, False, "failure")'
+gate "a tree too large to list" 1 "No complete check" 'on(D); ci(20, A, full=False); s["truncated"] = [D]'
+gate "a commit without the list" 1 "No complete check" 'on(D); ci(20, A, full=False); trees[D] = {k: v for k, v in trees[D].items() if "not-tested" not in k}'
+gate "GitHub does not answer" 1 "error connecting" 'on(A); s["down"] = True'
+
+# ── The complete check ──
+gate "no check at all" 1 "No complete check of Build 77" 'on(A); drop(1)'
+gate "a check that does not say its commit" 1 "run 1, kit unknown" 'on(A); drop(1); check(1, "")'
+gate "the check of another Build" 1 "No complete check of Build 77" 'on(A); drop(1); check(1, A, build="78")'
+gate "a partial check" 1 "No complete check of Build 77" 'on(A); drop(1); check(1, A, False, complete=False)'
+gate "a red check after a green one" 1 "is not green (failure)" 'on(A); check(20, A, False, "failure")'
+gate "a partial check after a complete one" 0 "actions/runs/1" 'on(A); check(20, A, False, complete=False)'
+gate "a check that still runs" 3 "still runs (in_progress)" 'on(A); drop(1); check(1, A, conclusion=None)'
+gate "a check with files that never started" 1 "does not count (green=false" 'on(A); drop(1); check(1, A, False)'
+gate "a check on another Flutter" 1 "ran on Flutter 3.51.0, and the kit pins 3.50.3" 'on(A); drop(1); check(1, A, flutter="3.51.0")'
+gate "an old run made again after a newer red one" 1 "is not green (failure)" 'on(A); check(20, A, False, "failure", at=10); check(1, A, at=20)'
+gate "a check of last month" 1 "more than 7 days ago" 'on(A); drop(1); check(1, A, days=30)'
+
+# ── The CI of the kit ──
+gate "the kit's CI never ran" 1 "never ran at aaaaaaaa" 'on(A); drop(2)'
+gate "a CI on another Build" 1 "with the libraries of Build 77" 'on(A); drop(2); ci(2, A, build="78")'
+gate "the kit's newest CI is red" 1 "is not green (failure)" 'on(A); ci(20, A, "failure")'
+gate "the kit's newest CI still runs" 3 "still runs (in_progress)" 'on(A); ci(20, A, None)'
+gate "a red CI of a pull request" 0 "CI of the kit at aaaaaaaa: green" 'on(A); ci(20, A, "failure", event="pull_request")'
+gate "a complete CI of a pull request alone" 1 "No complete CI" 'on(A); drop(2); ci(19, A, event="pull_request"); ci(20, A, full=False)'
+gate "other versions of the dependencies" 1 "resolved other dependencies" 'on(D); ci(20, A, full=False, lock="y")'
+
+# ── The other systems ──
+gate "tvOS never ran" 1 "tvos.yml of the kit never ran at aaaaaaaa on Build 77" 'on(A); drop(3)'
+gate "webOS on another Build" 1 "webos-headless.yml of the kit never ran" 'on(A); drop(5); system(5, "webos-headless", A, build="778")'
+gate "Tizen is red" 1 "tizen-emulator.yml of the kit at aaaaaaaa on Build 77 is not green (failure)" 'on(A); system(20, "tizen-emulator", A, "failure")'
+
+# ── Checks ──
+gate "Checks never ran on the commit of the Build" 1 "Checks never ran at eeeeeeee" 'on(A); drop(78)'
+gate "Checks is red" 1 "Checks at eeeeeeee is not green (failure)" 'on(A); run(79, SCRIPTS, "checks.yml", S, "failure", event="push")'
+gate "Checks still runs" 3 "Checks at eeeeeeee still runs" 'on(A); drop(78); run(78, SCRIPTS, "checks.yml", S, None, event="push")'
+
+# ── The reds on the way ──
+gate "a red of a first attempt" 1 "Red before, not explained: Test (Windows), attempt 1" 'on(A); job(900, 2, "Test (Windows)")'
+gate "a red of an older run on the same content" 1 "not explained: Test (macOS 1/2)" 'on(A); ci(1, D, "failure"); job(901, 1, "Test (macOS 1/2)")'
+gate "the analysis on the Flutter of the day" 0 "green" 'on(A); job(902, 2, "Analyze (Flutter latest)")'
+printf '900\ttest\ta slow machine, 0 of 1350 when repeated\n' > "$RELEASE_REDS"
+gate "a red that is explained" 0 "explained: Test (Windows), attempt 1 of run 2: test: a slow machine" 'on(A); job(900, 2, "Test (Windows)")'
+gate "the explanation of another job" 1 "not explained: Test (Web)" 'on(A); job(90, 2, "Test (Web)")'
+settle
 
 got=0; bash "$ROOT/.github/ci/release_gate.sh" 77 > /dev/null 2>&1 || got=$?
 [[ $got -eq 2 ]] || { echo "FAIL: no kit commit given: want exit 2, got $got"; failures=$((failures + 1)); }
 
-new
-echo 3.50.3 > "$FAKE/flutter"
+python3 "$TMP/state.py" 'on(A)' "$FAKE_GH"
 out="$(bash "$ROOT/.github/ci/resolve_kit.sh" wip/x 2>&1)"
 [[ "$out" == "kit_sha=$A"$'\n'"flutter=3.50.3" ]] || { echo "FAIL: wip/x resolves to: $out"; failures=$((failures + 1)); }
 out="$(bash "$ROOT/.github/ci/resolve_kit.sh" wip/x 3.51.0 2>&1)"
 [[ "$out" == "kit_sha=$A"$'\n'"flutter=3.51.0" ]] || { echo "FAIL: with a Flutter asked for: $out"; failures=$((failures + 1)); }
-rm "$FAKE/flutter"
-if bash "$ROOT/.github/ci/resolve_kit.sh" wip/x > "$TMP/out" 2>&1; then
-  echo "FAIL: a kit without its Flutter version is no error:"; cat "$TMP/out"; failures=$((failures + 1))
-fi
 if bash "$ROOT/.github/ci/resolve_kit.sh" wip/none > "$TMP/out" 2>&1 || grep -q kit_sha= "$TMP/out"; then
   echo "FAIL: a branch that is not there is no error:"; cat "$TMP/out"; failures=$((failures + 1))
+fi
+python3 "$TMP/state.py" 'on(A); del trees[A][".github/flutter-version"]' "$FAKE_GH"
+if bash "$ROOT/.github/ci/resolve_kit.sh" wip/x > "$TMP/out" 2>&1; then
+  echo "FAIL: a kit without its Flutter version is no error:"; cat "$TMP/out"; failures=$((failures + 1))
 fi
 
 # Every checkout of the kit takes the commit of the Plan job.
