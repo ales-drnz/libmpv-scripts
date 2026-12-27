@@ -199,19 +199,26 @@ static struct reply t_bins(mpv_handle *h, int64_t id, int64_t first, int64_t per
 }
 
 // Measures to the end; [calls] counts the answers.
-static struct reply t_measure(mpv_handle *h, int64_t id, int *calls)
+// Each call works 0.25 s at most, so a slow run (memcheck) takes more of them.
+static struct reply t_measure_to(mpv_handle *h, int64_t id, int64_t until, int *calls)
 {
-    char i[32];
+    char i[32], u[32];
     snprintf(i, sizeof i, "%lld", (long long)id);
-    const char *c[] = {"mak-track-measure", i, "9000000000000000000", "yes", NULL};
+    snprintf(u, sizeof u, "%lld", (long long)until);
+    const char *c[] = {"mak-track-measure", i, u, "yes", NULL};
     struct reply r;
     *calls = 0;
     do {
         mpv_command_async(h, ++last_tag, c);
         ask(h, last_tag, &r);
         ++*calls;
-    } while (!strcmp(r.status, "ok") && !r.end);
+    } while (!strcmp(r.status, "ok") && !r.end && r.samples < until);
     return r;
+}
+
+static struct reply t_measure(mpv_handle *h, int64_t id, int *calls)
+{
+    return t_measure_to(h, id, 9000000000000000000, calls);
 }
 
 static void free_bins(struct reply *r)
@@ -437,16 +444,12 @@ static void measure(mpv_handle *h, const char *dir, const char *name)
     mt_check(!strcmp(r.status, "ok") && r.bins == 1, "a bin before (%s)", r.status);
     free_bins(&r);
     // To a sample first: it stops there, and says it is not at the end.
-    char id[32];
-    snprintf(id, sizeof id, "%lld", (long long)o.id);
-    const char *part[] = {"mak-track-measure", id, "100000", "yes", NULL};
-    mpv_command_async(h, ++last_tag, part);
-    ask(h, last_tag, &r);
+    int calls;
+    r = t_measure_to(h, o.id, 100000, &calls);
     mt_check(!strcmp(r.status, "ok") && !r.end && r.samples >= 100000 &&
              r.samples < 110000, "to sample 100000 (%s, %lld)", r.status, (long long)r.samples);
     r = t_bins(h, o.id, 0, 1024, 1000);
     mt_check(!strcmp(r.status, "not_measured"), "no bins past it: %s", r.status);
-    int calls;
     r = t_measure(h, o.id, &calls);
     printf("     %s after %d answers: %lld samples, base %lld, %.3f LUFS, peak %.4f\n",
            r.status, calls, (long long)r.samples, (long long)r.base, r.lufs, r.peak);
@@ -597,7 +600,8 @@ static void commands(const char *dir)
     mt_check(!strcmp(r.status, "too_large"), "16 MB in one read: too_large (%s)", r.status);
     uint64_t one = send_read(h, b.id, 200000, 90000), two = send_read(h, b.id, 0, 90000);
     struct reply first = {0}, second = {0};
-    // The two answers come in any order: the second is refused at once.
+    // Each command has its thread: the one that gets there second is refused,
+    // whichever it is.
     for (int n = 0; n < 2;) {
         mpv_event *e = mpv_wait_event(h, 10);
         if (e->event_id == MPV_EVENT_NONE)
@@ -608,8 +612,9 @@ static void commands(const char *dir)
              e->reply_userdata == one ? &first : &second);
         n += e->reply_userdata == one || e->reply_userdata == two;
     }
-    mt_check(!strcmp(first.status, "ok") &&
-             (!strcmp(second.status, "busy") || !strcmp(second.status, "ok")),
+    int served = !strcmp(first.status, "ok") + !strcmp(second.status, "ok");
+    int refused = !strcmp(first.status, "busy") + !strcmp(second.status, "busy");
+    mt_check(served >= 1 && served + refused == 2,
              "two reads at once: never mixed (%s, %s)", first.status, second.status);
     free(first.data);
     free(second.data);
