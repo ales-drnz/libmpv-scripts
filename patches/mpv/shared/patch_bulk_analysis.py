@@ -223,7 +223,7 @@ The C sources are REAL files in `bulk_analysis/` next to this script:
     demux_feed_insert.c mak_demux_feed_attach, appended to demux/demux.c
     waveform_command_insert.c  property getters and setter added to
                         player/mak_property_getters.inc (waveform-data,
-                        waveform-enabled, duration-estimated)
+                        waveform-enabled, duration-estimated, source-live)
 
 This script is only the applier: it copies the sources into the tree
 and performs the anchored edits below. Tuning notes: BINS=2000 sizes
@@ -350,6 +350,7 @@ COMMAND_TABLE = (
     '    {"waveform-data", mp_property_waveform_data},\n'
     '    {"waveform-enabled", mp_property_waveform_enabled},\n'
     '    {"duration-estimated", mp_property_duration_estimated},\n'
+    '    {"source-live", mp_property_source_live},\n'
 )
 
 # The getter/setter, bulk_analysis/waveform_command_insert.c, goes in
