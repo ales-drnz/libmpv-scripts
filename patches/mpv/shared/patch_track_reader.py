@@ -48,7 +48,11 @@ import property_seam as seam  # noqa: E402
 
 MARKER = 'MAK_TRACK_READER_PATCH_V1'
 
-COMMANDS = f"""const struct mp_cmd_def mp_cmds[] = {{
+# After the first command: the comparison with the release before splits the
+# list at its commas, and the first one starts it.
+IGNORE = '    { "ignore", cmd_ignore, .is_ignore = true, .is_noisy = true, },\n'
+
+COMMANDS = f"""
     /* {MARKER} */
     {{ "mak-track-open", cmd_mak_track_open,
         {{
@@ -88,7 +92,6 @@ COMMANDS = f"""const struct mp_cmd_def mp_cmds[] = {{
         .can_abort = true,
     }},
     {{ "mak-track-close", cmd_mak_track_close, {{ {{"id", OPT_INT64(v.i64)}} }} }},
-
 """
 
 CONFIG_H = 'void m_config_restore_backups(struct m_config *config);\n'
@@ -137,7 +140,7 @@ def apply(p):
         '#include "misc/node.h"\n'))
     seam.getters(p, p.asset('track_reader/track_command_insert.c'))
     p.edits('player/command.c', [
-        ('mp_cmds', 'const struct mp_cmd_def mp_cmds[] = {\n', COMMANDS),
+        ('mp_cmds', IGNORE, IGNORE + COMMANDS),
     ])
     p.edits('player/loadfile.c', [
         ('includes', '#include "audio/mak_scan.h"\n',

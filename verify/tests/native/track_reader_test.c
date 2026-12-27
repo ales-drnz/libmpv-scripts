@@ -37,6 +37,9 @@
 //   two       two players read two files: each its own
 //   http      flac.flac over HTTP (served by run.sh), as <file>
 //   cancel    a read over a slow HTTP server, aborted: "cancelled" at once
+//   loading   a file that opens over that server: "loading", not "no_track",
+//             and never the reader of the file before
+//   changed   stereo, then mono: it ends there, and has no loudness
 #include <math.h>
 #include "analysis_test.h"
 
@@ -49,6 +52,7 @@ struct reply {
     size_t floats;
     int64_t bins, samples, base;
     double lufs, peak;
+    char loudness[16];        // why there is none
     float *min, *max, *rms;   // malloc'ed, bins * channels
 };
 
@@ -98,6 +102,8 @@ static void take(mpv_node *n, struct reply *r)
             r->base = v->u.int64;
         else if (!strcmp(k, "integrated_lufs"))
             r->lufs = v->u.double_;
+        else if (!strcmp(k, "loudness"))
+            snprintf(r->loudness, sizeof r->loudness, "%s", v->u.string);
         else if (!strcmp(k, "true_peak"))
             r->peak = v->u.double_;
         else if (!strcmp(k, "min"))
@@ -567,6 +573,32 @@ static void entry_http(const char *mode)
     mpv_terminate_destroy(h);
 }
 
+static void loading(const char *dir)
+{
+    char url[1024];
+    snprintf(url, sizeof url, "%s/wav.wav", dir);
+    mpv_handle *h = player(url);
+    struct reply r = t_open(h, "yes");
+    mt_check(!strcmp(r.status, "ok"), "a local file (%s)", r.status);
+    int64_t before = r.entry;
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/flac.flac", getenv("HTTP_PORT"));
+    mt_cmd(h, "loadfile", url, NULL, NULL);
+    r = t_open(h, "yes");
+    mt_check(!strcmp(r.status, "loading"), "the next one loads (%s)", r.status);
+    int64_t id = entry_id(h, 0);
+    an_wait_event(h, MPV_EVENT_START_FILE, 15);
+    r = t_open_entry(h, id, "");
+    mt_check(!strcmp(r.status, "loading"), "also by its id (%s)", r.status);
+    mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 30), "it loaded");
+    r = t_open(h, "yes");
+    mt_check(!strcmp(r.status, "ok") && r.entry == id && id != before, "and opens (%s)", r.status);
+    mt_cmd(h, "stop", NULL, NULL, NULL);
+    an_wait_event(h, MPV_EVENT_END_FILE, 15);
+    r = t_open(h, "yes");
+    mt_check(!strcmp(r.status, "no_track"), "idle: no_track (%s)", r.status);
+    mpv_terminate_destroy(h);
+}
+
 static void commands(const char *dir)
 {
     mpv_handle *h = player(NULL);
@@ -644,7 +676,7 @@ int main(int argc, char **argv)
         {"measure", "flac.flac"}, {"measureaac", "aac.m4a"}, {"measurecat", "mp3cat.mp3"},
         {"bins", "flac.flac"}, {"binsaac", "aac.m4a"}, {"entry", "flac.flac"},
         {"entrygone", "wav.wav"}, {"core", "ac3.mka"},
-        {"inexact", "aac.m4a"}, {"stop", "aac.m4a"}, {"two", "wav.wav"},
+        {"changed", "chg.flac"}, {"inexact", "aac.m4a"}, {"stop", "aac.m4a"}, {"two", "wav.wav"},
     };
     char url[1024] = "";
     for (size_t i = 0; i < sizeof files / sizeof *files; i++)
@@ -656,6 +688,10 @@ int main(int argc, char **argv)
                  getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0");
     if (!strncmp(mode, "entryh", 6) || !strcmp(mode, "entrylist")) {
         entry_http(mode);
+        return mt_result();
+    }
+    if (!strcmp(mode, "loading")) {
+        loading(dir);
         return mt_result();
     }
     if (!strcmp(mode, "commands")) {
@@ -675,7 +711,13 @@ int main(int argc, char **argv)
         entry(h, dir);
     } else if (!strcmp(mode, "entrygone")) {
         struct reply o = t_open_entry(h, 9999, "");
-        mt_check(!strcmp(o.status, "no_track"), "no such entry: %s", o.status);
+        mt_check(!strcmp(o.status, "closed"), "no such entry: %s", o.status);
+    } else if (!strcmp(mode, "changed")) {
+        int calls;
+        struct reply o = t_open(h, "yes"), r = t_measure(h, o.id, &calls);
+        mt_check(!strcmp(r.status, "ok") && r.end, "measured to %lld (%s)",
+                 (long long)r.samples, r.status);
+        mt_check(!strcmp(r.loudness, "unavailable"), "its loudness: %s", r.loudness);
     } else if (!strcmp(mode, "inexact")) {
         inexact(h, dir);
     } else if (!strcmp(mode, "stop") || cancel) {

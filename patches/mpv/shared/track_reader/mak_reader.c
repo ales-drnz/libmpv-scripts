@@ -35,6 +35,8 @@ struct mak_reader {
     /* The command that reads now, for the interrupt callback of its own
      * thread. */
     struct mp_cancel *cancel;
+    /* The open failed: its thread closes the source, and waits for nothing. */
+    bool failed;
     struct mak_reader_source src;
 
     AVFormatContext *fmt;
@@ -57,6 +59,7 @@ struct mak_reader {
                            * a seek, when its timestamp says */
     bool    broken;       /* a packet did not decode since the last frame */
     bool    draining, ended;
+    bool    changed;      /* it ended where the rate or the channels change */
 
     /* The last frame decoded: [buf_n] samples from [buf_first]. */
     float  *buf;
@@ -137,7 +140,7 @@ bool mak_reader_closed(struct mak_reader *r)
 static int stopped(void *opaque)
 {
     struct mak_reader *r = opaque;
-    return atomic_load(&r->closed) || atomic_load(&mak_analysis_exiting) ||
+    return atomic_load(&r->closed) || r->failed || atomic_load(&mak_analysis_exiting) ||
            (r->cancel && mp_cancel_test(r->cancel));
 }
 
@@ -184,7 +187,7 @@ static void forget_position(struct mak_reader *r, int64_t next)
 {
     r->next = next;
     r->buf_n = 0;
-    r->broken = r->draining = r->ended = false;
+    r->broken = r->draining = r->ended = r->changed = false;
 }
 
 /* Whether the address leads to a playlist of segments, or to a stream that
@@ -221,6 +224,11 @@ static enum mak_read_result open_source(struct mak_reader *r)
         return MAK_READ_FAILED;
     r->fmt->interrupt_callback.callback = stopped;
     r->fmt->interrupt_callback.opaque = r;
+#ifdef __EMSCRIPTEN__
+    /* A reader can stay open unread, and a browser gives six connections to
+     * a server (webio.c). */
+    av_dict_set(&r->src.net_opts, "let_go", "1", 0);
+#endif
     if (mak_scan_open_source(&r->fmt, r->src.url, r->src.fd,
                              r->src.net_opts) < 0 ||
         avformat_find_stream_info(r->fmt, NULL) < 0)
@@ -323,7 +331,7 @@ static enum mak_read_result next_frame(struct mak_reader *r)
             }
             if (f->sample_rate != r->rate ||
                 f->ch_layout.nb_channels != r->channels) {
-                r->ended = true;
+                r->ended = r->changed = true;
                 break;
             }
             int64_t first;
@@ -387,6 +395,12 @@ enum mak_read_result mak_reader_open(struct mak_reader *r,
     if (res == MAK_READ_OK)
         r->preroll = preroll_of(r);
     r->cancel = NULL;
+    if (res != MAK_READ_OK) {
+        /* Here and not with the last reference, which goes with the core
+         * locked: an SMB server that does not answer holds its close. */
+        r->failed = true;
+        close_source(r);
+    }
     return res;
 }
 
@@ -573,8 +587,15 @@ static void end_meter(struct mak_reader *r)
 {
 #if MAK_READER_LOUDNESS
     struct mak_loud_slice slice;
-    if (r->meter && mak_loud_worker_finish(r->meter, &slice))
+    /* The loudness of a part is not that of the track. */
+    bool cannot = r->changed || mak_loud_worker_miss(r->meter) ==
+                                MAK_LOUD_MISS_UNAVAILABLE;
+    if (cannot) {
+        mak_loud_worker_destroy(r->meter);
+        r->loud.state = MAK_LOUD_UNAVAILABLE;
+    } else if (r->meter && mak_loud_worker_finish(r->meter, &slice)) {
         mak_loudness_merge(&slice, 1, r->rate, &r->loud);
+    }
     r->meter = NULL;
 #endif
 }

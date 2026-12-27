@@ -24,7 +24,8 @@
  * mak-track-measure decodes on for a quarter of a second at most, or to the
  * sample [until], and answers with how far it is. The client calls it again
  * until [end]; the silences, the energy and the loudness come with that last
- * answer. mak-track-bins reads what a measure kept, or decodes the samples on
+ * answer. A track whose loudness cannot be measured has [loudness]
+ * "unavailable" or "failed" in place of its values. mak-track-bins reads what a measure kept, or decodes the samples on
  * a reader that does not measure.
  *
  * Asynchronous: the decode runs on a thread of the core's pool, with the core
@@ -33,10 +34,13 @@
  *
  *   ok
  *   cancelled    the client aborted the command
- *   closed       no reader has that id: closed, or its file went
+ *   closed       no reader has that id: closed, or its file went; no such
+ *                entry
+ *   loading      the entry has no track yet: its file loads, or the one
+ *                before it still goes. A FILE_LOADED or an END_FILE follows
  *   busy         the reader is in use, or MAK_READERS are open already
  *   too_large    more than MAK_TRACK_MAX_BYTES in one answer
- *   no_track     no file is loaded, it plays no audio, or no such entry
+ *   no_track     no file is loaded, or it plays no audio
  *   external     the audio comes from a file of its own (audio-files)
  *   unseekable   a live or adaptive source, which is never opened twice
  *   not_measured bins past what is measured, or finer than what it kept
@@ -93,7 +97,7 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
             e = mpctx->playlist->entries[n];
     }
     if (!e)
-        return "no_track";
+        return "closed";
     if (!url[0])
         url = e->filename;
     *src = (struct mak_reader_source){
@@ -166,6 +170,17 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
     return status;
 }
 
+/* Whether [entry], the one that plays for 0, has no track yet but is about
+ * to. mpv names a file as the one that plays long before it opened, and
+ * still names it while it goes for the next. */
+static bool entry_loads(struct MPContext *mpctx, uint64_t entry)
+{
+    if (mpctx->playing && (!entry || entry == mpctx->playing->id))
+        return mpctx->stop_play || !mpctx->playback_initialized;
+    return !entry && !mpctx->playing && mpctx->playlist->current &&
+           mpctx->stop_play != PT_STOP;
+}
+
 static const char *track_status(enum mak_read_result res, struct mak_reader *r)
 {
     switch (res) {
@@ -196,6 +211,7 @@ static void cmd_mak_track_open(void *p)
     uint64_t playing = mpctx->playing ? mpctx->playing->id : 0;
     uint64_t entry = cmd->args[1].v.i64 ? cmd->args[1].v.i64 : playing;
     const char *status = !slot ? "busy"
+        : entry_loads(mpctx, cmd->args[1].v.i64) ? "loading"
         : entry == playing ? track_source(mpctx, exact, &src)
         : entry_source(mpctx, entry, cmd->args[2].v.s, exact, &src);
     if (status) {
@@ -422,6 +438,11 @@ static void cmd_mak_track_measure(void *p)
             energy = NULL;
         }
         struct mak_loud loud = mak_reader_loudness(r);
+        if (l->ended && cmd->args[2].v.b && loud.state != MAK_LOUD_READY) {
+            node_map_add_string(out, "loudness",
+                                loud.state == MAK_LOUD_UNAVAILABLE
+                                    ? "unavailable" : "failed");
+        }
         if (l->ended && loud.state == MAK_LOUD_READY) {
             node_map_add_double(out, "integrated_lufs", loud.integrated_lufs);
             node_map_add_double(out, "lra_lu", loud.lra_lu);
