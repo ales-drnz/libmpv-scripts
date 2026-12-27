@@ -171,7 +171,11 @@ export async function runNetHarness(factory, env, log) {
     // larger than what the sockets between hold.
     const held = async () => (await tagged('letgo'))
       .filter((e) => e.mode === 'range' && !e.ended);
-    check((await held()).length === 1, 'let_go.one_held', `${(await held()).length}`);
+    // Firefox takes the whole answer at once, whatever the page reads: there
+    // no request is left to hold.
+    const whole = (await tagged('letgo')).some((e) => e.mode === 'range' && e.ended && !e.aborted);
+    const count = (await held()).length;
+    check(count === (whole ? 0 : 1), 'let_go.one_held', `${count}${whole ? ', the browser took it all' : ''}`);
     for (const until = now() + 6000; (await held()).length && now() < until;) await sleep(100);
     check((await held()).length === 0, 'let_go.connection_closed');
     const asked = (await tagged('letgo')).length;
