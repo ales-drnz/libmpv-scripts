@@ -88,10 +88,17 @@ and what it held goes (upstream as well).
     paused in hardware also when its callback read the last sample, and
     end_time_ns waits again for the rest.
 
+The delay a push output saved at a pause outlived the samples it counted. A
+seek in pause empties the device and the queue, but prepause_state stayed,
+and ao_get_delay() took it off the target: time-pos read 0.19 s before it on
+ao_null, until the resume.
+
+  - audio/out/buffer.c ao_reset(): clears prepause_state with the device.
+
 No new state: one locked read of the queue per pass while the output
 stands still at the end of a file.
 
-MARKER-guarded: MAK_GAPLESS_TAIL_PATCH_V1 in every inserted hunk.
+MARKER-guarded: MAK_GAPLESS_TAIL_PATCH_V2 in every inserted hunk.
 
 Usage: patch_gapless_tail.py <mpv source dir>
 """
@@ -104,7 +111,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_GAPLESS_TAIL_PATCH_V1'
+MARKER = 'MAK_GAPLESS_TAIL_PATCH_V2'
 
 AO_H = [(
     'bool ao_is_playing(struct ao *ao);\n',
@@ -151,8 +158,8 @@ BUFFER_C = [(
     '// Paused, whether nothing is left for the resume: nothing queued, and\n'
     '// the device holds nothing, by what its hardware pause kept (the delay\n'
     '// of a push output at the pause, the rest of a pull output). Only while\n'
-    '// hw_paused: ao_reset() and the resume clear it, and prepause_state of\n'
-    '// an earlier pause outlives them. p->playing says nothing then:\n'
+    '// hw_paused: ao_reset() and the resume clear it, and prepause_state\n'
+    '// outlives the resume. p->playing says nothing then:\n'
     '// ao_start() after a seek in pause sets it, and the output thread that\n'
     '// would clear it waits for the resume.\n'
     '// Otherwise *wait (if set) is the time still to wait for that, 0 if\n'
@@ -189,6 +196,14 @@ BUFFER_C = [(
     '        *wait = left;\n'
     '    return done;\n'
     '}\n',
+), (
+    '    p->recover_pause = false;\n'
+    '    p->hw_paused = false;\n'
+    '    p->end_time_ns = 0;\n',
+    '    p->recover_pause = false;\n'
+    '    p->hw_paused = false;\n'
+    f'    p->prepause_state = (struct mp_pcm_state){{0}}; // {MARKER}\n'
+    '    p->end_time_ns = 0;\n',
 ), (
     '    } else {\n'
     '        int64_t end = p->end_time_ns;\n',
