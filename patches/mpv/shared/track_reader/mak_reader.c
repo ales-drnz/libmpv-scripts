@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V1 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V2 ─── exact reads of the samples of a track.
  * See mak_reader.h. */
 #include "audio/mak_reader.h"
 
@@ -233,6 +233,9 @@ static enum mak_read_result open_source(struct mak_reader *r)
                              r->src.net_opts) < 0 ||
         avformat_find_stream_info(r->fmt, NULL) < 0)
         return failure(r);
+    /* The frame numbers of an MP3 damaged in the middle are not those of its
+     * whole decode (patch_ffmpeg_quick_seek.py). */
+    av_opt_set_int(r->fmt, "mak_frame_seek", 0, AV_OPT_SEARCH_CHILDREN);
     /* As the coordinator of the scan classifies it: a second reader of an
      * adaptive stream would start its transcode again, and what cannot seek
      * is not a whole file. */

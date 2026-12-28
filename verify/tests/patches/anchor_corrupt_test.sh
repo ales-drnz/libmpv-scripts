@@ -146,7 +146,7 @@ BUILDS = {
                   ('mpv/apple/patch_export_filter.py', True)]),
     'ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', True) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
-        'patch_ffmpeg_alimiter_drain.py',
+        'patch_ffmpeg_alimiter_drain.py', 'patch_ffmpeg_quick_seek.py',
         'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_libsmb2.py',
         'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py', 'patch_ffmpeg_http_read_errors.py',
@@ -156,7 +156,7 @@ BUILDS = {
     # The web build: no libsmb2 and no embed_cacert, then webio.
     'web-ffmpeg': (FFMPEG, [(f'ffmpeg/{s}', False) for s in (
         'patch_ffmpeg_codec_longnames.py', 'patch_ffmpeg_filter_bounds.py',
-        'patch_ffmpeg_alimiter_drain.py',
+        'patch_ffmpeg_alimiter_drain.py', 'patch_ffmpeg_quick_seek.py',
         'patch_ffmpeg_graph_filters.py', 'patch_ffmpeg_winsock_poll.py', 'patch_ffmpeg_hls_keepalive.py', 'patch_ffmpeg_advanced_editlist.py',
         'patch_ffmpeg_dash_keepalive.py',
         'patch_ffmpeg_http_read_errors.py', 'patch_ffmpeg_segment_skips.py',

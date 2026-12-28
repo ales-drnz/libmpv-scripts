@@ -36,6 +36,11 @@ apply_ffmpeg_patches() {
   # user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_alimiter_drain.py" "$ffmpeg_dir"
 
+  # A seek in an MP3 of constant bit rate or in a FLAC with a seek table goes
+  # where the file says the target is, after checking that it is there,
+  # instead of reading or searching the whole file. Not user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_quick_seek.py" "$ffmpeg_dir"
+
   # The upstream fixes of the graph filters (headphone, amovie, amix) that
   # FFmpeg 9.0.3 lacks: a leak and wrong samples in headphone, unchecked
   # allocations in amovie, lost timestamps in amix. Each hunk names its

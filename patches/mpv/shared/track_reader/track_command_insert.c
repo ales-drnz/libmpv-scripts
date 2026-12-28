@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V1 ─── the commands that read and measure a track,
+/* MAK_TRACK_READER_PATCH_V2 ─── the commands that read and measure a track,
  * for player/command.c:
  *
  *   mak-track-open [exact] [entry] [url]

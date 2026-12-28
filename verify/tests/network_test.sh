@@ -8,8 +8,8 @@
 # and libsmb2, checks them against scripts/shared/_sources.sha256, and
 # builds with AddressSanitizer libsmb2 (without Kerberos, like the release
 # builds) and a minimal FFmpeg: the file, tcp, udp, tls (system OpenSSL),
-# http and libsmb2 protocols, the wav, hls, mpegts, dash (libxml2) and mov
-# demuxers and the aac decoder, with patch_ffmpeg_libsmb2.py,
+# http and libsmb2 protocols, the wav, hls, mpegts, dash (libxml2), mov, mp3
+# and flac demuxers and the aac decoder, with patch_ffmpeg_libsmb2.py,
 # patch_ffmpeg_embed_cacert.py, patch_ffmpeg_advanced_editlist.py,
 # patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py and
 # patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py and
@@ -39,7 +39,11 @@
 #     connections are counted in the log of keepalive_http.py;
 #   - editlist_test: the AAC priming of a fragmented MP4 is skipped once in
 #     a file, and the DASH demuxer, which opens the mov demuxer again at
-#     every segment, cuts nothing at the boundaries.
+#     every segment, cuts nothing at the boundaries;
+#   - seek_test: a seek in an MP3 of constant bit rate and in a FLAC with a
+#     seek table reads little, and the packets after it have the timestamps
+#     of the whole file, in those and in the files of seek_fixtures.py that
+#     lie about themselves (patch_ffmpeg_quick_seek.py).
 # A mode passes when its process exits 0: it printed RESULT PASS and
 # AddressSanitizer and LeakSanitizer found nothing. open-hang and pause-read
 # wait about 35 s each and run in the background meanwhile. The logs stay
@@ -101,6 +105,7 @@ CASES=(
   "tls_roots_test verify"
   "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
+  "seek_test cbr.mp3=quick cbr_48000.mp3=quick cbr_22050.mp3=quick id3.mp3=quick cut.mp3 vbr.mp3 no_info.mp3 false_info.mp3 false_info_other.mp3 concat_same.mp3 concat_other.mp3 concat_short.mp3 junk.mp3 free.mp3 damaged.mp3=place damaged.mp3=counted table.flac=quick table_placeholders.flac=quick table_cut.flac no_table.flac table_samples.flac table_places.flac table_order.flac table_start.flac table_empty.flac"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
@@ -165,7 +170,7 @@ if [[ ! -f "$BLD/config.h" ]]; then
   rm -rf "$SRC" "$BLD" "$FFPREFIX" "$WORK/pristine"
   tar -xzf "$TARBALL" -C "$WORK/src" || die "cannot extract $TARBALL"
   mkdir -p "$WORK/pristine" "$BLD"
-  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
+  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c mp3dec.c flacdec.c; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
   for f in error.h error.c; do cp "$SRC/libavutil/$f" "$WORK/pristine/"; done
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" \
     > "$WORK/logs/patch.log" 2>&1 || { cat "$WORK/logs/patch.log"; die "patch_ffmpeg_libsmb2.py failed"; }
@@ -174,7 +179,7 @@ if [[ ! -f "$BLD/config.h" ]]; then
       --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
       --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 --enable-zlib \
       --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
-      --enable-demuxer=wav,hls,mpegts,dash,mov --enable-decoder=pcm_s16le,aac --enable-parser=aac \
+      --enable-demuxer=wav,hls,mpegts,dash,mov,mp3,flac --enable-decoder=pcm_s16le,aac --enable-parser=aac,mpegaudio,flac \
       "${COVER[@]}"
   ) > "$WORK/logs/configure.log" 2>&1 || { tail -30 "$WORK/logs/configure.log"; die "FFmpeg configure failed"; }
 fi
@@ -183,9 +188,10 @@ fi
 # keeps them newer than their objects, so make rebuilds them).
 { python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" &&
   touch "$SRC/libavformat/libsmb2.c" &&
-  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
+  for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c mp3dec.c flacdec.c; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
   for f in error.h error.c; do cp "$WORK/pristine/$f" "$SRC/libavutil/$f"; done &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_embed_cacert.py" "$SRC" &&
+  python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_quick_seek.py" "$SRC" &&
   if patch_on tls_extra_ca; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_tls_extra_ca.py" "$SRC"
   fi &&
@@ -530,6 +536,23 @@ run_editlist() {
   done
 }
 
+run_seek() {
+  local d="$WORK/seek" m mode log r
+  compile seek_test || return
+  if [[ ! -f "$d/table_cut.flac" ]]; then
+    rm -rf "$d"; mkdir -p "$d"
+    python3 -I "$HERE/seek_fixtures.py" "$d" > "$WORK/logs/seek_fixtures.log" 2>&1 || {
+      tail -5 "$WORK/logs/seek_fixtures.log"; echo "FAIL seek_test: no fixtures"
+      FAILED+=("seek_test (fixtures)"); return; }
+  fi
+  for m in "$@"; do
+    mode=same; [[ "$m" == *=* ]] && mode="${m#*=}"
+    log="$RUNS/seek_test-$m.log"
+    timeout 300 "$BIN/seek_test" "$mode" "$d/${m%=*}" > "$log" 2>&1; r=$?
+    report "seek_test $m" "$r" "$log"
+  done
+}
+
 # hls_keepalive_mode <mode>: one mode against its own keepalive_http.py; the
 # segments must come on one connection (custom-pb), on two with the next
 # fetched ahead (custom-pb-multiple), or on one each (custom-io).
@@ -589,6 +612,7 @@ for c in "${CASES[@]}"; do
     smb_client_test) run_smb "${modes[@]}" ;;
     read_errors_test) run_read_errors "${modes[@]}" ;;
     editlist_test) run_editlist "${modes[@]}" ;;
+    seek_test) run_seek "${modes[@]}" ;;
     hls_keepalive_test) run_hls_keepalive "${modes[@]}" ;;
   esac
 done

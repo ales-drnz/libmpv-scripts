@@ -46,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_TRACK_READER_PATCH_V1'
+MARKER = 'MAK_TRACK_READER_PATCH_V2'
 
 # After the first command: the comparison with the release before splits the
 # list at its commas, and the first one starts it.

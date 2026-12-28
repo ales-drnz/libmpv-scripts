@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V1 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V2 ─── exact reads of the samples of a track.
  *
  * Sample N is the N-th that comes out of a decode of the whole file from its
  * start, without the delay and the padding of the encoder. A reader opens
