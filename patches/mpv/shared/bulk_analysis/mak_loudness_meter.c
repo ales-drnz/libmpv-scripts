@@ -93,8 +93,12 @@ static void design_k_filters(int rate, struct biquad *shelf,
 #define MAK_TP_PHASES 4
 #define MAK_TP_TAPS   12  /* per phase */
 
+/* Two phases side by side, a vector of every CPU we build for. Written out:
+ * the GCC of the Linux builds makes none of its own at -O2. */
+typedef double mak_tp_pair __attribute__((vector_size(16)));
+
 struct true_peak_fir {
-    float coeff[MAK_TP_PHASES][MAK_TP_TAPS];
+    mak_tp_pair coeff[MAK_TP_TAPS][MAK_TP_PHASES / 2];
 };
 
 struct true_peak_state {
@@ -127,7 +131,7 @@ static void design_true_peak_fir(struct true_peak_fir *f)
         for (int j = 0; j < MAK_TP_TAPS; j++)
             sum += h[p + MAK_TP_PHASES * j];
         for (int j = 0; j < MAK_TP_TAPS; j++)
-            f->coeff[p][j] = (float)(h[p + MAK_TP_PHASES * j] /
+            f->coeff[j][p / 2][p % 2] = (float)(h[p + MAK_TP_PHASES * j] /
                                      (sum != 0.0 ? sum : 1.0));
     }
 }
@@ -139,20 +143,22 @@ static inline double true_peak_run(const struct true_peak_fir *f,
 {
     /* Write to both mirror slots so the tap window stays contiguous; the newest
      * sample is then at hist[pos + TAPS - 1] and the j-th tap (newest first) is
-     * hist[pos + TAPS - 1 - j] with no wraparound. Same coeff*sample pairing and
-     * the same newest-to-oldest accumulation order as the modulo ring, so the
-     * peak is bit-identical (FP addition is order-sensitive — this order must
-     * not change). */
+     * hist[pos + TAPS - 1 - j] with no wraparound. Each phase adds its taps from
+     * the newest to the oldest: that order decides the last bits of the peak, so
+     * it must not change. */
     s->hist[s->pos] = x;
     s->hist[s->pos + MAK_TP_TAPS] = x;
     if (++s->pos == MAK_TP_TAPS) s->pos = 0;
     const float *w = &s->hist[s->pos + MAK_TP_TAPS - 1];  /* w[0] = newest */
+    mak_tp_pair acc[MAK_TP_PHASES / 2] = {0};
+    for (int j = 0; j < MAK_TP_TAPS; j++) {
+        mak_tp_pair v = {w[-j], w[-j]};
+        acc[0] += f->coeff[j][0] * v;
+        acc[1] += f->coeff[j][1] * v;
+    }
     double peak = 0.0;
     for (int p = 0; p < MAK_TP_PHASES; p++) {
-        double acc = 0.0;
-        for (int j = 0; j < MAK_TP_TAPS; j++)
-            acc += (double)f->coeff[p][j] * w[-j];
-        double a = fabs(acc);
+        double a = fabs(acc[p / 2][p % 2]);
         if (a > peak) peak = a;
     }
     return peak;
