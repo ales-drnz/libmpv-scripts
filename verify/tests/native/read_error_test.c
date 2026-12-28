@@ -589,6 +589,9 @@ int main(int argc, char **argv)
             pos = park_pos(h, &s);
             printf("park with the server down: time-pos %.2f, demuxer-read-error %d\n", pos, now);
             mt_check(now == 1, "demuxer-read-error yes while the server is down (%d)", now);
+            // Before the server is back: yes and no in one go are no change.
+            mt_wait_until(2, s.read_error == 1, pump(h, 20, &s));
+            mt_check(s.read_error == 1, "demuxer-read-error notified yes while the server is down");
             if (seekable_cache)
                 mt_check(eof_cached_now(h) == 0, "eof-cached no with the server down (%d)",
                          eof_cached_now(h));
