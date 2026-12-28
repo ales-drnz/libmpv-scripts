@@ -12,10 +12,10 @@ first samples heard were wrong: some 60 ms of an MP3 at 128 kbit/s, 0.4 s at
 8 kbit/s.
 
 The seek to `start` now asks the demuxer for a point 0.5 s earlier, as a frame
-step does, and so does an exact seek in an MP3 that plays; not before the start of the file; the audio up to the target is
-decoded and thrown away, as it already was from the packet to the target,
-before the filters up to the frame that holds the target
-(patch_gapless_range.py).
+step does, and so does an exact seek in an MP3 that plays. It never asks for a
+point before the start of the file. The audio up to the target is decoded and
+thrown away, as it already was from the packet to the target, before the
+filters up to the frame that holds the target (patch_gapless_range.py).
 
 Only an MP3 during the playback: the other lossy codecs are wrong for a frame,
 and for a lossless one the earlier point costs a network more bytes for the
