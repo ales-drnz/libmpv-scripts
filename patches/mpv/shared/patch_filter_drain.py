@@ -29,8 +29,10 @@ Fix
     MP_FILTER_COMMAND_MAK_DRAIN asks it for both, through the command of
     patch_ffmpeg_alimiter_drain.py.
   - The same when the format of the audio changes before a limiter that stays
-    (an equalizer switched on before it): its graph starts over, and what it
-    held was lost.
+    (an equalizer switched on before it, a 24-bit track after a 16-bit one):
+    its graph starts over, and what it held was lost. The new graph starts
+    with as much silence, which is not given: the sound goes on from what the
+    old one held.
   - The frames in a link that changes go to the filter before it, which gives
     them first; if that one goes too, to the one before the next that stays,
     or the new one in its place would change them again.
@@ -56,7 +58,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
 import anchor  # noqa: E402
 
-MARKER = "MAK_FILTER_DRAIN_PATCH_V1"
+MARKER = "MAK_FILTER_DRAIN_PATCH_V2"
 
 FIELDS = f"""\
 
@@ -340,13 +342,14 @@ def apply(p):
         (
             "    bool draining_recover;\n",
             "    bool draining_recover;\n"
-            f"    double mak_drained; // {MARKER}: mak_drain_limiters()\n",
+            f"    double mak_drained; // {MARKER}: mak_drain_limiters()\n"
+            "    double mak_silence; // seconds the graph starts with, not to give\n",
         ),
         (
             "    c->draining_recover = false;\n"
             "    c->in_pts = MP_NOPTS_VALUE;\n",
             "    c->draining_recover = false;\n"
-            "    c->mak_drained = 0;\n"
+            "    c->mak_drained = c->mak_silence = 0;\n"
             "    c->in_pts = MP_NOPTS_VALUE;\n",
         ),
         (
@@ -370,6 +373,32 @@ def apply(p):
         "{\n"
         "    struct lavfi *c = f->priv;\n"
         "\n" + LAVFI,
+        ),
+        (
+            "            free_graph(c);\n"
+            "            mp_filter_internal_mark_progress(c->f);\n",
+            f"            double drained = c->mak_drained; // {MARKER}\n"
+            "            free_graph(c);\n"
+            "            c->mak_silence = drained;\n"
+            "            mp_filter_internal_mark_progress(c->f);\n",
+        ),
+        (
+            "            av_frame_unref(c->tmp_frame);\n"
+            "            if (frame.type) {\n",
+            "            av_frame_unref(c->tmp_frame);\n"
+            f"            if (frame.type == MP_FRAME_AUDIO && c->mak_silence > 0) {{ // {MARKER}\n"
+            "                double rate = mp_aframe_get_rate(frame.data);\n"
+            "                int size = mp_aframe_get_size(frame.data);\n"
+            "                int cut = MPMIN(lrint(c->mak_silence * rate), size);\n"
+            "                mp_aframe_skip_samples(frame.data, cut);\n"
+            "                c->mak_silence = cut < size ? 0 : c->mak_silence - cut / rate;\n"
+            "                if (cut == size) {\n"
+            "                    mp_frame_unref(&frame);\n"
+            "                    progress = true;\n"
+            "                    continue;\n"
+            "                }\n"
+            "            }\n"
+            "            if (frame.type) {\n",
         ),
     ])
 
