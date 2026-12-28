@@ -1621,6 +1621,7 @@ list property-list: audio-device
 list property-list: audio-device-list
 list property-list: audio-display
 list property-list: audio-exclusive
+list property-list: audio-exclusive-state
 list property-list: audio-exts
 list property-list: audio-fallback-to-null
 list property-list: audio-file-auto

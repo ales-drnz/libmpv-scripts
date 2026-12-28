@@ -228,6 +228,10 @@ apply_mpv_patches_common() {
   _mpv_patch afmt_reset         patch_afmt_reset.py         "$mpv_dir/options/m_option.c"
   _mpv_patch prefetch           patch_prefetch.py           "$mpv_dir"
   _mpv_patch audio_output_state patch_audio_output_state.py "$mpv_dir"
+  # exclusive_output: audio-exclusive-state tells whether the output has the
+  # device for itself, and two players of one app no longer take it from each
+  # other on macOS.
+  _mpv_patch exclusive_output   patch_exclusive_output.py   "$mpv_dir"
   _mpv_patch embedded_cover_art patch_embedded_cover_art.py "$mpv_dir"
   _mpv_patch pcm_tap            patch_pcm_tap.py            "$mpv_dir"
   # pcm_stream: live PCM input (mak-pcm://<id> and the mak_pcm_* C API).

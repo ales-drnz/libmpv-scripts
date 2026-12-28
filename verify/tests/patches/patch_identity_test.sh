@@ -103,7 +103,7 @@ CASE_LIST=(
   "no-strip_swscale+strip_mpv_dead linux strip_swscale strip_mpv_dead"
 )
 for t in strip_swscale afmt_reset prefetch \
-         audio_output_state embedded_cover_art pcm_tap bulk_analysis loudness_scan \
+         audio_output_state exclusive_output embedded_cover_art pcm_tap bulk_analysis loudness_scan \
          filter_label_tap chain_eof gapless_tail end_wakeup keep_open_park entry_tail lavfi_eof_passthrough hotplug_core_thread \
          playlist_prev_dos_path chapter_list_reset seek_while_loading start_preroll fd_pread af_command_args read_error open_error gapless_chain gapless_range filter_drain network_hold; do
   CASE_LIST+=("no-$t linux $t")

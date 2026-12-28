@@ -44,6 +44,7 @@ EXPECTED_FORMATS=(
 #   prefetch          : prefetch-state, prefetch-cache-duration,
 #                       prefetch-open-filename, prefetch-playlist-entry-id
 #   audio_output_state: audio-output-state
+#   exclusive_output  : audio-exclusive-state
 #   embedded_cover    : embedded-cover-art-data, embedded-cover-art-mime
 #   pcm_tap           : pcm-tap-frame
 #   filter_label_tap  : audio-tap-frames, analyzer-taps
@@ -64,6 +65,7 @@ MPV_PATCHED_PROPS=(
   prefetch-state prefetch-cache-duration
   prefetch-open-filename prefetch-playlist-entry-id
   audio-output-state
+  audio-exclusive-state
   embedded-cover-art-data embedded-cover-art-mime
   pcm-tap-frame
   audio-tap-frames analyzer-taps

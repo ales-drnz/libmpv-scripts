@@ -42,6 +42,7 @@ typedef void  (__cdecl *fn_terminate_destroy)(mpv_handle *);
 
 static const char *kPatchedProps[][2] = {
     {"audio-output-state", "closed"}, /* patch_audio_output_state */
+    {"audio-exclusive-state", "off"}, /* patch_exclusive_output */
     {"prefetch-state",     "idle"},   /* patch_prefetch           */
 };
 

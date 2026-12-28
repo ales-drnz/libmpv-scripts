@@ -94,6 +94,7 @@ SHARED = [
     'patch_strip_libass.py', 'patch_strip_mpv_dead.py',
     'patch_strip_win_resources.py', 'patch_afmt_reset.py',
     'patch_prefetch.py', 'patch_audio_output_state.py',
+    'patch_exclusive_output.py',
     'patch_embedded_cover_art.py', 'patch_pcm_tap.py',
     'patch_pcm_stream.py', 'patch_bulk_analysis.py',
     'patch_track_reader.py',
