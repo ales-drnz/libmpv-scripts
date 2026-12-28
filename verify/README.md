@@ -56,6 +56,15 @@ It builds a debug libmpv with AddressSanitizer against the system FFmpeg, runs t
 
 The kinds of test and how to add one are in [`doc/developing.md`](../doc/developing.md).
 
+## The outputs
+
+```bash
+python3 verify/linux_outputs_test.py builds/release/libmpv_linux-x86_64.so
+bash verify/tests/native/win/run_wine.sh builds/release/libmpv_windows-x86_64.dll <work dir>
+```
+
+The first one starts PipeWire and PulseAudio servers of its own, plays through them and through ALSA, and listens to what comes out: with another default sink, a sink that goes away, a server that stops, and in exclusive mode with the sink free and in use. The second one runs the Windows library under Wine, WASAPI included. Build runs both. mpv_audio_kit tries the outputs of Android on its emulators, and CoreAudio on a Mac.
+
 ## Network tests
 
 ```bash

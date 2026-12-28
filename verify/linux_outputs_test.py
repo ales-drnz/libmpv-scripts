@@ -99,8 +99,8 @@ class Sink:
         size = RATE // 10 * 4
         while len(self.data) < size and time.monotonic() < end:
             time.sleep(0.02)
-        frames = array.array("h", self.data[:size][: len(self.data[:size]) // 4 * 4])
-        left = frames[::2]
+        data = self.data[:size]
+        left = array.array("h", data[: len(data) // 4 * 4])[::2]
         return tuple(round(level(left, hz)) for hz in (MUSIC, OTHER))
 
 
@@ -173,9 +173,8 @@ class Server:
         self.pactl("unload-module", sink.module)
 
     def other_app(self, sink):
-        process = subprocess.Popen(["paplay", "-d", sink.name, self.dir + "/other.wav"],
-                                   env=self.env, stderr=subprocess.DEVNULL)
-        return process
+        return subprocess.Popen(["paplay", "-d", sink.name, self.dir + "/other.wav"],
+                                env=self.env, stderr=subprocess.DEVNULL)
 
 
 class Event(ctypes.Structure):

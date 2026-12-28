@@ -229,8 +229,8 @@ apply_mpv_patches_common() {
   _mpv_patch prefetch           patch_prefetch.py           "$mpv_dir"
   _mpv_patch audio_output_state patch_audio_output_state.py "$mpv_dir"
   # exclusive_output: audio-exclusive-state tells whether the output has the
-  # device for itself, and two players of one app no longer take it from each
-  # other on macOS.
+  # device for itself. Two players of one app no longer take it from each other
+  # on macOS, and Windows and PipeWire play shared when they do not get it.
   _mpv_patch exclusive_output   patch_exclusive_output.py   "$mpv_dir"
   # soft_volume: a volume of 12 or less was silence on an output that takes
   # 16 or 32-bit samples.

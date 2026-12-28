@@ -17,7 +17,8 @@
 #   2.  Exactly 54 mpv_* and 9 mak_pcm_* exports, zero leaks
 #   3.  Patched mpv properties present (all 27: prefetch-state,
 #       -cache-duration, -open-filename and -playlist-entry-id,
-#       audio-output-state, audio-exclusive-state, embedded-cover-art-data and -mime,
+#       audio-output-state, audio-exclusive-state,
+#       embedded-cover-art-data and -mime,
 #       pcm-tap-frame, audio-tap-frames, analyzer-taps, waveform-data and
 #       -enabled, waveform-duration-hint, duration-estimated,
 #       loudness-scan-data and -enabled, af-command-saves-args and
