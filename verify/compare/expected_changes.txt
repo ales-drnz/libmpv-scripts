@@ -1,3 +1,4 @@
 # The changes of a libmpv release that compare_release.py must not take for a
 # loss: <release> <key, * allowed>  # why. A line covers that release alone.
 #   r33 option demuxer-max-bytes  # the default is 64 MB, the kit sets its own
+r36 play gain  # the gain is not rounded to a 256th any more: a sample halfway between two goes to the even one, by one step
