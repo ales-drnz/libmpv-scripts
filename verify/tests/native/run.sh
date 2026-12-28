@@ -211,6 +211,7 @@ CASES=(
   "lib gapless_chain_test playback - none lowpass equalizer alimiter afir two fail prefetch dynaudnorm last rate stop timepos"
   "lib gapless_range_test playback - none lowpass equalizer alimiter afir two superequalizer skipped ahead past prefetch fail short block round last endset endback endclear speed abloop loopfile keepopen seek timepos fadeout fadein enable rate fadecut added"
   "lib exclusive_output_test playback - property observe"
+  "lib soft_volume_test playback - u8 s16 s24 full clip"
   "lib position_test playback - pause resume abloop loopfile"
   "lib start_preroll_test playback - mp3 low adts opus flac seek echo cue playing playing-echo cached"
   "lib af_switch_test playback - control off offlatency onlatency change format preset apad aecho"

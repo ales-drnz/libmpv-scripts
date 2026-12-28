@@ -50,6 +50,7 @@ func patchesCatalog() []PatchItem {
 		{ID: "prefetch", Title: "Prefetch hook and state", Desc: "An on_prefetch hook that resolves the URL of the next entry while the current one plays (e.g. Plex URLs), and the observable 'prefetch-state' for a Prefetching… UI", Category: "mpv runtime", DefaultOn: true},
 		{ID: "audio_output_state", Title: "Audio-output state", Desc: "Observable 'audio-output-state' (connecting/failed)", Category: "mpv runtime", DefaultOn: true},
 		{ID: "exclusive_output", Title: "Exclusive output state", Desc: "Observable 'audio-exclusive-state': whether the output has the device for itself, and why not. On macOS a second player with the same device no longer takes it from the first", Category: "mpv runtime", DefaultOn: true},
+		{ID: "soft_volume", Title: "Low volume", Desc: "The volume applies as it is on an output of 16 or 32-bit samples, where 12 of 100 and below was silence", Category: "mpv runtime", DefaultOn: true},
 		{ID: "embedded_cover_art", Title: "Embedded cover art", Desc: "Expose embedded album-art bytes + MIME as properties", Category: "mpv runtime", DefaultOn: true},
 		{ID: "pcm_tap", Title: "PCM tap (visualizer)", Desc: "'pcm-tap-frame' post-DSP samples for spectrum visualizers", Category: "mpv runtime", DefaultOn: true},
 		{ID: "bulk_analysis", Title: "Bulk waveform analysis", Desc: "Whole-file min/max waveform envelope on load, decoded from the cache for an HTTP file, and for a stream of unknown length with 'waveform-duration-hint'", Category: "mpv runtime", DefaultOn: true},

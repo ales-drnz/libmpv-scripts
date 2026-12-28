@@ -232,6 +232,9 @@ apply_mpv_patches_common() {
   # device for itself, and two players of one app no longer take it from each
   # other on macOS.
   _mpv_patch exclusive_output   patch_exclusive_output.py   "$mpv_dir"
+  # soft_volume: a volume of 12 or less was silence on an output that takes
+  # 16 or 32-bit samples.
+  _mpv_patch soft_volume        patch_soft_volume.py        "$mpv_dir"
   _mpv_patch embedded_cover_art patch_embedded_cover_art.py "$mpv_dir"
   _mpv_patch pcm_tap            patch_pcm_tap.py            "$mpv_dir"
   # pcm_stream: live PCM input (mak-pcm://<id> and the mak_pcm_* C API).
