@@ -57,6 +57,14 @@ struct pb_ev {
     double first_end_pos;
 };
 
+static void pb_restarted(mpv_handle *h)
+{
+    int done = 0;
+    mt_wait_until(10, done,
+        done = mpv_wait_event(h, 0.05)->event_id == MPV_EVENT_PLAYBACK_RESTART);
+    mt_check(done, "the seek was made");
+}
+
 // Drains the event queue for up to ms (0: what is there now) into ev.
 static void pb_pump(mpv_handle *h, int ms, struct pb_ev *ev)
 {

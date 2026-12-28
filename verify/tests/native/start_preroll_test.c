@@ -15,12 +15,18 @@
 // g_adts.aac has no noise substitution: its decoder makes that noise from all
 // the packets before, so no seek gives the samples of the file played whole.
 //   seek       mp3, the start being an exact seek sent while the file opens
+//   playing, playing-echo
+//              the same seek once the file plays, paused: nothing was written
+//   cached     a seek into what is cached stays there, also when the 0.5 s
+//              before it are not
 #include <math.h>
 #include <stdlib.h>
 
 #include "playback_test.h"
 
 static const char *filters = "";
+
+enum { START, LOADING, PLAYING }; // when the seek is sent
 
 static float *play(const char *file, const char *out, double start, int seek, long *frames)
 {
@@ -36,10 +42,13 @@ static float *play(const char *file, const char *out, double start, int seek, lo
     mt_check(mpv_initialize(h) >= 0, "initialized");
     char v[64] = "", at[64];
     snprintf(at, sizeof at, "%.6f", start);
-    if (start > 0 && !seek)
+    if (start > 0 && seek == START)
         snprintf(v, sizeof v, "start=%s", at);
-    if (seek)
+    if (seek == LOADING)
         mpv_hook_add(h, 0, "on_load", 0);
+    if (seek == PLAYING)
+        mpv_set_property_string(h, "pause", "yes");
+    int restarts = 0;
     const char *args[] = {"loadfile", file, "replace", "-1", v, NULL};
     mt_check(mpv_command(h, args) >= 0, "loadfile %s", v);
     double t0 = mt_now();
@@ -50,6 +59,12 @@ static float *play(const char *file, const char *out, double start, int seek, lo
             mpv_hook_continue(h, ((mpv_event_hook *)e->data)->id);
         }
         ev.end_files += e->event_id == MPV_EVENT_END_FILE;
+        if (seek == PLAYING && e->event_id == MPV_EVENT_PLAYBACK_RESTART && ++restarts <= 2) {
+            if (restarts == 1)
+                mt_cmd(h, "seek", at, "absolute+exact", NULL);
+            else
+                mpv_set_property_string(h, "pause", "no");
+        }
     }
     mt_check(ev.end_files == 1, "played to the end");
     mpv_terminate_destroy(h);
@@ -105,7 +120,7 @@ static int cue(const char *fixtures)
     return mt_result();
 }
 
-static int echo(const char *fixtures, const char *tmp)
+static int echo(const char *fixtures, const char *tmp, int seek)
 {
     char file[4096], out[4096];
     snprintf(file, sizeof file, "%s/loud_silent.flac", fixtures);
@@ -113,13 +128,54 @@ static int echo(const char *fixtures, const char *tmp)
     long n;
     const char *no = filters;
     filters = "lavfi=[aecho=0.8:0.9:300:0.5]";
-    float *g = play(file, out, 2.1, 0, &n), peak = 0;
+    float *g = play(file, out, 2.1, seek, &n), peak = 0;
     filters = no;
     for (long i = 0; i < n; i++)
         peak = fmaxf(peak, fabsf(g[i]));
     mt_check(n > 40000 && peak < 1e-4,
-             "silence from start=2.1, 0.1 s after a loud part: %ld samples up to %.4f", n, peak);
+             "silence from 2.1, 0.1 s after a loud part: %ld samples up to %.4f", n, peak);
     free(g);
+    return mt_result();
+}
+
+// How many times the demuxer has read the file from another place.
+static int64_t file_seeks(mpv_handle *h)
+{
+    mpv_node state = {0};
+    int64_t count = -1;
+    if (mpv_get_property(h, "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0)
+        return count;
+    mpv_node *n = pb_field(&state, "debug-low-level-seeks");
+    if (n && n->format == MPV_FORMAT_INT64)
+        count = n->u.int64;
+    mpv_free_node_contents(&state);
+    return count;
+}
+
+static int cached(const char *fixtures)
+{
+    char file[4096];
+    snprintf(file, sizeof file, "%s/g_128.mp3", fixtures);
+    mpv_handle *h = pb_create();
+    mpv_set_option_string(h, "ao", "null");
+    mpv_set_option_string(h, "pause", "yes");
+    mpv_set_option_string(h, "cache", "yes");
+    mpv_set_option_string(h, "start", "1.5");
+    mt_check(mpv_initialize(h) >= 0, "initialized");
+    mt_cmd(h, "loadfile", file, NULL, NULL);
+    pb_restarted(h);
+    // What is cached starts at 1.0: 0.5 s before the start.
+    const char *to[] = {"2.2", "1.2"};
+    int64_t before = file_seeks(h);
+    mt_check(before >= 0, "the count of seeks");
+    for (int i = 0; i < 2; i++) {
+        mt_cmd(h, "seek", to[i], "absolute+exact", NULL);
+        pb_restarted(h);
+        int64_t after = file_seeks(h);
+        mt_check(after == before, "a seek to %s stays in the cache (%d seeks of the file)", to[i],
+                 (int)(after - before));
+    }
+    mpv_terminate_destroy(h);
     return mt_result();
 }
 
@@ -131,8 +187,11 @@ int main(int argc, char **argv)
 #define IS(m) (!strcmp(mode, m))
     if (IS("cue"))
         return cue(argv[2]);
-    if (IS("echo"))
-        return echo(argv[2], argv[3]);
+    if (IS("echo") || IS("playing-echo"))
+        return echo(argv[2], argv[3], IS("echo") ? START : PLAYING);
+    if (IS("cached"))
+        return cached(argv[2]);
+    int seek = IS("seek") ? LOADING : !strncmp(mode, "playing", 7) ? PLAYING : START;
     char file[4096], out[4096];
     snprintf(file, sizeof file, "%s/%s", argv[2],
              IS("low") ? "g_low.mp3" : IS("adts") ? "g_adts.aac" :
@@ -156,7 +215,7 @@ int main(int argc, char **argv)
         free(g);
     }
     for (int s = 0; s < 8; s++) {
-        float *g = play(file, out, starts[s], IS("seek"), &n);
+        float *g = play(file, out, starts[s], seek, &n);
         long from = lrint(starts[s] * rate) + shift;
         long wrong = wrong_to(whole, nw, g, n, from);
         mt_check(n > rate && labs(n - (nw - from)) <= 2,

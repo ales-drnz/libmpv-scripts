@@ -47,9 +47,9 @@ from the file before); any other playback is cut where upstream cuts it.
     before the filters: it is freed there, as without this patch.
   - A filter put in while such an entry plays hears that entry's own times
     (mak_own), until the next entry that is not shifted.
-  - A new chain does not hear the half second decoded before `start`
+  - A new chain does not hear the half second decoded before `start` or a seek
     (patch_start_preroll.py), which an echo repeats and a loudness meter
-    counts. It hears whole the frame that holds `start`, as without these
+    counts. It hears whole the frame that holds the target, as without these
     patches: cut there, a limiter that starts gives 5 ms of silence.
 
 Every cut of mpv (mp_aframe_clip_timestamps) now goes to the nearest sample:
@@ -89,7 +89,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
 import anchor  # noqa: E402
 
-MARKER = "MAK_GAPLESS_RANGE_PATCH_V1"
+MARKER = "MAK_GAPLESS_RANGE_PATCH_V2"
 
 TIMED = f"""\
 // {MARKER}: whether a filter of the graph reads the time of the audio, or
@@ -484,7 +484,7 @@ def apply(p):
         f"    // {MARKER}: the filters start from the target.\n"
         "    if (mpctx->ao_chain) {\n"
         "        struct mp_output_chain *mak_c = mpctx->ao_chain->filter;\n"
-        "        mak_c->mak_cut_start = hr_seek && !mpctx->in_playloop && play_dir > 0;\n"
+        "        mak_c->mak_cut_start = hr_seek && play_dir > 0;\n"
         "        if (mak_c->mak_cut_start)\n"
         "            mak_c->mak_clip_start = seek_pts;\n"
         "    }\n"

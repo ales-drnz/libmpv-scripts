@@ -21,20 +21,12 @@ static double pos(mpv_handle *h)
     return mpv_get_property(h, "time-pos", MPV_FORMAT_DOUBLE, &v) < 0 ? NAN : v;
 }
 
-static void wait_restart(mpv_handle *h)
-{
-    int done = 0;
-    mt_wait_until(10, done,
-        done = mpv_wait_event(h, 0.05)->event_id == MPV_EVENT_PLAYBACK_RESTART);
-    mt_check(done, "the seek was made");
-}
-
 static void seek_paused(mpv_handle *h, const char *to)
 {
     while (mpv_wait_event(h, 0)->event_id != MPV_EVENT_NONE)
         ;
     mt_cmd(h, "seek", to, "absolute+exact", NULL);
-    wait_restart(h);
+    pb_restarted(h);
     double p = pos(h);
     mt_check(fabs(p - atof(to)) < 0.005, "seek to %s in pause reads %.3f", to, p);
 }
