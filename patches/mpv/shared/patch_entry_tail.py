@@ -39,6 +39,11 @@ holds: a chapter before the right one, and a relative seek from there. So
     target of that seek until the output reaches it.
 An entry without `start` needs nothing: its position stays at 0.
 
+A loop (`ab-loop-a`, `loop-file`) is the same: handle_loop_file() seeks back
+without emptying the output, which still plays the end of the pass before.
+time-pos counted back from A by what the output held, 0.3 to 0.4 s before A
+at each turn. The position now stays at A until the output reaches it.
+
 What does not change: a client that leaves the entry (stop, playlist-next,
 playlist-play-index) empties the output at once, as before, and the end of a
 last entry that played is drained by idle_loop() before it goes idle.
@@ -54,7 +59,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
 import anchor  # noqa: E402
 
-MARKER = "MAK_ENTRY_TAIL_PATCH_V1"
+MARKER = "MAK_ENTRY_TAIL_PATCH_V2"
 
 
 def apply(p):
@@ -73,8 +78,8 @@ def apply(p):
         "     * seeks etc until a new video frame has been decoded */\n"
         "    mpctx->last_seek_pts = seek_pts;\n"
         f"    // {MARKER}: reset_playback_state() cleared it.\n"
-        "    mpctx->mak_before_start = !mpctx->in_playloop && play_dir > 0 &&\n"
-        "                              seek_pts != MP_NOPTS_VALUE;\n",
+        "    mpctx->mak_before_start = play_dir > 0 && seek_pts != MP_NOPTS_VALUE &&\n"
+        "        (!mpctx->in_playloop || (seek.flags & MPSEEK_FLAG_NOFLUSH));\n",
     ), (
         "    mpctx->playback_pts = MP_NOPTS_VALUE;\n",
         "    mpctx->playback_pts = MP_NOPTS_VALUE;\n"
@@ -82,7 +87,7 @@ def apply(p):
     ), (
         "        mpctx->playback_pts = playing_audio_pts(mpctx);\n",
         "        mpctx->playback_pts = playing_audio_pts(mpctx);\n"
-        f"        // {MARKER}: the output still plays the entry before.\n"
+        f"        // {MARKER}: the output still plays what came before the seek.\n"
         "        if (mpctx->mak_before_start && mpctx->playback_pts != MP_NOPTS_VALUE) {\n"
         "            if (mpctx->playback_pts < mpctx->last_seek_pts)\n"
         "                mpctx->playback_pts = mpctx->last_seek_pts;\n"
@@ -166,8 +171,8 @@ def apply(p):
     p.edits("player/core.h", [(
         "    double playback_pts;\n",
         "    double playback_pts;\n"
-        f"    // {MARKER}: the entry started with a seek and the output has\n"
-        "    // not played up to its target yet.\n"
+        f"    // {MARKER}: an entry started with a seek, or a loop went back,\n"
+        "    // and the output has not played up to its target yet.\n"
         "    bool mak_before_start;\n"
         "    // The last entry did not open, so the output was left alone.\n"
         "    bool mak_failed_tail;\n",
