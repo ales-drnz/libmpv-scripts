@@ -149,9 +149,31 @@ static void mak_prefetch_poll_hook(struct MPContext *mpctx)
         return;
     }
     mpctx->mak_prefetch_start = mak_entry_start(mpctx, mpctx->mak_prefetch_entry);
+    mpctx->mak_prefetch_id = mpctx->mak_prefetch_entry->id;
     start_open(mpctx, mpctx->mak_prefetch_url,
                mpctx->mak_prefetch_entry->stream_flags, true);
     mak_prefetch_release(mpctx);
+}
+
+/* The playlist changed and another entry follows: drops the one opened ahead,
+ * so prefetch_next can open the new one. The playing entry can be the one
+ * opened, until the transition takes it. An opener still at work is told to
+ * stop and joined once it has, or the playloop would wait for the network. */
+static void mak_prefetch_follow(struct MPContext *mpctx)
+{
+    if (!mpctx->open_active || !mpctx->open_for_prefetch || mpctx->stop_play)
+        return;
+    struct playlist_entry *playing = mpctx->playlist->current;
+    struct playlist_entry *next = mp_next_file(mpctx, +1, false, false);
+    if ((playing && playing->id == mpctx->mak_prefetch_id) ||
+        (next && next->id == mpctx->mak_prefetch_id))
+        return;
+    mp_cancel_trigger(mpctx->open_cancel);
+    if (!atomic_load(&mpctx->open_done))
+        return;
+    MP_VERBOSE(mpctx, "Another entry follows, dropping the prefetch.\n");
+    cancel_open(mpctx);
+    mak_set_prefetch_state(mpctx, 0 /* idle */);
 }
 
 /* The ready and failed poll of prefetch-state. Cheap unless a prefetch
@@ -216,6 +238,7 @@ static void mak_wait_for_start(struct MPContext *mpctx, double pts)
 void mak_prefetch_tick(struct MPContext *mpctx)
 {
     mak_prefetch_poll_hook(mpctx);
+    mak_prefetch_follow(mpctx);
     mak_poll_prefetch_ready(mpctx);
 }
 

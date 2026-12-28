@@ -42,6 +42,12 @@ client could not tell a new hook from the one it still holds.
 Without a client on on_prefetch the hook is complete as it starts and the
 open starts at once, as upstream.
 
+===== A playlist that changes =====
+
+Upstream keeps what it opened ahead whatever comes next, and opens the new
+next entry only once the playing one ended. mak_prefetch_follow drops an
+entry that no longer follows, and the next one is opened ahead in its place.
+
 ===== prefetch-state =====
 
     idle     no prefetch
@@ -149,6 +155,7 @@ CORE_FIELDS_NEW = (
     '    struct playlist_entry *mak_prefetch_entry;\n'
     '    char *mak_prefetch_url;\n'
     '    double mak_prefetch_start; // where that entry starts, for the opener\n'
+    '    uint64_t mak_prefetch_id;  // the entry opened ahead\n'
     '} MPContext;'
 )
 
