@@ -1,4 +1,4 @@
-## [0.6.1] - DD-MM-YYYY
+## [0.6.1] - 28-12-2026
 
 **Added**
 - The property `audio-exclusive-state` tells whether the output has the device for itself, and why not.
