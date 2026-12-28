@@ -14,8 +14,8 @@ that opens again for another rate gives no event of audio-output-state.
     active       the output has the device for itself
     in-use       another program, or another player of this one, has it
     lost         the output had it, and something in this process released it
-    unsupported  the driver ignores the option, or the device refused it
-    requested    PipeWire: asked, and the server does not answer
+    refused      the device or the system does not allow it
+    unsupported  the driver has no such mode
 
 Hog mode belongs to the process, and setting it again releases it. A second
 player with the same device used to take it from the first, both then played
@@ -23,15 +23,22 @@ shared, and the first one to close took it back for good. Now the lock reads
 the owner first: the second player says in-use, and leaves the mixing and the
 format of the device to the first.
 
-wasapi opens in exclusive mode or not at all. aaudio is asked what it gave.
+When Windows refuses the exclusive mode, wasapi opened nothing and the player
+went on in silence on the null output. It now opens shared, as on macOS, and
+says in-use or refused. aaudio is asked what it gave.
+
+PipeWire takes an exclusive stream and refuses it a moment later, when another
+one is linked to the sink. mpv opened the output again, exclusive again, and so
+on hundreds of times a second without a sound. init now waits for the link,
+which is the answer, and without one it connects again as a shared stream.
 
 Files patched
 =============
 
     audio/out/ao.h, internal.h, ao.c   the state of an output
     audio/out/ao_coreaudio_utils.c     the lock and its release
-    audio/out/ao_coreaudio_exclusive.c, ao_wasapi.c, ao_aaudio.c,
-    ao_pipewire.c                      what each driver got
+    audio/out/ao_coreaudio_exclusive.c, ao_wasapi.h, ao_wasapi.c,
+    ao_wasapi_utils.c, ao_aaudio.c, ao_pipewire.c   what each driver got
     player/audio.c                     the notifications
     player/mak_property_getters.inc, mak_property_table.inc   the property
 
@@ -60,12 +67,12 @@ AO_H = [
      '\n'
      '// ' + MARKER + ': what became of AO_INIT_EXCLUSIVE.\n'
      'enum mak_exclusive {\n'
-     '    MAK_EXCLUSIVE_UNSUPPORTED = 0, // the driver says nothing, or was refused\n'
+     '    MAK_EXCLUSIVE_UNSUPPORTED = 0, // the driver says nothing\n'
      '    MAK_EXCLUSIVE_OFF,             // not asked for\n'
      '    MAK_EXCLUSIVE_ACTIVE,\n'
      '    MAK_EXCLUSIVE_IN_USE,          // another process or player has the device\n'
      '    MAK_EXCLUSIVE_LOST,            // the output had it\n'
-     '    MAK_EXCLUSIVE_REQUESTED,       // asked, with no answer\n'
+     '    MAK_EXCLUSIVE_REFUSED,         // by the device or the system\n'
      '};\n'),
     ('ao_hotplug_event',
      'void ao_hotplug_event(struct ao *ao);\n',
@@ -219,6 +226,8 @@ EXCLUSIVE_C = [
      '        if (p->mak_in_use) {\n'
      '            ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_IN_USE);\n'
      '            MP_WARN(ao, "not exclusive: process %d has the device\\n", (int)owner);\n'
+     '        } else {\n'
+     '            ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_REFUSED);\n'
      '        }\n'
      '    }\n'
      '\n'
@@ -236,13 +245,46 @@ EXCLUSIVE_C = [
      '        !ca_change_physical_format_sync(ao, p->stream, p->original_asbd))\n'),
 ]
 
-WASAPI_C = [
+WASAPI_H = [
     ('the exclusive option',
-     '    state->opt_exclusive |= ao->init_flags & AO_INIT_EXCLUSIVE;\n',
-     '    state->opt_exclusive |= ao->init_flags & AO_INIT_EXCLUSIVE;\n'
-     '    // ' + MARKER + ': it opens so, or not at all.\n'
-     '    if (state->opt_exclusive)\n'
-     '        ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_ACTIVE);\n'),
+     '    int opt_exclusive;\n',
+     '    int opt_exclusive;\n'
+     '    bool mak_in_use; // ' + MARKER + ': the device is of someone else\n'),
+]
+
+WASAPI_C = [
+    ('the includes',
+     '#include "ao_wasapi.h"\n',
+     '#include "ao_wasapi.h"\n'
+     '#include "audio/format.h" // ' + MARKER + '\n'),
+    ('the start of the audio thread',
+     '    state->init_ok = wasapi_thread_init(ao);\n',
+     '    state->init_ok = wasapi_thread_init(ao);\n'
+     '    // ' + MARKER + ': refused, it opens shared.\n'
+     '    if (state->init_ok && state->opt_exclusive) {\n'
+     '        ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_ACTIVE);\n'
+     '    } else if (state->opt_exclusive && af_fmt_is_pcm(ao->format)) {\n'
+     '        MP_WARN(ao, "not exclusive: %s\\n", state->mak_in_use ?\n'
+     '                "the device is in use" : "the device refused it");\n'
+     '        ao_mak_set_exclusive(ao, state->mak_in_use ? MAK_EXCLUSIVE_IN_USE\n'
+     '                                                   : MAK_EXCLUSIVE_REFUSED);\n'
+     '        wasapi_thread_uninit(ao);\n'
+     '        state->opt_exclusive = 0;\n'
+     '        state->init_ok = wasapi_thread_init(ao);\n'
+     '    }\n'),
+]
+
+WASAPI_UTILS_C = [
+    ('the answer to a format',
+     '               waveformat_to_str(&wformat->Format), mp_format_res_str(hr));\n'
+     '    return SUCCEEDED(hr);\n',
+     '               waveformat_to_str(&wformat->Format), mp_format_res_str(hr));\n'
+     '    state->mak_in_use = hr == AUDCLNT_E_DEVICE_IN_USE; // ' + MARKER + '\n'
+     '    return SUCCEEDED(hr);\n'),
+    ('the answer to the stream',
+     '    hr = fix_format(ao, align_hack);\n',
+     '    hr = fix_format(ao, align_hack);\n'
+     '    state->mak_in_use = hr == AUDCLNT_E_DEVICE_IN_USE; // ' + MARKER + '\n'),
 ]
 
 AAUDIO_C = [
@@ -250,21 +292,79 @@ AAUDIO_C = [
      '    if (p->device_api < 32) {\n'
      '        int32_t channel_count = p->AAudioStream_getChannelCount(p->stream);\n',
      '    // ' + MARKER + ': the system may give a shared stream instead.\n'
-     '    if (p->AAudioStream_getSharingMode(p->stream) == AAUDIO_SHARING_MODE_EXCLUSIVE)\n'
-     '        ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_ACTIVE);\n'
+     '    ao_mak_set_exclusive(ao, p->AAudioStream_getSharingMode(p->stream) ==\n'
+     '                             AAUDIO_SHARING_MODE_EXCLUSIVE ? MAK_EXCLUSIVE_ACTIVE\n'
+     '                                                           : MAK_EXCLUSIVE_REFUSED);\n'
      '\n'
      '    if (p->device_api < 32) {\n'
      '        int32_t channel_count = p->AAudioStream_getChannelCount(p->stream);\n'),
 ]
 
 PIPEWIRE_C = [
+    ('the private fields',
+     '    enum init_state init_state;\n',
+     '    enum init_state init_state;\n'
+     '    // ' + MARKER + ': init waits for an exclusive link.\n'
+     '    bool mak_exclusive, mak_paused;\n'),
+    ('the latency, which comes before the link',
+     '    if (id == SPA_PARAM_Latency) {\n',
+     '    // ' + MARKER + ': the first latency comes with the node, before the\n'
+     '    // stream is paused, and the one of the link after it.\n'
+     '    if (id == SPA_PARAM_Latency && (p->mak_paused || !p->mak_exclusive)) {\n'),
+    ('the state of the stream',
+     '    if (state == PW_STREAM_STATE_ERROR) {\n',
+     '    // ' + MARKER + ': init answers an exclusive stream that is refused.\n'
+     '    if (state == PW_STREAM_STATE_PAUSED)\n'
+     '        p->mak_paused = true;\n'
+     '    if (state == PW_STREAM_STATE_ERROR && p->mak_exclusive &&\n'
+     '        p->init_state == INIT_STATE_NONE) {\n'
+     '        p->init_state = INIT_STATE_ERROR;\n'
+     '        pw_thread_loop_signal(p->loop, false);\n'
+     '        return;\n'
+     '    }\n'
+     '\n'
+     '    if (state == PW_STREAM_STATE_ERROR) {\n'),
+    ('the wait for the stream',
+     '    r = pw_thread_loop_get_time(p->loop, &abstime, 50 * SPA_NSEC_PER_MSEC);\n',
+     '    // ' + MARKER + '\n'
+     '    int ms = p->mak_exclusive ? 1000 : 50;\n'
+     '    r = pw_thread_loop_get_time(p->loop, &abstime, ms * SPA_NSEC_PER_MSEC);\n'),
+    ('init',
+     'static int init(struct ao *ao)\n'
+     '{\n',
+     'static int mak_init(struct ao *ao) // ' + MARKER + '\n'
+     '{\n'),
     ('the exclusive flag',
-     '    if (ao->init_flags & AO_INIT_EXCLUSIVE)\n'
-     '        flags |= PW_STREAM_FLAG_EXCLUSIVE;\n',
-     '    if (ao->init_flags & AO_INIT_EXCLUSIVE) {\n'
-     '        flags |= PW_STREAM_FLAG_EXCLUSIVE;\n'
-     '        ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_REQUESTED); // ' + MARKER + '\n'
-     '    }\n'),
+     '    if (ao->init_flags & AO_INIT_EXCLUSIVE)\n',
+     '    if (p->mak_exclusive)\n'),
+    ('the end of init',
+     'static void reset(struct ao *ao)\n',
+     '// ' + MARKER + ': without an exclusive link, a shared stream.\n'
+     'static int init(struct ao *ao)\n'
+     '{\n'
+     '    struct priv *p = ao->priv;\n'
+     '    p->mak_exclusive = ao->init_flags & AO_INIT_EXCLUSIVE;\n'
+     '    int r = mak_init(ao);\n'
+     '    if (!p->mak_exclusive)\n'
+     '        return r;\n'
+     '    if (r >= 0) {\n'
+     '        ao_mak_set_exclusive(ao, MAK_EXCLUSIVE_ACTIVE);\n'
+     '        return r;\n'
+     '    }\n'
+     '    bool in_use = p->init_state == INIT_STATE_ERROR;\n'
+     '    p->mak_exclusive = false;\n'
+     '    p->init_state = INIT_STATE_NONE;\n'
+     '    r = mak_init(ao);\n'
+     '    if (r >= 0) {\n'
+     '        MP_WARN(ao, "not exclusive: %s\\n", in_use ?\n'
+     '                "the sink is in use" : "PipeWire did not link the stream");\n'
+     '        ao_mak_set_exclusive(ao, in_use ? MAK_EXCLUSIVE_IN_USE\n'
+     '                                        : MAK_EXCLUSIVE_REFUSED);\n'
+     '    }\n'
+     '    return r;\n'
+     '}\n'
+     '\n'
+     'static void reset(struct ao *ao)\n'),
 ]
 
 AUDIO_C = [
@@ -306,7 +406,7 @@ GETTER = (
     '        [MAK_EXCLUSIVE_ACTIVE] = "active",\n'
     '        [MAK_EXCLUSIVE_IN_USE] = "in-use",\n'
     '        [MAK_EXCLUSIVE_LOST] = "lost",\n'
-    '        [MAK_EXCLUSIVE_REQUESTED] = "requested",\n'
+    '        [MAK_EXCLUSIVE_REFUSED] = "refused",\n'
     '    };\n'
     '    MPContext *mpctx = ctx;\n'
     '    return m_property_strdup_ro(action, arg, names[mpctx->ao ?\n'
@@ -322,6 +422,8 @@ def apply(p):
     p.edits(OUT + 'ao.c', AO_C)
     p.edits(OUT + 'ao_coreaudio_utils.c', UTILS_C)
     p.edits(OUT + 'ao_coreaudio_exclusive.c', EXCLUSIVE_C)
+    p.edits(OUT + 'ao_wasapi.h', WASAPI_H)
+    p.edits(OUT + 'ao_wasapi_utils.c', WASAPI_UTILS_C)
     p.edits(OUT + 'ao_wasapi.c', WASAPI_C)
     p.edits(OUT + 'ao_aaudio.c', AAUDIO_C)
     p.edits(OUT + 'ao_pipewire.c', PIPEWIRE_C)

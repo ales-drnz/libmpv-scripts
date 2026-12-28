@@ -10,9 +10,9 @@
 # test passes when it exits 0 and printed RESULT PASS; any other exit code
 # is a failure, a crash of the DLL included (an abort exits 3 under Wine).
 #
-# Needs wine and x86_64-w64-mingw32-gcc: the verify image has both. run.sh
-# cannot do this, its tests run a Linux libmpv built on the spot, and the
-# code under test here is compiled on Windows only.
+# Needs wine, x86_64-w64-mingw32-gcc and pulseaudio: the verify image has
+# them. run.sh cannot do this, its tests run a Linux libmpv built on the spot,
+# and the code under test here is compiled on Windows only.
 #
 # Usage: bash verify/tests/native/win/run_wine.sh <libmpv_windows-x86_64.dll> <work dir> [test ...]
 
@@ -34,6 +34,17 @@ WORK="$(cd "$WORK" && pwd)"
 export HOME="$WORK/home" XDG_RUNTIME_DIR="$WORK/xdg"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml="
+# A sound server of its own for the tests of the output, with a null sink. The
+# exit takes it away.
+if command -v pulseaudio > /dev/null; then
+  mkdir -p "$XDG_RUNTIME_DIR/pulse"
+  export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+  pulseaudio -n --daemonize=no --exit-idle-time=-1 --disallow-exit \
+    -L "module-native-protocol-unix auth-anonymous=1 socket=$XDG_RUNTIME_DIR/pulse/native" \
+    -L "module-null-sink sink_name=null rate=48000" > "$WORK/pulse.log" 2>&1 &
+  PULSE=$!
+  trap 'kill "$PULSE" 2> /dev/null' EXIT
+fi
 timeout 180 "$WINE" wineboot --init > "$WORK/wineboot.log" 2>&1 || true
 
 TESTS=("$@")

@@ -432,6 +432,7 @@ RUN set -eux; \
     else \
       apt-get install -y --no-install-recommends wine; \
     fi; \
+    apt-get install -y --no-install-recommends pulseaudio; \
     rm -rf /var/lib/apt/lists/*
 
 # Wine's first run wants gecko/mono; disabled via WINEDLLOVERRIDES at runtime by

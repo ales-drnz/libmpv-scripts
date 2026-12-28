@@ -686,8 +686,9 @@ jobs:
             -v "$sysroot:/ndk-sysroot:ro" \
             mpv-build-verify bash scripts/verify_binaries.sh
       # The Windows tests of verify/tests/native/win on the x86_64 DLL under
-      # Wine: playlist-prev-playlist between playlists, and the timer
-      # resolution the DLL leaves alone (mpv_audio_kit #12).
+      # Wine: playlist-prev-playlist between playlists, the timer resolution
+      # the DLL leaves alone (mpv_audio_kit #12), and WASAPI on a PulseAudio
+      # sink, which refuses the exclusive mode.
       - name: Windows DLL under Wine
         run: |
           docker run --rm -v "$PWD:/scripts" -w /scripts \
@@ -740,6 +741,28 @@ jobs:
               echo "PipeWire or PulseAudio present in the image" >&2; exit 1
             fi
             builds/audio_fallback_test builds/release/libmpv_linux-x86_64.so /tmp/tone.wav'
+
+  # The same library on the sound servers of a desktop, PipeWire, PulseAudio
+  # and ALSA on top of it, with sinks that write what they play to a pipe:
+  # the default sink that changes, one that goes away, a server that stops,
+  # the exclusive mode with the sink free and in use.
+  linux-outputs:
+    name: Linux outputs
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x86_64
+          path: builds/release
+      - name: Install PipeWire and PulseAudio
+        run: |
+          bash .github/ci/apt_install.sh --no-install-recommends pipewire wireplumber \
+            pipewire-pulse pulseaudio pulseaudio-utils libasound2-plugins dbus
+      - name: Run
+        run: python3 verify/linux_outputs_test.py builds/release/libmpv_linux-x86_64.so
 
   # Lint, and the TUI with the tests of verify/tests: the two jobs of
   # checks.yml that no build waits for. Not in the needs of release: a red

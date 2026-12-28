@@ -7,11 +7,16 @@
 - A seek in an MP3 of constant bitrate or in a FLAC with a seek table goes near its target with one request.
 - An entry with `start` or `end` is opened ahead as the others are, and one with `start` is read from there.
 - The loudness scan takes about a third less time, with the same values.
+- Each Build plays through PipeWire, PulseAudio, ALSA and WASAPI, and listens to what comes out.
 - The libraries say `mpv v0.42.0+r36`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r35.
 
 **Fixed**
 - On macOS, two players of one process no longer take the exclusive device from each other.
 - On macOS, an output that shares the device leaves its format to the program that has it.
+- On Windows, an output whose exclusive mode is refused plays in shared mode instead of being silent.
+- With PipeWire, an exclusive output on a sink in use plays in shared mode instead of opening again without end.
+- With 16 and 24 bit output, a low volume is heard instead of being silent, and is as low as asked.
+- An entry opened ahead is dropped when the playlist changes and another one is next.
 - After a seek in an MP3 the samples are right from the first one, and match the position.
 - After a seek while paused, `time-pos` is the time asked for.
 - In an A-B loop, `time-pos` no longer goes below A.
