@@ -1,4 +1,4 @@
-/* MAK_PREFETCH_PATCH_V1 ─── read-only string, the lifecycle of the playlist
+/* MAK_PREFETCH_PATCH_V2 ─── read-only string, the lifecycle of the playlist
  * prefetch: idle | loading | ready | used | failed. Observe it to get an
  * event at every transition. */
 static int mp_property_prefetch_state(void *ctx, struct m_property *prop,
@@ -16,7 +16,7 @@ static int mp_property_prefetch_state(void *ctx, struct m_property *prop,
     return m_property_strdup_ro(action, arg, name);
 }
 
-/* MAK_PREFETCH_PATCH_V1 ─── read-only double: seconds of audio buffered
+/* MAK_PREFETCH_PATCH_V2 ─── read-only double: seconds of audio buffered
  * ahead in the prefetch demuxer, 0 when no prefetch is in flight. Divided by
  * the cache-secs target it gives a determinate "Prefetching X%" bar. */
 static int mp_property_prefetch_cache_duration(void *ctx,
@@ -28,7 +28,7 @@ static int mp_property_prefetch_cache_duration(void *ctx,
                                 mpctx->mak_prefetch_cache_duration);
 }
 
-/* MAK_PREFETCH_PATCH_V1 ─── the URL the prefetch opens, while the
+/* MAK_PREFETCH_PATCH_V2 ─── the URL the prefetch opens, while the
  * on_prefetch hook runs: the next entry's filename, which the hook may
  * rewrite, as stream-open-filename in on_load. Unavailable outside the hook
  * and once a transition cancelled it, for a read and for a write. */
@@ -60,7 +60,7 @@ static int mp_property_prefetch_open_filename(void *ctx,
     return M_PROPERTY_NOT_IMPLEMENTED;
 }
 
-/* MAK_PREFETCH_PATCH_V1 ─── read-only: the playlist entry id of the entry
+/* MAK_PREFETCH_PATCH_V2 ─── read-only: the playlist entry id of the entry
  * the on_prefetch hook runs for, as in playlist/N/id. Unavailable when
  * prefetch-open-filename is. */
 static int mp_property_prefetch_playlist_entry_id(void *ctx,

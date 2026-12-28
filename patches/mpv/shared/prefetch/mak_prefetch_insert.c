@@ -2,7 +2,7 @@
  * prefetch_next() below is mpv's (player/loadfile.c), modified; this file is,
  * like mpv, under the GNU Lesser General Public License, version 2.1 or later
  * (see NOTICE). */
-/* MAK_PREFETCH_PATCH_V1 ─── the playlist prefetch, with an on_prefetch hook
+/* MAK_PREFETCH_PATCH_V2 ─── the playlist prefetch, with an on_prefetch hook
  * that runs while the current entry plays.
  *
  * Upstream prefetch_next opens the next entry's filename at once. Here it
@@ -35,10 +35,29 @@
  * waveform-duration-hint (bulk_analysis): only the analysis reads it, at
  * FILE_LOADED, by then from the entry's own options. The length a client
  * gives each entry of a playlist differs from one to the next, and would
- * keep every entry from opening ahead. */
+ * keep every entry from opening ahead. Nor start and end: the player reads
+ * them once the file is loaded, and mak_entry_start gives the prefetch the
+ * start of its entry. */
 static bool mak_param_opens(const struct playlist_param *p)
 {
-    return !bstr_equals0(p->name, "waveform-duration-hint");
+    return !bstr_equals0(p->name, "waveform-duration-hint") &&
+           !bstr_equals0(p->name, "start") && !bstr_equals0(p->name, "end");
+}
+
+/* The per-file start of [e], in seconds from the start of its file; 0 without
+ * one, or for one that needs the length or the chapters. */
+static double mak_entry_start(struct MPContext *mpctx, struct playlist_entry *e)
+{
+    struct m_config_option *co = m_config_get_co(mpctx->mconfig, bstr0("start"));
+    struct m_rel_time t = {0};
+    for (int n = 0; co && n < e->num_params; n++) {
+        if (bstr_equals0(e->params[n].name, "start") &&
+            m_option_parse(mpctx->log, co->opt, e->params[n].name,
+                           e->params[n].value, &t) < 0)
+            t = (struct m_rel_time){0};
+    }
+    bool time = t.type == REL_TIME_ABSOLUTE || t.type == REL_TIME_RELATIVE;
+    return time && t.pos > 0 && mpctx->opts->rebase_start_time ? t.pos : 0;
 }
 
 /* True when both entries carry the same per-file options that the opener
@@ -129,6 +148,7 @@ static void mak_prefetch_poll_hook(struct MPContext *mpctx)
         MP_VERBOSE(mpctx, "Cancelled prefetch hook returned.\n");
         return;
     }
+    mpctx->mak_prefetch_start = mak_entry_start(mpctx, mpctx->mak_prefetch_entry);
     start_open(mpctx, mpctx->mak_prefetch_url,
                mpctx->mak_prefetch_entry->stream_flags, true);
     mak_prefetch_release(mpctx);
@@ -170,6 +190,25 @@ static void mak_poll_prefetch_ready(struct MPContext *mpctx)
      * ready. */
     if (s.idle)
         mak_set_prefetch_state(mpctx, 2 /* ready */);
+}
+
+/* A stream that cannot seek, as a transcode, plays from its start only once
+ * the cache holds it: waits for that, at most 10 s, if the entry opened ahead.
+ * Past that, or past what the cache takes, it plays from zero. */
+static void mak_wait_for_start(struct MPContext *mpctx, double pts)
+{
+    if (mpctx->mak_prefetch_state != 3 /* used */ || pts == MP_NOPTS_VALUE ||
+        mpctx->demuxer->seekable)
+        return;
+    double until = mp_time_sec() + 10;
+    while (!mpctx->stop_play && mp_time_sec() < until) {
+        struct demux_reader_state s;
+        demux_get_reader_state(mpctx->demuxer, &s);
+        if (s.idle || (s.ts_info.end != MP_NOPTS_VALUE && s.ts_info.end >= pts))
+            break;
+        mp_set_timeout(mpctx, 0.1);
+        mp_idle(mpctx);
+    }
 }
 
 /* Called first in handle_update_cache, so on every pass of the playloop

@@ -67,7 +67,16 @@ per-file options differ from the playing one's (same names and values in
 the same order), so its HTTP headers never reach another host. That
 transition opens the entry from scratch. waveform-duration-hint
 (patch_bulk_analysis.py) does not count: the opener never reads it, and the
-analysis reads the entry's own after the transition.
+analysis reads the entry's own after the transition. Nor do start and end,
+which the player reads once the file is loaded.
+
+===== An entry with a start =====
+
+The prefetch reads from where the player will: half a second before the
+start (patch_start_preroll.py), so the transition finds it in the cache and
+sends no request of its own. A stream that cannot seek (a transcode) is read
+from its beginning, and the transition waits for the cache to hold the start,
+at most 10 s. It used to play from zero.
 
 ===== Entry lifetime and players =====
 
@@ -103,7 +112,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_PREFETCH_PATCH_V1'
+MARKER = 'MAK_PREFETCH_PATCH_V2'
 
 CORE = 'player/core.h'
 COMMAND = 'player/command.c'
@@ -139,6 +148,7 @@ CORE_FIELDS_NEW = (
     '    int mak_prefetch_hook;\n'
     '    struct playlist_entry *mak_prefetch_entry;\n'
     '    char *mak_prefetch_url;\n'
+    '    double mak_prefetch_start; // where that entry starts, for the opener\n'
     '} MPContext;'
 )
 
@@ -234,6 +244,30 @@ TRANSITIONS = [
     ),
 ]
 
+# The opener, once the demuxer thread runs.
+OPEN_AHEAD = (
+    '            demux_start_thread(demux);\n'
+    '            demux_start_prefetch(demux);\n'
+)
+
+OPEN_AHEAD_NEW = (
+    '            demux_start_thread(demux);\n'
+    '            // ' + MARKER + ': from where mp_seek() reads for the start.\n'
+    '            if (mpctx->mak_prefetch_start > 0 && demux->seekable) {\n'
+    '                demux_seek(demux, demux->start_time +\n'
+    '                           MPMAX(mpctx->mak_prefetch_start - 0.5, 0), SEEK_HR);\n'
+    '            }\n'
+    '            demux_start_prefetch(demux);\n'
+)
+
+PLAY_START = (
+    '    double play_start_pts = rel_time_to_abs(mpctx, opts->play_start);\n'
+)
+
+PLAY_START_NEW = PLAY_START + (
+    '    mak_wait_for_start(mpctx, play_start_pts); // ' + MARKER + '\n'
+)
+
 PLAY_CURRENT_FILE = (
     '    mp_assert(mpctx->stop_play);\n'
     '    mpctx->stop_play = 0;\n'
@@ -315,6 +349,8 @@ def apply(p):
         ('prefetch_next', PREFETCH_NEXT,
          p.asset('prefetch/mak_prefetch_insert.c')),
     ] + TRANSITIONS + [
+        ('the prefetch of an entry with a start', OPEN_AHEAD, OPEN_AHEAD_NEW),
+        ('the start of a file', PLAY_START, PLAY_START_NEW),
         ('play_current_file start', PLAY_CURRENT_FILE, PLAY_CURRENT_FILE_NEW),
         ('mp_play_files going idle', GOING_IDLE, GOING_IDLE_NEW),
         ('mp_play_files quitting', QUITTING, QUITTING_NEW),
