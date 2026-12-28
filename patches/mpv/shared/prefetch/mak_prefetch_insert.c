@@ -156,17 +156,17 @@ static void mak_prefetch_poll_hook(struct MPContext *mpctx)
 }
 
 /* The playlist changed and another entry follows: drops the one opened ahead,
- * so prefetch_next can open the new one. The playing entry can be the one
- * opened, until the transition takes it. An opener still at work is told to
- * stop and joined once it has, or the playloop would wait for the network. */
+ * so prefetch_next can open the new one. Only while a file plays: between two,
+ * open_demux_reentrant takes the prefetch or drops it, and may be waiting for
+ * it. An opener still at work is told to stop and joined once it has, or the
+ * playloop would wait for the network. */
 static void mak_prefetch_follow(struct MPContext *mpctx)
 {
-    if (!mpctx->open_active || !mpctx->open_for_prefetch || mpctx->stop_play)
+    if (!mpctx->open_active || !mpctx->open_for_prefetch || mpctx->stop_play ||
+        !mpctx->demuxer)
         return;
-    struct playlist_entry *playing = mpctx->playlist->current;
     struct playlist_entry *next = mp_next_file(mpctx, +1, false, false);
-    if ((playing && playing->id == mpctx->mak_prefetch_id) ||
-        (next && next->id == mpctx->mak_prefetch_id))
+    if (next && next->id == mpctx->mak_prefetch_id)
         return;
     mp_cancel_trigger(mpctx->open_cancel);
     if (!atomic_load(&mpctx->open_done))

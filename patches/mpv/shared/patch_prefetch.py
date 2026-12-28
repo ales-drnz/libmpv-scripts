@@ -214,6 +214,14 @@ PREFETCH_NEXT = (
 
 # open_demux_reentrant: what the transition did with the prefetch.
 TRANSITIONS = [
+    # A prefetch told to stop by mak_prefetch_follow is not taken.
+    (
+        'transition after a cancelled prefetch',
+        '        bool correct_url = strcmp(mpctx->open_url, url) == 0;\n',
+        '        /* ' + MARKER + ': not one told to stop */\n'
+        '        bool correct_url = strcmp(mpctx->open_url, url) == 0 &&\n'
+        '                           !mp_cancel_test(mpctx->open_cancel);\n',
+    ),
     # The transition takes the prefetched stream. used stays (see above).
     (
         'transition uses the prefetch',

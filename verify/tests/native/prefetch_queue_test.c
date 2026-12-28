@@ -15,6 +15,10 @@
 //   keep     b is next, and the playlist changes after it: b stays open
 //   held     playlist-next with b ready and its on_load held for 0.5 s: the
 //            transition still takes the prefetch
+//   reopen   a new open of b, ready, with its on_load held for 0.5 s: it takes
+//            the prefetch, though it is another entry
+//   reopening  a new open of the next entry, still opening from slow_http.py:
+//            it loads (the prefetch it waited for was dropped, and it hung)
 #include "mpv_test.h"
 
 struct pq {
@@ -69,7 +73,7 @@ int main(int argc, char **argv)
 {
     if (argc != 4) {
         fprintf(stderr, "usage: prefetch_queue_test insert|remove|last|back|failed|opening|"
-                "keep|held <fixtures> <tmpdir>\n");
+                "keep|held|reopen|reopening <fixtures> <tmpdir>\n");
         return 2;
     }
     const char *mode = argv[1];
@@ -77,8 +81,9 @@ int main(int argc, char **argv)
     snprintf(a, sizeof a, "%s/a.flac", argv[2]);
     snprintf(b, sizeof b, "%s/b.flac", argv[2]);
     snprintf(c, sizeof c, "%s/c.flac", argv[2]);
-    int failed = !strcmp(mode, "failed"), opening = !strcmp(mode, "opening");
-    int held = !strcmp(mode, "held");
+    int failed = !strcmp(mode, "failed"), reopening = !strcmp(mode, "reopening");
+    int opening = reopening || !strcmp(mode, "opening");
+    int reopen = !strcmp(mode, "reopen"), held = reopen || !strcmp(mode, "held");
     if (failed)
         snprintf(first, sizeof first, "%s/missing.flac", argv[3]);
     else if (opening)
@@ -117,6 +122,11 @@ int main(int argc, char **argv)
     } else if (failed) {
         mt_cmd(p.h, "loadfile", b, "insert-next", NULL);
         check_state(&p, "ready", b, NULL);
+    } else if (reopening) {
+        mt_cmd(p.h, "loadfile", first, "replace", NULL);
+        PQ_WAIT(&p, 20, p.loaded == 2);
+        mt_check(p.loaded == 2 && mt_str_is(p.h, "prefetch-state", "used"),
+                 "the next entry, opened by hand, plays from its prefetch");
     } else if (opening) {
         double t = mt_now();
         mt_cmd(p.h, "loadfile", c, "insert-next", NULL);
@@ -132,7 +142,10 @@ int main(int argc, char **argv)
         mt_check(p.prefetches == 1, "one prefetch (%d)", p.prefetches);
     } else if (held) {
         p.hold = 0.5;
-        mt_cmd(p.h, "playlist-next", NULL, NULL, NULL);
+        if (reopen)
+            mt_cmd(p.h, "loadfile", b, "replace", NULL);
+        else
+            mt_cmd(p.h, "playlist-next", NULL, NULL, NULL);
         PQ_WAIT(&p, 10, p.loaded == 2);
         mt_check(p.loaded == 2 && mt_str_is(p.h, "prefetch-state", "used"),
                  "b plays from its prefetch");
