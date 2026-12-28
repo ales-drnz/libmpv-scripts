@@ -498,11 +498,16 @@ enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
                (size_t)n * r->channels * sizeof(float));
         at += n;
     }
+    /* A read of all it asked for ends the track too, when no frame follows.
+     * What fails there fails the next read, not this one. */
+    enum mak_read_result after = res;
+    while (after == MAK_READ_OK && !r->ended && r->buf_first + r->buf_n <= at)
+        after = next_frame(r);
     /* Where it stopped is not known: the next read starts again. */
-    if (res != MAK_READ_OK)
+    if (after != MAK_READ_OK)
         forget_position(r, -1);
     *got = at - first;
-    *end = res == MAK_READ_OK && r->ended && at < first + count;
+    *end = after == MAK_READ_OK && r->ended && r->buf_first + r->buf_n <= at;
     r->cancel = NULL;
     return res;
 }

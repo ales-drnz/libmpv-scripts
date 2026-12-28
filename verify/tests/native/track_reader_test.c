@@ -8,7 +8,8 @@
 //   <file>    (wav flac mp3 mp3low mp3mp4 alac wavpack tta aac aaccut ac3
 //             opus vorbis wma flacmka mp3cat oggcat) 200 reads at positions in any order, by the
 //             edges, near the end and at random, then the whole file in
-//             blocks: every sample is the reference's, bit by bit
+//             blocks: every sample is the reference's, bit by bit, and a
+//             read that reaches the last one tells the end
 //   broken    mp3mp4.mp4 with the header of two frames overwritten: the
 //             samples well after them keep the place and the value they have
 //             in mp3mp4.mp4, theirs are told as silent, and a read after a
@@ -323,6 +324,7 @@ static void whole_file(mpv_handle *h, const char *dir, const char *name)
     unsigned seed = 11;
     for (int i = 0; i < 200; i++) {
         int64_t at = i == 0 ? 0 : i == 1 ? total - 1 : i == 2 ? 1 :
+                     i == 3 ? total - 60000 : i == 4 ? total - 1 :
                      i < 24 ? total - 1 - rand_r(&seed) % 20000 :
                               (int64_t)(rand_r(&seed) / (RAND_MAX + 1.0) * total);
         if (at < 0)
@@ -330,7 +332,7 @@ static void whole_file(mpv_handle *h, const char *dir, const char *name)
         int64_t n = len[i % 4], want = at + n > total ? total - at : n;
         struct reply r = t_read(h, o.id, at, n);
         int ok = !strcmp(r.status, "ok") && r.count == want &&
-                 r.floats == (size_t)want * ch && r.end == (want < n) && (!r.silent || told) &&
+                 r.floats == (size_t)want * ch && r.end == (at + n >= total) && (!r.silent || told) &&
                  !memcmp(r.data, ref + at * ch, r.floats * sizeof(float));
         if (!ok && bad++ < 4) {
             size_t k = 0;
