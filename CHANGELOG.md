@@ -1,3 +1,23 @@
+## [0.6.1] - DD-MM-YYYY
+
+**Added**
+- The property `audio-exclusive-state` tells whether the output has the device for itself, and why not.
+
+**Changed**
+- A seek in an MP3 of constant bitrate or in a FLAC with a seek table goes near its target with one request.
+- An entry with `start` or `end` is opened ahead as the others are, and one with `start` is read from there.
+- The loudness scan takes about a third less time, with the same values.
+- The libraries say `mpv v0.42.0+r36`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r35.
+
+**Fixed**
+- On macOS, two players of one process no longer take the exclusive device from each other.
+- On macOS, an output that shares the device leaves its format to the program that has it.
+- After a seek in an MP3 the samples are right from the first one, and match the position.
+- After a seek while paused, `time-pos` is the time asked for.
+- In an A-B loop, `time-pos` no longer goes below A.
+- A filter that looks ahead no longer adds silence when the sample format changes between two entries.
+- `mak-track-read` tells the end of the track also when the read stops on its last sample.
+
 ## [0.6.0] - 27-12-2026
 
 **Added**
