@@ -42,6 +42,9 @@
 //             the entry that comes next, while the one before plays: from what
 //             the prefetch downloads, on while it begins to play, and the
 //             server is asked once
+//   nextstart, nexthlsstart
+//             it begins at 12 s, where the prefetch goes: a file is read from
+//             its first sample all the same, a stream has none
 //   nextdrop, nexthlsdrop
 //             another entry takes its place, and the prefetch goes: a file is
 //             read on to its end, a stream is "not_kept"
@@ -307,7 +310,9 @@ static void follows(mpv_handle *h, const char *mode, const char *dir, const char
     mpv_set_property_string(h, "pause", "yes");
     mt_cmd(h, "loadfile", first, NULL, NULL);
     mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "the first one loaded");
-    mt_cmd(h, "loadfile", url, "append", NULL);
+    int start = strstr(mode, "start") != NULL;
+    const char *next[] = {"loadfile", url, "append", "-1", start ? "start=12" : "", NULL};
+    mpv_command(h, next);
     double t0 = mt_now();
     while (mt_str_is(h, "prefetch-state", "idle") && mt_now() - t0 < mt_ceil(10))
         usleep(10000);
@@ -320,13 +325,18 @@ static void follows(mpv_handle *h, const char *mode, const char *dir, const char
         loads++;
         usleep(20000);
     }
+    if (start && hls) {
+        mt_check(!strcmp(o.status, "not_kept") && !twice(), "says it has none (%s)", o.status);
+        return;
+    }
     mt_check(!strcmp(o.status, "ok"), "opens (%s, %d times loading)", o.status, loads);
     size_t floats;
     struct track t = {.h = h, .ref = reference(dir, name, &floats), .id = o.id,
                       .ch = o.channels ? o.channels : 2};
     t.total = floats / t.ch;
     int64_t at = read_on(&t, 0, 60000);
-    mt_check(t.waits && !t.bad, "as it downloads (%d waits)", t.waits);
+    if (!start)
+        mt_check(t.waits && !t.bad, "as it downloads (%d waits)", t.waits);
     if (drop)
         mt_cmd(h, "loadfile", other, "insert-next", NULL);
     else
@@ -349,7 +359,8 @@ static void follows(mpv_handle *h, const char *mode, const char *dir, const char
         int64_t playing = 0;
         mpv_get_property(h, "playlist-playing-pos", MPV_FORMAT_INT64, &playing);
         mt_check(playing == 1, "while it plays (%lld)", (long long)playing);
-        mt_check(hls ? !twice() : gets() == 1, "asked for once (%d)", gets());
+        if (!start)
+            mt_check(hls ? !twice() : gets() == 1, "asked for once (%d)", gets());
     }
     t_close(h, t.id);
     free(t.ref);
@@ -377,7 +388,8 @@ int main(int argc, char **argv)
         {"wavehls", "hlsaac.m3u8", "hlsaac"},
         {"wavedash", "dashaac.mpd", "dashaac"}, {"wavelost", "hlsaac.m3u8", "hlsaac"},
         {"next", "flac.flac", "flac"}, {"nextaac", "faststart.m4a", "faststart"},
-        {"nexthls", "hlsaac.m3u8", "hlsaac"}, {"nextdrop", "flac.flac", "flac"},
+        {"nexthls", "hlsaac.m3u8", "hlsaac"}, {"nextstart", "flac.flac", "flac"},
+        {"nexthlsstart", "hlsaac.m3u8", "hlsaac"}, {"nextdrop", "flac.flac", "flac"},
         {"nexthlsdrop", "hlsaac.m3u8", "hlsaac"},
         {"norangeaac", "faststart.m4a", "faststart"}, {"measureaac", "aac.m4a", "aac"},
     };
