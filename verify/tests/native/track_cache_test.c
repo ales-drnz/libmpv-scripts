@@ -38,6 +38,13 @@
 //             the same in the middle of a segment, and back to the start: the
 //             server encodes that segment again, from another start. No
 //             sample of the second encode goes after those of the first
+//   next, nextaac, nexthls
+//             the entry that comes next, while the one before plays: from what
+//             the prefetch downloads, on while it begins to play, and the
+//             server is asked once
+//   nextdrop, nexthlsdrop
+//             another entry takes its place, and the prefetch goes: a file is
+//             read on to its end, a stream is "not_kept"
 //   wavehls, wavedash
 //             the waveform and the loudness of the player's own scan: they
 //             are those of the whole, and each segment is asked for once
@@ -289,6 +296,65 @@ static void scanned(mpv_handle *h, const char *dir, const char *name, int lost)
     an_wave_free(&w);
 }
 
+// [mode] on the entry that follows a short one: [file] of the server.
+static void follows(mpv_handle *h, const char *mode, const char *dir, const char *name,
+                    const char *url)
+{
+    char first[1100], other[1100];
+    snprintf(first, sizeof first, "%s/../reader/flac.flac", dir);
+    snprintf(other, sizeof other, "%s/../reader/mp3.mp3", dir);
+    int drop = strstr(mode, "drop") != NULL, hls = !strncmp(name, "hls", 3);
+    mpv_set_property_string(h, "pause", "yes");
+    mt_cmd(h, "loadfile", first, NULL, NULL);
+    mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "the first one loaded");
+    mt_cmd(h, "loadfile", url, "append", NULL);
+    double t0 = mt_now();
+    while (mt_str_is(h, "prefetch-state", "idle") && mt_now() - t0 < mt_ceil(10))
+        usleep(10000);
+    int64_t entry = 0;
+    mpv_get_property(h, "playlist/1/id", MPV_FORMAT_INT64, &entry);
+    struct reply o;
+    int loads = 0;
+    while (o = t_open_entry(h, entry, ""), !strcmp(o.status, "loading") &&
+           mt_now() - t0 < mt_ceil(20)) {
+        loads++;
+        usleep(20000);
+    }
+    mt_check(!strcmp(o.status, "ok"), "opens (%s, %d times loading)", o.status, loads);
+    size_t floats;
+    struct track t = {.h = h, .ref = reference(dir, name, &floats), .id = o.id,
+                      .ch = o.channels ? o.channels : 2};
+    t.total = floats / t.ch;
+    int64_t at = read_on(&t, 0, 60000);
+    mt_check(t.waits && !t.bad, "as it downloads (%d waits)", t.waits);
+    if (drop)
+        mt_cmd(h, "loadfile", other, "insert-next", NULL);
+    else
+        mt_cmd(h, "playlist-next", NULL, NULL, NULL);
+    while (at < t.total && !t.end) {
+        int64_t got = read_on(&t, at, 30011);
+        at += got;
+        if (!got || strcmp(t.status, "ok"))
+            break;
+    }
+    if (drop && hls) {
+        mt_check(!strcmp(t.status, "not_kept") && at < t.total && !t.bad,
+                 "ends with the prefetch (%s, %lld, %d wrong)", t.status, (long long)at, t.bad);
+    } else {
+        mt_check(at == t.total && t.end && !t.bad, "read to %lld of %lld (%s, %d wrong)",
+                 (long long)at, (long long)t.total, t.status, t.bad);
+        any_order(&t);
+    }
+    if (!drop) {
+        int64_t playing = 0;
+        mpv_get_property(h, "playlist-playing-pos", MPV_FORMAT_INT64, &playing);
+        mt_check(playing == 1, "while it plays (%lld)", (long long)playing);
+        mt_check(hls ? !twice() : gets() == 1, "asked for once (%d)", gets());
+    }
+    t_close(h, t.id);
+    free(t.ref);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4) {
@@ -310,6 +376,9 @@ int main(int argc, char **argv)
         {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsrestart", "hlsaac.m3u8", "hlsaac"},
         {"wavehls", "hlsaac.m3u8", "hlsaac"},
         {"wavedash", "dashaac.mpd", "dashaac"}, {"wavelost", "hlsaac.m3u8", "hlsaac"},
+        {"next", "flac.flac", "flac"}, {"nextaac", "faststart.m4a", "faststart"},
+        {"nexthls", "hlsaac.m3u8", "hlsaac"}, {"nextdrop", "flac.flac", "flac"},
+        {"nexthlsdrop", "hlsaac.m3u8", "hlsaac"},
         {"norangeaac", "faststart.m4a", "faststart"}, {"measureaac", "aac.m4a", "aac"},
     };
     const char *file = "flac.flac", *name = "flac";
@@ -321,7 +390,8 @@ int main(int argc, char **argv)
         name = files[i][2];
         whole = strncmp(mode, "measure", 7) && strcmp(mode, "backaac") &&
                 strcmp(mode, "hlsaway") && strcmp(mode, "hlsrestart") &&
-                strncmp(mode, "wave", 4);
+                strncmp(mode, "wave", 4) &&
+                strncmp(mode, "next", 4);
     }
     char url[256];
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s",
@@ -337,7 +407,16 @@ int main(int argc, char **argv)
     }
     if (!strcmp(mode, "drop"))
         mpv_set_option_string(h, "network-hold", "yes");
+    if (!strncmp(mode, "next", 4)) {
+        mpv_set_option_string(h, "prefetch-playlist", "yes");
+        mpv_set_option_string(h, "cache", "yes");
+    }
     mpv_initialize(h);
+    if (!strncmp(mode, "next", 4)) {
+        follows(h, mode, dir, name, url);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
     if (!strncmp(mode, "wave", 4)) {
         an_flag(h, "waveform-enabled", 1);
         an_flag(h, "loudness-scan-enabled", 1);

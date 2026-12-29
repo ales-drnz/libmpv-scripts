@@ -101,7 +101,45 @@ static void entry_options(struct MPContext *mpctx, struct playlist_entry *e,
     talloc_free(conf);
 }
 
-/* The source of an entry that does not play. */
+/* Reads [sh] from the cache of [demuxer], when that can give it. */
+static void cache_source(struct demuxer *demuxer, struct sh_stream *sh,
+                         struct mak_source_spec *from)
+{
+    from->par = mp_codec_params_to_av(sh->codec);
+    from->format = strdup(demuxer->filetype ? demuxer->filetype : "");
+    from->time_base = mp_get_codec_timebase(sh->codec);
+    from->duration = MPMAX(demuxer->duration, 0);
+    if (from->par && from->format)
+        from->cursor = mak_cursor_new(demuxer, sh);
+}
+
+/* Whether [demuxer] has what is never opened twice: a second request would
+ * start the transcode of an adaptive stream again. */
+static bool opens_once(struct demuxer *demuxer)
+{
+    return demuxer->is_network &&
+           (!demuxer->seekable || demuxer->partially_seekable ||
+            mak_scan_adaptive(demuxer->filetype));
+}
+
+/* The one audio stream the prefetch of a file has. With several, which of
+ * them will play is not known yet. */
+static struct sh_stream *only_audio(struct demuxer *demuxer)
+{
+    struct sh_stream *found = NULL;
+    for (int n = 0; n < demux_get_num_stream(demuxer); n++) {
+        struct sh_stream *sh = demux_get_stream(demuxer, n);
+        if (sh->type != STREAM_AUDIO)
+            continue;
+        if (found)
+            return NULL;
+        found = sh;
+    }
+    return found;
+}
+
+/* The source of an entry that does not play: what the prefetch downloads of
+ * it, once that began. */
 static const char *entry_source(struct MPContext *mpctx, uint64_t id,
                                 const char *url, bool exact,
                                 struct mak_reader_source *src)
@@ -123,6 +161,30 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
     };
     if (bstr_startswith0(bstr0(url), "mak-pcm://"))
         return "unseekable";
+    if (mpctx->open_active && mpctx->open_for_prefetch &&
+        mpctx->mak_prefetch_id == id && !mp_cancel_test(mpctx->open_cancel))
+    {
+        if (!atomic_load(&mpctx->open_done))
+            return "loading";
+        struct demuxer *ahead = mpctx->open_res_demuxer;
+        struct sh_stream *sh = ahead && ahead->is_network ? only_audio(ahead)
+                                                          : NULL;
+        if (sh && mak_scan_track_of(ahead, sh, &src->from.track) &&
+            src->from.track.lavf_index >= 0)
+        {
+            cache_source(ahead, sh, &src->from);
+            src->from.unknown = false;
+        }
+        if (ahead && opens_once(ahead)) {
+            if (src->from.cursor) {
+                src->ac3drc = mak_scan_ac3drc(mpctx->global);
+                return NULL;
+            }
+            mak_source_spec_free(&src->from);
+            return "unseekable";
+        }
+        url = mpctx->open_url;
+    }
     if (mak_scan_fd_num(url)) {
 #if MAK_SCAN_FD_IO
         src->from.fd = mak_scan_file_fd(url, NULL, NULL);
@@ -134,23 +196,11 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
     src->from.url = strdup(local ? local : url);
     talloc_free(local);
     if (!src->from.url) {
-        mak_scan_close_fd(src->from.fd);
+        mak_source_spec_free(&src->from);
         return "failed";
     }
     entry_options(mpctx, e, src);
     return NULL;
-}
-
-/* Reads [sh] from the cache of [demuxer], when that can give it. */
-static void cache_source(struct demuxer *demuxer, struct sh_stream *sh,
-                         struct mak_source_spec *from)
-{
-    from->par = mp_codec_params_to_av(sh->codec);
-    from->format = strdup(demuxer->filetype ? demuxer->filetype : "");
-    from->time_base = mp_get_codec_timebase(sh->codec);
-    from->duration = MPMAX(demuxer->duration, 0);
-    if (from->par && from->format)
-        from->cursor = mak_cursor_new(demuxer, sh);
 }
 
 /* What the analysis of the file that plays would open again (mak_scan.c),
@@ -175,12 +225,7 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
     /* The cache gives the packets as lavf read them. */
     if (demuxer->is_network && src->from.track.lavf_index >= 0)
         cache_source(demuxer, track->stream, &src->from);
-    /* What is never opened twice: a second request would start the transcode
-     * of an adaptive stream again. */
-    if (demuxer->is_network &&
-        (!demuxer->seekable || demuxer->partially_seekable ||
-         mak_scan_adaptive(demuxer->filetype)))
-    {
+    if (opens_once(demuxer)) {
         if (src->from.cursor)
             return NULL;
         mak_source_spec_free(&src->from);
