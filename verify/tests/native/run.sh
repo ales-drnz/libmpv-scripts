@@ -169,6 +169,7 @@ CASES=(
   "lib track_cache_test download 100000 hlsaac hlsmp3 hlsfmp4 dashaac dashopus hlsaway wavehls wavedash"
   "lib track_cache_test download 400000 hlsflac"
   "lib track_cache_test download 200000::missing=hlsaac5.ts wavelost"
+  "lib track_cache_test download 100000::restarted hlsrestart"
   "lib track_cache_test download 600000 flac wavpack alac measure bins far away awaymeasure back idle dropped stop"
   "lib track_cache_test download 200000 aac faststart adts opus vorbis measureaac backaac"
   "lib track_cache_test download 100000 mp3"

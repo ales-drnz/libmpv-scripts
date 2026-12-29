@@ -47,6 +47,33 @@ static uint32_t mak_skipped_samples(struct demux_packet *dp, bool end)
     return size >= 10 ? AV_RL32(skip + (end ? 4 : 0)) : 0;
 }
 
+/* FFmpeg opens an HLS stream of AAC before it knows how long a frame is: the
+ * second packet has the time of the first, and those after it are a frame
+ * early too, up to the next time the segment tells. mpv drops from its cache
+ * what has no order in time. */
+static void mak_first_times(struct demux_stream *ds, struct demux_packet *dp)
+{
+    struct mak_early *e = &ds->mak_early;
+    double dts = dp->dts;
+    if (e->packets < 0)
+        return;
+    if (e->packets == 1 && dts == e->dts && e->duration <= 0)
+        e->by = dp->duration;
+    bool early = e->packets ? e->by > 0 && dts <= e->dts + 1.5 * e->duration
+                            : dp->duration <= 0;
+    if (!early || ds->in->low_level_seeks || dts == MP_NOPTS_VALUE ||
+        dp->segmented)
+    {
+        e->packets = -1;
+        return;
+    }
+    e->packets++;
+    e->dts = dts;
+    e->duration = MPMAX(dp->duration, 0);
+    dp->dts += e->by;
+    dp->pts = MP_ADD_PTS(dp->pts, e->by);
+}
+
 /* [dp] enters [q], at its end. */
 static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
                            struct demux_packet *dp)
@@ -314,11 +341,13 @@ bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
     struct demux_internal *in = mak_feed_guard_lock(c->guard);
     if (in) {
         mp_mutex_lock(&in->lock);
-        /* The reader is at a start that was read again. */
-        if (c->at.serial && c->at.serial != c->reach.serial)
-            c->reach = (struct mak_place){0};
-        /* Its packet went, and those after it did not. */
         struct mak_place *p = &c->reach;
+        /* A start that was read again takes the place of one that went. */
+        if ((c->at.serial && c->at.serial != p->serial) ||
+            (p->serial && !mak_find_queue(in, c->index, p->serial) &&
+             mak_first_queue(in, c->index)))
+            *p = (struct mak_place){0};
+        /* Its packet went, and those after it did not. */
         struct demux_queue *q =
             p->serial ? mak_find_queue(in, c->index, p->serial) : NULL;
         if (q && q->head && q->head->cum_pos > p->next_cum &&

@@ -265,6 +265,14 @@ if [[ ! -f "$d/done.segments" ]]; then
   done
   touch "$d/done.segments"
 fi
+# The segments from 4 s on as a server encodes them that starts there: what
+# precedes them does not reach the encoder.
+if [[ ! -f "$d/done.restarted" ]]; then
+  ff -ss 4 -i "$D/reader/long.wav" -c:a aac -b:a 256k -copyts -avoid_negative_ts disabled -f hls -hls_time 2 \
+    -hls_playlist_type vod -start_number 2 -hls_segment_filename "$d/hlsaac%d.b.ts" "$d/restarted.m3u8"
+  rm "$d/restarted.m3u8"
+  touch "$d/done.restarted"
+fi
 
 d="$D/ebu"; mkdir -p "$d"
 # amp <dBFS>: the linear amplitude, as an expression of aevalsrc.

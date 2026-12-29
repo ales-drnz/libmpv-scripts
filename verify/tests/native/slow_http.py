@@ -60,6 +60,9 @@ with Content-Length 0 (a download cut short for good). The options:
                   Content-Length 0 (with resume: 206 with the rest,
                   chunked); a range that starts at or past the end gets 416
   missing=<name>  that file answers 404
+  restarted       a file asked for again is another one, <name>.b.<ext>,
+                  where there is one: the segments of a transcode the server
+                  started again
   s<code>=<name>  that file answers with that status and no body (s403,
                   s500 ...), whether it exists or not
   page=<name>     that file answers 200 with a short text/html page, as a
@@ -115,6 +118,7 @@ CUTFROM = int(OPTS.get('cutfrom', 0))
 REFUSE = int(OPTS['refuse']) if OPTS.get('refuse') else 0
 LIVE_WINDOW = 6
 live_start = 0.0
+asked = set()
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
          '.ts': 'video/mp2t', '.aac': 'audio/aac', '.mp4': 'audio/mp4', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
 cut_done = False
@@ -181,6 +185,10 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         p = os.path.join(ROOT, name)
+        if 'restarted' in OPTS and name in asked and os.path.isfile('.b'.join(os.path.splitext(p))):
+            p = '.b'.join(os.path.splitext(p))
+            sys.stderr.write(f'RESTARTED {name}\n')
+        asked.add(name)
         if name == OPTS.get('missing') or not os.path.isfile(p):
             sys.stderr.write(f'GET {self.path} 404\n')
             self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()

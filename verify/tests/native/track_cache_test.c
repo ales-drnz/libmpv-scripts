@@ -34,6 +34,10 @@
 //             which the server is asked for once
 //   hlsaway   the player seeks past the download: "not_kept" where that
 //             stopped, and what is before it is right
+//   hlsrestart
+//             the same in the middle of a segment, and back to the start: the
+//             server encodes that segment again, from another start. No
+//             sample of the second encode goes after those of the first
 //   wavehls, wavedash
 //             the waveform and the loudness of the player's own scan: they
 //             are those of the whole, and each segment is asked for once
@@ -43,18 +47,22 @@
 
 static const char *log_path;
 
-static int gets(void)
+// The lines of the server's log that start with [what].
+static int logged(const char *what)
 {
     char path[1100], line[256];
     snprintf(path, sizeof path, "%s.http.log", log_path);
     FILE *f = fopen(path, "r");
     int n = 0;
     while (f && fgets(line, sizeof line, f))
-        n += !strncmp(line, "GET ", 4);
+        n += !strncmp(line, what, strlen(what));
     if (f)
         fclose(f);
     return n;
 }
+
+static int gets(void) { return logged("GET "); }
+static int restarted(void) { return logged("RESTARTED "); }
 
 // The files the server was asked for more than once.
 static int twice(void)
@@ -299,7 +307,8 @@ int main(int argc, char **argv)
         {"hlsaac", "hlsaac.m3u8", "hlsaac"}, {"hlsmp3", "hlsmp3.m3u8", "hlsmp3"},
         {"hlsfmp4", "hlsfmp4.m3u8", "hlsfmp4"}, {"hlsflac", "hlsflac.m3u8", "hlsflac"},
         {"dashaac", "dashaac.mpd", "dashaac"}, {"dashopus", "dashopus.mpd", "dashopus"},
-        {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"wavehls", "hlsaac.m3u8", "hlsaac"},
+        {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsrestart", "hlsaac.m3u8", "hlsaac"},
+        {"wavehls", "hlsaac.m3u8", "hlsaac"},
         {"wavedash", "dashaac.mpd", "dashaac"}, {"wavelost", "hlsaac.m3u8", "hlsaac"},
         {"norangeaac", "faststart.m4a", "faststart"}, {"measureaac", "aac.m4a", "aac"},
     };
@@ -311,7 +320,8 @@ int main(int argc, char **argv)
         file = files[i][1];
         name = files[i][2];
         whole = strncmp(mode, "measure", 7) && strcmp(mode, "backaac") &&
-                strcmp(mode, "hlsaway") && strncmp(mode, "wave", 4);
+                strcmp(mode, "hlsaway") && strcmp(mode, "hlsrestart") &&
+                strncmp(mode, "wave", 4);
     }
     char url[256];
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s",
@@ -408,6 +418,36 @@ int main(int argc, char **argv)
         mt_cmd(h, "seek", "0", "absolute", NULL);
         an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
         mt_check(read_on(&t, 0, 20000) == 20000 && !t.bad, "its start still (%s)", t.status);
+        mt_check(logged("GET /hlsaac0.ts") == 1, "which the player had: not asked again");
+    } else if (!strcmp(mode, "hlsrestart")) {
+        struct reply g;
+        double t0 = mt_now();
+        do {
+            usleep(20000);
+            g = t_growth(h, t.id);
+        } while (g.samples < 7 * 44100 && mt_now() - t0 < mt_ceil(20));
+        mt_cmd(h, "seek", "20", "absolute", NULL);
+        an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
+        mt_cmd(h, "seek", "0", "absolute", NULL);
+        an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
+        // Until the player has it all: the two downloads are one range.
+        for (t0 = mt_now(); mt_now() - t0 < mt_ceil(30); usleep(50000)) {
+            double to = 0;
+            mpv_get_property(h, "demuxer-cache-time", MPV_FORMAT_DOUBLE, &to);
+            if (to > 23.5)
+                break;
+        }
+        mt_check(restarted() > 0, "the server encoded %d segments again", restarted());
+        int64_t got = 0;
+        do
+            got += read_on(&t, got, 30011);
+        while (got < t.total && !t.end && !strcmp(t.status, "ok"));
+        mt_check(!strcmp(t.status, "not_kept") && got > 7 * 44100 - 5000 && got < t.total && !t.bad,
+                 "ends where the first encode did (%s, %lld, %d wrong)", t.status,
+                 (long long)got, t.bad);
+        g = t_growth(h, t.id);
+        mt_check(!g.growing && g.samples <= got, "and says so: %lld, growing %d",
+                 (long long)g.samples, g.growing);
     } else if (!strncmp(mode, "back", 4)) {
         mt_cmd(h, "seek", "20", "absolute", NULL);
         an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);

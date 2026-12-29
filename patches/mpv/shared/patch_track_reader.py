@@ -155,6 +155,11 @@ STREAM_FIELDS = STREAM_FIELD + f"""
         int64_t pos;
         uint32_t skip;
     }} mak_start;
+    // The packet before, while mak_first_times is at work.
+    struct mak_early {{
+        int packets;            // -1: done
+        double dts, duration, by;
+    }} mak_early;
 """
 
 REFRESH = '        ds->back_seek_pos = ref_pts;\n    // Avoid refresh seek'
@@ -202,10 +207,13 @@ static void mak_run_seek(struct demux_internal *in);
 static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
                            struct demux_packet *dp);
 static void mak_run_clear(struct demux_queue *q);
+static void mak_first_times(struct demux_stream *ds, struct demux_packet *dp);
 static void mak_queues_end(struct demux_internal *in);
 """
 
 CLEAR = '    queue->is_eof = false;\n    queue->is_bof = false;\n}\n'
+
+ADD = '    double ts = dp->dts == MP_NOPTS_VALUE ? dp->pts : dp->dts;\n    if (dp->segmented)\n        ts = MP_PTS_MIN(ts, dp->end);\n\n    if (ts != MP_NOPTS_VALUE)\n        in->demux_ts = ts;\n'
 
 APPEND = '        queue->head = queue->tail = dp;\n    }\n'
 
@@ -233,6 +241,7 @@ DEMUX = [
     ('demux_internal fields', INTERNAL_FIELD, INTERNAL_FIELDS),
     ('prototypes', PROTO, PROTOS),
     ('clear_queue', CLEAR, CLEAR[:-2] + '    mak_run_clear(queue);\n}\n'),
+    ('add_packet_locked times', ADD, '    mak_first_times(ds, dp);\n' + ADD),
     ('add_packet_locked', APPEND,
      APPEND + '    mak_run_packet(in, queue, dp);\n'),
     ('attempt_range_joining', JOIN,
