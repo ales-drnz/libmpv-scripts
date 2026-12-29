@@ -70,8 +70,9 @@ static inline double mak_scan_axis_secs(int64_t samples, int rate)
  *     axis is [duration_secs] when mpv knows it, [duration_hint] seconds
  *     otherwise. Grown from playback on that axis when the cache cannot be
  *     fed.
- *   - **network + adaptive** ([format_name] hls/dash/applehttp) OR
- *     **network + non-seekable**: arm PROGRESSIVE ([duration_secs] > 0) or
+ *   - **HTTP + adaptive** ([format_name] hls/dash/applehttp) with
+ *     [duration_secs] > 0: the same, on the length of the playlist.
+ *   - **the rest of network + adaptive** OR **network + non-seekable**: arm PROGRESSIVE ([duration_secs] > 0) or
  *     ROLLING (unknown) DIRECTLY — grown from playback by the af-tap, NO
  *     second open of [url].
  *   - **everything else** (local file, or a seekable HTTP byte-range part —
@@ -149,6 +150,9 @@ float mak_scan_ac3drc(struct mpv_global *global);
  * Core thread. */
 bool mak_scan_track_of(struct demuxer *demuxer, struct sh_stream *audio,
                        struct mak_scan_track *t);
+
+/* Whether [format], the name of a lavf demuxer, is HLS or DASH. */
+bool mak_scan_adaptive(const char *format);
 
 /* Re-open [url] for [an] with the coordinator, as mak_scan_start
  * does for a source it does not feed from the cache. For the cache-fed engine

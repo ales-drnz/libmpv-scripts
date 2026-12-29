@@ -105,6 +105,7 @@ struct feed_dec {
     bool pos_init;     /* a frame was seen */
     bool anchored;     /* a frame was placed: the next go right after */
     int64_t emitted;   /* sequential source sample of the next frame */
+    int64_t left_out;  /* samples of the axis no frame had */
     int64_t first_pos; /* where the first frame was placed */
     double pkt_end;    /* where the last packet ended (NOPTS: unknown) */
     int64_t byte_end;  /* the file byte after the last packet (-1: unknown) */
@@ -211,6 +212,15 @@ static bool fold_frame(struct feed_dec *d, struct feed_args *a, AVFrame *f)
         frame_pos = a->total_samples;
     int64_t pos = d->anchored ? d->emitted
         : (frame_pos > 0 ? frame_pos : 0);
+#if MAK_FEED_LOUDNESS
+    int64_t loud_pos = pos - d->left_out;
+#endif
+    /* FFmpeg leaves some samples out at each segment of a DASH stream: a few
+     * milliseconds, which add up. */
+    if (a->hinted && frame_pos - pos > a->rate / 100) {
+        d->left_out += frame_pos - pos;
+        pos = frame_pos;
+    }
 
 #if MAK_FEED_LOUDNESS
     {
@@ -222,7 +232,7 @@ static bool fold_frame(struct feed_dec *d, struct feed_args *a, AVFrame *f)
         }
         loud_begin(d, f, a->par, a->total_samples, !a->hinted);
         if (d->loud)
-            mak_loud_worker_feed(d->loud, f, pos);
+            mak_loud_worker_feed(d->loud, f, loud_pos);
     }
 #endif
 

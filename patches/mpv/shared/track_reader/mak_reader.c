@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V3 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V4 ─── exact reads of the samples of a track.
  * See mak_reader.h. */
 #include "audio/mak_reader.h"
 
@@ -72,6 +72,9 @@ struct mak_reader {
     struct mak_loud_worker *meter;
 #endif
     struct mak_loud loud;
+
+    struct mak_reader_info info;   /* from the open */
+    _Atomic int64_t total;         /* of the track, 0 before its end */
 };
 
 /* ─── lifetime ───────────────────────────────────────────────────── */
@@ -256,7 +259,7 @@ static bool place_frame(struct mak_reader *r, int64_t *first)
 
 /* Decodes the next frame into the buffer. At the end of the audio [ended] is
  * set and the buffer is empty. */
-static enum mak_read_result next_frame(struct mak_reader *r)
+static enum mak_read_result decode_frame(struct mak_reader *r)
 {
     r->buf_n = 0;
     while (!r->ended) {
@@ -306,7 +309,26 @@ static enum mak_read_result next_frame(struct mak_reader *r)
             r->broken = true;
         av_packet_unref(r->pkt);
     }
+    if (r->next > 0)
+        atomic_store(&r->total, r->next);
     return MAK_READ_OK;
+}
+
+static enum mak_read_result go_to(struct mak_reader *r, int64_t first);
+
+/* decode_frame, which goes on in the file from the sample it is at when the
+ * cache of the player has no more. */
+static enum mak_read_result next_frame(struct mak_reader *r)
+{
+    int64_t at = r->next;
+    enum mak_read_result res = decode_frame(r);
+    if (res != MAK_READ_MOVED || at < 0)
+        return res;
+    res = go_to(r, at);
+    /* The frames before it, the one of a seek first. */
+    while (res == MAK_READ_OK && !r->ended && r->buf_first + r->buf_n <= at)
+        res = decode_frame(r);
+    return res;
 }
 
 /* ─── reads ──────────────────────────────────────────────────────── */
@@ -322,31 +344,7 @@ static void store_bin(struct mak_range *bin, int channels, int64_t samples,
     mak_range_clear(bin, channels);
 }
 
-enum mak_read_result mak_reader_open(struct mak_reader *r,
-                                     struct mp_cancel *cancel)
-{
-    r->cancel = cancel;
-    r->pkt = av_packet_alloc();
-    r->frame = av_frame_alloc();
-    enum mak_read_result res = !r->pkt || !r->frame ? MAK_READ_FAILED
-        : open_source(r);
-    if (res == MAK_READ_OK)
-        res = next_frame(r);
-    if (res == MAK_READ_OK && !r->buf_n)
-        res = MAK_READ_FAILED;   /* no audio in it */
-    if (res == MAK_READ_OK)
-        r->preroll = preroll_of(r);
-    r->cancel = NULL;
-    if (res != MAK_READ_OK) {
-        /* Here and not with the last reference, which goes with the core
-         * locked: an SMB server that does not answer holds its close. */
-        r->failed = true;
-        close_source(r);
-    }
-    return res;
-}
-
-struct mak_reader_info mak_reader_info(struct mak_reader *r)
+static struct mak_reader_info read_info(struct mak_reader *r)
 {
     /* As demux_lavf.c takes it. */
     struct mak_source_info info = mak_source_info(r->from);
@@ -360,27 +358,89 @@ struct mak_reader_info mak_reader_info(struct mak_reader *r)
     };
 }
 
+enum mak_read_result mak_reader_open(struct mak_reader *r,
+                                     struct mp_cancel *cancel)
+{
+    r->cancel = cancel;
+    r->pkt = av_packet_alloc();
+    r->frame = av_frame_alloc();
+    enum mak_read_result res = !r->pkt || !r->frame ? MAK_READ_FAILED
+        : open_source(r);
+    if (res == MAK_READ_OK)
+        res = next_frame(r);
+    /* The player opened it, and its first packets are on their way. */
+    while (res == MAK_READ_PENDING && !stopped(r)) {
+        mp_cancel_wait(cancel, 0.02);
+        res = next_frame(r);
+    }
+    if (res == MAK_READ_OK && !r->buf_n)
+        res = MAK_READ_FAILED;   /* no audio in it */
+    if (res == MAK_READ_OK) {
+        r->preroll = preroll_of(r);
+        r->info = read_info(r);
+    }
+    r->cancel = NULL;
+    if (res != MAK_READ_OK) {
+        /* Here and not with the last reference, which goes with the core
+         * locked: an SMB server that does not answer holds its close. */
+        r->failed = true;
+        close_source(r);
+    }
+    return res;
+}
+
+struct mak_reader_info mak_reader_info(struct mak_reader *r)
+{
+    return r->info;
+}
+
+bool mak_reader_growth(struct mak_reader *r, int64_t *samples)
+{
+    struct mak_source_reach reach;
+    /* Counted by a decode to the end. */
+    *samples = atomic_load(&r->total);
+    if (*samples)
+        return false;
+    if (!mak_source_reach(r->from, &reach)) {
+        *samples = llround(r->info.duration * r->rate);
+        return false;
+    }
+    *samples = MPMAX(llround(reach.end * r->rate) - reach.skip - r->origin, 0);
+    return reach.growing;
+}
+
 /* Seeks so that decoding on reaches [first] with the values it has in a
  * decode from the start. A seek that fails or lands late is tried again
  * further back, down to the start. */
 static enum mak_read_result seek_before(struct mak_reader *r, int64_t first)
 {
-    AVRational tb = mak_source_info(r->from).time_base;
-    for (int64_t back = r->preroll; first - back > 0; back = back * 4 + r->rate) {
+    int64_t back = r->preroll;
+    while (first - back > 0) {
+        AVRational tb = mak_source_info(r->from).time_base;
         int64_t ts = av_rescale_q_rnd(first - back + r->origin,
                                       (AVRational){1, r->rate}, tb,
                                       AV_ROUND_DOWN);
-        if (mak_source_seek(r->from, ts)) {
+        bool found;
+        enum mak_read_result res = mak_source_seek(r->from, ts, &found);
+        if (found) {
             avcodec_flush_buffers(r->dec);
             forget_position(r, -1);
-            enum mak_read_result res = next_frame(r);
-            if (res == MAK_READ_CANCELLED)
+            res = decode_frame(r);
+            if (res == MAK_READ_CANCELLED || res == MAK_READ_PENDING)
                 return res;
             if (res == MAK_READ_OK && r->buf_n && r->buf_first <= first - back)
                 return MAK_READ_OK;
         }
         if (stopped(r))
             return MAK_READ_CANCELLED;
+        /* From the cache to the file: the same seek, there. */
+        if (res == MAK_READ_MOVED) {
+            res = open_source(r);
+            if (res != MAK_READ_OK)
+                return res;
+            continue;
+        }
+        back = back * 4 + r->rate;
     }
     return open_source(r);
 }
@@ -388,7 +448,7 @@ static enum mak_read_result seek_before(struct mak_reader *r, int64_t first)
 /* Brings the decoder to where decoding on reaches [first]. */
 static enum mak_read_result go_to(struct mak_reader *r, int64_t first)
 {
-    if (!r->dec) {
+    if (!r->dec || !mak_source_is_open(r->from)) {
         enum mak_read_result res = open_source(r);
         if (res != MAK_READ_OK)
             return res;
@@ -440,8 +500,9 @@ enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
     enum mak_read_result after = res;
     while (after == MAK_READ_OK && !r->ended && r->buf_first + r->buf_n <= at)
         after = next_frame(r);
-    /* Where it stopped is not known: the next read starts again. */
-    if (after != MAK_READ_OK)
+    /* Where it stopped is not known: the next read starts again. One that is
+     * short of the download goes on from there. */
+    if (after != MAK_READ_OK && after != MAK_READ_PENDING)
         forget_position(r, -1);
     *got = at - first;
     *end = after == MAK_READ_OK && r->ended && r->buf_first + r->buf_n <= at;
@@ -489,7 +550,7 @@ enum mak_read_result mak_reader_bins(struct mak_reader *r, int64_t first,
         store_bin(bin, ch, rest, *got, min, max, rms);
         ++*got;
     }
-    if (res != MAK_READ_OK)
+    if (res != MAK_READ_OK && res != MAK_READ_PENDING)
         forget_position(r, -1);
     free(bin);
     r->cancel = NULL;
@@ -569,7 +630,9 @@ enum mak_read_result mak_reader_measure(struct mak_reader *r, int64_t until,
     int64_t deadline = mp_time_ns() + (int64_t)(secs * 1e9);
     while (res == MAK_READ_OK && !r->levels->ended) {
         if (r->buf_n) {
-            if (!measure_frame(r))
+            /* From the cache to the file, between two frames of the same
+             * track: another one starts elsewhere. */
+            if (r->buf_first < r->levels->total || !measure_frame(r))
                 res = MAK_READ_FAILED;
             r->buf_n = 0;
         } else if (r->ended) {
@@ -585,7 +648,7 @@ enum mak_read_result mak_reader_measure(struct mak_reader *r, int64_t until,
     }
     /* A measure with a part missing is none, and the frame an abort cut may
      * be lost: this reader measures no more. */
-    if (res != MAK_READ_OK)
+    if (res != MAK_READ_OK && res != MAK_READ_PENDING)
         r->spent = true;
     r->cancel = NULL;
     return res;

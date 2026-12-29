@@ -111,8 +111,12 @@ has to care which path produced the envelope:
     stops before the end, a timeline), the analysis goes to the
     single-worker re-open above, so the result is never partial.
 
-  * **Adaptive / live source** (DASH/HLS — a Plex/Jellyfin transcode —
-    or any non-seekable stream): PROGRESSIVE. The bulk path is invalid
+  * **HLS and DASH over HTTP, with a length**: decoded from the cache like
+    the HTTP file above, and never re-opened, as with a hint (below). A
+    segment that was lost leaves the scan incomplete.
+
+  * **Live or non-seekable source, and DASH/HLS the cache cannot give
+    whole**: PROGRESSIVE. The bulk path is invalid
     (no complete file to seek). Detected from the libav demuxer NAME
     (DASH/HLS report "seekable" within segments, so the name is the
     reliable discriminator) plus `AVFMTCTX_UNSEEKABLE` / a non-seekable
@@ -523,8 +527,10 @@ DEMUX_EDITS = [
      '        if (ds->in->mak_feed && !demux_cancel_test(ds->in->d_thread) &&\n'
      '            ds->index == mak_demux_feed_stream(ds->in->mak_feed)) {\n'
      '#ifdef MAK_DEMUX_READ_ERROR\n'
+     '            /* A lost segment is a hole: it is no whole stream either. */\n'
      '            mak_demux_feed_replay_state(ds->in->mak_feed)->read_error =\n'
-     '                ds->in->mak_read_error;\n'
+     '                ds->in->mak_read_error ||\n'
+     '                ds->in->d_thread->mak_skipped_segments > 0;\n'
      '#endif\n'
      '            mak_demux_feed_mark(ds->in->mak_feed, MAK_FEED_EOF);\n'
      '        }\n'),

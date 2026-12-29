@@ -59,14 +59,15 @@
 //             2, and short.flac loads.
 //   content   a 404 (s404 of slow_http.py), then short.flac: the content
 //             moves on, short.flac loads.
-//   seekfail  n.wav from a server that drops every request past its start
-//             (seekfail of slow_http.py) while the first response goes
-//             on: the seek of the WAV demuxer back to its data fails, which
-//             FFmpeg does not check (wavdec.c), and the stream must not
-//             read on from where the old connection stands. The file waits
-//             at its start (network-held yes, no END_FILE, time-pos never
-//             past 0.5 s); after /up a seek to 0 plays it from its start to
-//             its end (eof, no read error, past 5.5 s).
+//   seekfail  n.wav at 300 KB/s from a server that drops every request
+//             past its start (seekfail of slow_http.py), sought from 2 s
+//             back to 0 while the first response goes on, with no packet
+//             kept behind: the seek of the WAV demuxer to its data fails,
+//             and the stream must not read on from where the old
+//             connection stands. The file waits at its start (network-held
+//             yes, no END_FILE, time-pos never past 0.5 s); after /up a
+//             seek to 0 plays it from its start to its end (eof, no read
+//             error, past 5.5 s).
 //   seekmp4   na.m4a from the same server at 100 KB/s, sought to 57 s, far
 //             past what was read, while the first response goes on: the MP4
 //             demuxer seeks inside its read, and answers a seek that failed
@@ -470,6 +471,8 @@ int main(int argc, char **argv)
     mpv_set_option_string(h, "network-timeout", "5");
     if (m_loop)
         mpv_set_option_string(h, "loop-file", "inf");
+    if (m_seekfail)
+        mpv_set_option_string(h, "demuxer-max-back-bytes", "0");
     if (m_prev) // short.flac would end before the playlist-prev
         mpv_set_option_string(h, "pause", "yes");
     mpv_initialize(h);
@@ -822,7 +825,12 @@ int main(int argc, char **argv)
     }
 
     if (m_seekfail) {
-        double max_pos = 0;
+        double max_pos = 0, at = 0;
+        mt_wait_until(10, mt_double(h, "time-pos", &at) >= 0 && at > 2, pump(h, 20, &s));
+        mt_check(at > 2 && !s.ends, "plays past 2 s (%.3f)", at);
+        mt_cmd(h, "seek", "0", "absolute", NULL);
+        mt_wait_until(5, s.held_seen || (mt_double(h, "time-pos", &at) >= 0 && at < 1),
+                      pump(h, 20, &s));
         for (double until = mt_now() + 10; mt_now() < until && !s.held_seen && !s.ends;) {
             pump(h, 20, &s);
             double pos = -1;

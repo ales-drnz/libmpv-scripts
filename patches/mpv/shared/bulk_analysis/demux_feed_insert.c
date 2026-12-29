@@ -66,7 +66,9 @@ struct mak_demux_feed *mak_demux_feed_attach(struct demuxer *demuxer,
     r->bof = q->head && q->is_bof;
     r->stream_size = in->stream_size > 0 ? in->stream_size : -1;
 #ifdef MAK_DEMUX_READ_ERROR
-    r->read_error = in->mak_read_error;  /* the reading may be over already */
+    /* The reading may be over already. */
+    r->read_error = in->mak_read_error ||
+                    in->d_thread->mak_skipped_segments > 0;
 #endif
     mak_demux_feed_continue(f, q, r->active);
 

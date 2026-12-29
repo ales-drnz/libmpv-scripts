@@ -57,7 +57,8 @@ EXPECTED_FORMATS=(
 #   network_hold      : network-hold, network-held, network-unresolved,
 #                       demuxer-read-retry, demuxer-read-cause,
 #                       demuxer-retry-after
-#   track_reader     : mak-track-open, mak-track-measure (commands)
+#   track_reader      : mak-track-open, mak-track-measure, mak-track-growth
+#                       (commands)
 #   source_live      : source-live
 # open_error adds no property; network_hold, which builds only with it,
 # stands for it here.
@@ -76,7 +77,7 @@ MPV_PATCHED_PROPS=(
   keep-open-parked
   network-hold network-held network-unresolved demuxer-read-retry
   demuxer-read-cause demuxer-retry-after
-  source-live mak-track-open mak-track-measure
+  source-live mak-track-open mak-track-measure mak-track-growth
 )
 
 # mak_frag_editlist is the option patch_ffmpeg_advanced_editlist.py adds to

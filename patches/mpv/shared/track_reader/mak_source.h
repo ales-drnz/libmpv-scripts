@@ -1,4 +1,8 @@
-/* MAK_TRACK_READER_PATCH_V3 ─── where a reader takes the packets of a track.
+/* MAK_TRACK_READER_PATCH_V4 ─── where a reader takes the packets of a track.
+ *
+ * It is the cache of the player's demuxer (demux/mak_cursor.h), while the
+ * download goes on from the start, and the file opened again when that does
+ * not have the packets: both give the same ones, in the same order.
  *
  * The packets come in the order of the track, from its start, or from where
  * a seek lands. The source knows nothing of samples: mak_reader.c decodes
@@ -23,12 +27,27 @@ enum mak_read_result {
     MAK_READ_OK,
     MAK_READ_CANCELLED,   /* its command was aborted, or the reader closed */
     MAK_READ_FAILED,      /* the source cannot be opened or read */
-    MAK_READ_UNSEEKABLE,  /* a live or adaptive source, never opened twice */
+    MAK_READ_UNSEEKABLE,  /* a live source, or a stream that is not in the cache */
     MAK_READ_MISUSED,     /* a read of a reader that measures */
+    MAK_READ_PENDING,     /* the player did not download it yet: nothing is
+                           * lost, and the same call goes on later */
+    MAK_READ_NOT_KEPT,    /* the cache of the player does not have it, and
+                           * the source is never opened twice */
+    MAK_READ_MOVED,       /* the source is the file from here on: see
+                           * mak_source_next */
 };
 
-/* What a source opens. It owns [url], [fd] and [net_opts]. */
+/* What a source reads: the cache of the player, the file opened again, or the
+ * one and then the other. It owns every pointer
+ * and [fd]. */
 struct mak_source_spec {
+    /* The cache, or NULL, and what its demuxer says of the track. */
+    struct mak_cursor        *cursor;
+    struct AVCodecParameters *par;
+    AVRational                time_base;
+    char                     *format;     /* malloc'ed */
+    double                    duration;
+    /* The file: NULL for a stream, which is read from the cache alone. */
     char                 *url;       /* malloc'ed */
     int                   fd;        /* a duplicate for fd://N, or -1 */
     struct AVDictionary  *net_opts;
@@ -66,11 +85,25 @@ void mak_source_close(struct mak_source *s);
 bool mak_source_is_open(struct mak_source *s);
 struct mak_source_info mak_source_info(struct mak_source *s);
 
-/* The next packet of the track into [pkt], or [end] after the last one. */
+/* The next packet of the track into [pkt], or [end] after the last one.
+ * MAK_READ_MOVED when the cache has it no more and the file does: the source
+ * is closed, and opens the file from then on. */
 enum mak_read_result mak_source_next(struct mak_source *s, AVPacket *pkt,
                                      bool *end);
 /* The next packet is one at [ts], in the time base of the track, or before.
- * False when it does not seek. */
-bool mak_source_seek(struct mak_source *s, int64_t ts);
+ * [found] false when it does not seek there. MAK_READ_MOVED as above. */
+enum mak_read_result mak_source_seek(struct mak_source *s, int64_t ts,
+                                     bool *found);
+
+/* What can be read without a wait, from any thread: up to the timestamp [end]
+ * in seconds, which is that of the end of the track with [ended]. False for a
+ * file, and before the first packet. */
+struct mak_source_reach {
+    double end;
+    int    skip;      /* the samples before [end] that are no audio */
+    bool   ended;     /* the end of the track is there */
+    bool   growing;   /* more comes */
+};
+bool mak_source_reach(struct mak_source *s, struct mak_source_reach *reach);
 
 #endif

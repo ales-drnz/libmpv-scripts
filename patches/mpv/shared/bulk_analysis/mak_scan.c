@@ -99,6 +99,12 @@ void mak_scan_file_closed(struct mpv_global *global, struct demuxer *demuxer)
 
 /* ─── public entry point ─────────────────────────────────────────── */
 
+bool mak_scan_adaptive(const char *format)
+{
+    return format && (strstr(format, "dash") || strstr(format, "hls") ||
+                      strstr(format, "applehttp"));
+}
+
 bool mak_scan_track_of(struct demuxer *demuxer, struct sh_stream *audio,
                        struct mak_scan_track *t)
 {
@@ -345,9 +351,7 @@ static void scan_start(const char *url, double duration_secs,
      * the lavf NAME, not is_network alone: a seekable network DIRECT-PLAY file
      * ("flac"/"mov"…) must still bulk-decode, so it falls through below. */
     const char *fn = format_name ? format_name : "";
-    bool name_adaptive = strstr(fn, "dash") ||
-                         strstr(fn, "hls")  ||
-                         strstr(fn, "applehttp");
+    bool name_adaptive = mak_scan_adaptive(fn);
     const char *sep = strstr(url, "://");
     bool is_http = is_network && sep && (mak_scan_scheme_is(url, sep, "http") ||
                                          mak_scan_scheme_is(url, sep, "https"));
@@ -368,10 +372,15 @@ static void scan_start(const char *url, double duration_secs,
      * the server guessed, as Subsonic's estimateContentLength does): it
      * can be far off, and a short one cut the waveform. [seekable] is
      * the stream's own: a stream that only seeks with force-seekable
-     * still takes this branch. */
-    if (is_http && !name_adaptive && !seekable && duration_hint > 0) {
+     * still takes this branch.
+     *
+     * HLS and DASH with a length go the same way: the segments are those the
+     * player downloads, and none is asked twice. */
+    if (is_http && (name_adaptive ? axis_secs > 0
+                                  : !seekable && duration_hint > 0)) {
         bool estimated = demuxer && demuxer->mak_duration_estimated;
-        double axis = axis_secs > 0 && !estimated ? axis_secs : duration_hint;
+        double axis = axis_secs > 0 && (name_adaptive || !estimated)
+            ? axis_secs : duration_hint;
         if (!mak_feed_start(an, demuxer, audio, axis, true, url,
                             &track, global, log))
             mak_waveform_arm_progressive(an, axis);

@@ -13,6 +13,10 @@ measures is in audio/mak_levels.h. It opens the source as the analysis
 does, with the functions of patch_bulk_analysis.py, which must run first:
 this patch is part of it, without a switch of its own.
 
+A file or a stream that the player downloads is read from the cache of its
+demuxer, while it downloads (demux/mak_cursor.h): the packets the player reads
+are the samples it plays, and the server sees one download.
+
 The end of the file closes the readers of its entry: a read in progress stops
 at its next packet, and answers "closed".
 
@@ -24,6 +28,8 @@ they had before it.
 Files touched
 =============
 
+    demux/mak_cursor.h                NEW, on functions of demux/demux.c
+    demux/demux.c, packet.h           the stretch each packet belongs to
     audio/mak_reader.h/.c             NEW
     audio/mak_source.h/.c             NEW
     audio/mak_levels.h/.c             NEW
@@ -47,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_TRACK_READER_PATCH_V3'
+MARKER = 'MAK_TRACK_READER_PATCH_V4'
 
 # After the first command: the comparison with the release before splits the
 # list at its commas, and the first one starts it.
@@ -92,6 +98,7 @@ COMMANDS = f"""
         .spawn_thread = true,
         .can_abort = true,
     }},
+    {{ "mak-track-growth", cmd_mak_track_growth, {{ {{"id", OPT_INT64(v.i64)}} }} }},
     {{ "mak-track-close", cmd_mak_track_close, {{ {{"id", OPT_INT64(v.i64)}} }} }},
 """
 
@@ -125,6 +132,119 @@ void mak_config_copy_base(struct m_config *dst, struct m_config *src)
 
 """
 
+PACKET_FIELD = '    struct demux_packet *next;\n'
+
+QUEUE_FIELD = '    bool is_eof;            // received true EOF here\n'
+
+QUEUE_FIELDS = QUEUE_FIELD + f"""
+    // {MARKER}: mak_serial, new each time the queue is emptied; mak_first,
+    // the stretch it begins with, -1 before the first packet; mak_start and
+    // mak_end, the track starts and ends here, with nothing missing since the last packet.
+    uint64_t mak_serial;
+    int mak_first;
+    bool mak_start, mak_end;
+"""
+
+STREAM_FIELD = '    struct demux_queue *queue;\n'
+
+STREAM_FIELDS = STREAM_FIELD + f"""
+    // {MARKER}: the first packet the stream gave when it opened.
+    struct mak_first_packet {{
+        bool known;
+        double pts, dts;
+        int64_t pos;
+        uint32_t skip;
+    }} mak_start;
+"""
+
+REFRESH = '        ds->back_seek_pos = ref_pts;\n    // Avoid refresh seek'
+
+REFRESHED = f"""        ds->back_seek_pos = ref_pts;
+    if (mak_at_start(in, ref_pts)) // {MARKER}
+        return;
+    // Avoid refresh seek"""
+
+QUEUE = 'static bool queue_seek(struct demux_internal *in, double seek_pts, int flags,\n                       bool clear_back_state)\n{\n'
+
+QUEUED = f"""// {MARKER}: whether [pts] is where a file that nothing was read from yet
+// stands. A seek there can land after the first packet (an MP4 leaves out the
+// one before time 0, an MP3 of 8 kHz a frame), which the decoder needs, and on
+// the network it asks the server again.
+static bool mak_at_start(struct demux_internal *in, double pts)
+{{
+    return in->after_seek_to_start && !in->seeking && !in->low_level_seeks &&
+           pts != MP_NOPTS_VALUE && pts <= in->d_thread->start_time;
+}}
+
+""" + QUEUE
+
+FRESH = '    } else {\n        switch_to_fresh_cache_range(in);\n'
+
+FRESHER = f"""    }} else if (!set_backwards && !(flags & (SEEK_FACTOR | SEEK_FORWARD)) &&
+               mak_at_start(in, seek_pts)) {{
+        // {MARKER}: there already.
+""" + FRESH
+
+INTERNAL_FIELD = '    struct mak_feed_guard *mak_guard;\n'
+
+INTERNAL_FIELDS = INTERNAL_FIELD + f"""
+    // {MARKER}: the stretches of packets that follow each other (cursors,
+    // below). mak_idle: the reading stopped, ahead of the playback.
+    int mak_run, mak_run_first, mak_run_latest;
+    uint64_t mak_serials;
+    bool mak_idle;
+"""
+
+PROTO = 'static void add_packet_locked(struct sh_stream *stream, demux_packet_t *dp);\n'
+
+PROTOS = PROTO + f"""// {MARKER}
+static void mak_run_seek(struct demux_internal *in);
+static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
+                           struct demux_packet *dp);
+static void mak_run_clear(struct demux_queue *q);
+static void mak_queues_end(struct demux_internal *in);
+"""
+
+CLEAR = '    queue->is_eof = false;\n    queue->is_bof = false;\n}\n'
+
+APPEND = '        queue->head = queue->tail = dp;\n    }\n'
+
+JOIN = '            q1->tail = q2->tail;\n'
+
+FULL = '    if (total_fw_bytes >= in->max_bytes) {\n'
+
+AHEAD = '    if (!read_more && !prefetch_more && !refresh_more) {\n'
+
+READ = '    in->nav_pump = false;\n    in->after_seek = false;\n'
+
+END = '                mark_stream_eof(in->streams[n]->ds);\n'
+
+SEEK = '    int flags = in->seek_flags;\n    double pts = in->seek_pts;\n'
+
+DEMUX = [
+    ('includes', '#include "mak_demux_feed.h"\n',
+     '#include "mak_demux_feed.h"\n#include "mak_cursor.h"\n'
+     '#include <libavcodec/packet.h>\n#include <libavutil/intreadwrite.h>\n'),
+    ('demux_queue fields', QUEUE_FIELD, QUEUE_FIELDS),
+    ('demux_stream field', STREAM_FIELD, STREAM_FIELDS),
+    ('refresh_track', REFRESH, REFRESHED),
+    ('queue_seek', QUEUE, QUEUED),
+    ('queue_seek at the start', FRESH, FRESHER),
+    ('demux_internal fields', INTERNAL_FIELD, INTERNAL_FIELDS),
+    ('prototypes', PROTO, PROTOS),
+    ('clear_queue', CLEAR, CLEAR[:-2] + '    mak_run_clear(queue);\n}\n'),
+    ('add_packet_locked', APPEND,
+     APPEND + '    mak_run_packet(in, queue, dp);\n'),
+    ('attempt_range_joining', JOIN,
+     JOIN + '            q1->mak_end = q2->mak_end;\n'),
+    ('read_packet cache full', FULL, FULL + '        in->mak_idle = true;\n'),
+    ('read_packet read-ahead reached', AHEAD,
+     AHEAD + '        in->mak_idle = true;\n'),
+    ('read_packet read', READ, READ + '    in->mak_idle = false;\n'),
+    ('read_packet end', END, END + '            mak_queues_end(in);\n'),
+    ('execute_seek', SEEK, SEEK + '    mak_run_seek(in);\n'),
+]
+
 RELEASE = '    mak_scan_core_release(mpctx->global->mak_core);'
 
 CLOSE = '    mak_scan_file_closed(mpctx->global, mpctx->demuxer);\n'
@@ -134,10 +254,20 @@ def apply(p):
     for name in ('mak_reader.h', 'mak_reader.c', 'mak_source.h',
                  'mak_source.c', 'mak_levels.h', 'mak_levels.c'):
         p.new_file(f'audio/{name}', p.asset(f'track_reader/{name}'))
+    p.new_file('demux/mak_cursor.h', p.asset('track_reader/mak_cursor.h'))
+    p.edits('demux/packet.h', [
+        ('demux_packet field', PACKET_FIELD,
+         PACKET_FIELD + f'    int mak_run;      // {MARKER}: demux.c internal\n'),
+    ])
+    if p.edits('demux/demux.c', DEMUX):
+        p.write('demux/demux.c', p.text('demux/demux.c').rstrip('\n') + '\n'
+                + p.asset('track_reader/cursor_insert.c'))
     seam.headers(p, (
         f'/* {MARKER} */\n'
         '#include "audio/mak_reader.h"\n'
         '#include "audio/mak_scan_internal.h"\n'
+        '#include "common/av_common.h"\n'
+        '#include "demux/mak_cursor.h"\n'
         '#include "misc/node.h"\n'))
     seam.getters(p, p.asset('track_reader/track_command_insert.c'))
     p.edits('player/command.c', [

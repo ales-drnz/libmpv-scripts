@@ -1,9 +1,10 @@
-/* MAK_TRACK_READER_PATCH_V3 ─── the commands that read and measure a track,
+/* MAK_TRACK_READER_PATCH_V4 ─── the commands that read and measure a track,
  * for player/command.c:
  *
  *   mak-track-open [exact] [entry] [url]
  *                                 -> { status, id, entry, stream, rate,
- *                                      channels, offset, duration, seeks }
+ *                                      channels, offset, duration, seeks,
+ *                                      stream_only, samples, growing }
  *   mak-track-read id first count -> { status, first, count, silent, end,
  *                                      data }
  *   mak-track-bins id first per_bin bins
@@ -14,6 +15,7 @@
  *                                      energy, and with the loudness
  *                                      integrated_lufs, lra_lu, sample_peak,
  *                                      true_peak, gated_block_count }
+ *   mak-track-growth id          -> { status, samples, growing }
  *   mak-track-close id
  *
  * [entry] is the id of a playlist entry, the one that plays for 0. One that
@@ -25,14 +27,26 @@
  * sample [until], and answers with how far it is. The client calls it again
  * until [end]; the silences, the energy and the loudness come with that last
  * answer. A track whose loudness cannot be measured has [loudness]
- * "unavailable" or "failed" in place of its values. mak-track-bins reads what a measure kept, or decodes the samples on
- * a reader that does not measure.
+ * "unavailable" or "failed" in place of its values. mak-track-bins reads
+ * what a measure kept, or decodes the samples on a reader that does not
+ * measure.
+ *
+ * What the player downloads is read from its cache. No command waits for the
+ * download: one that is short of it answers "pending" with what there is, and
+ * the client asks for the rest later, from the first sample it does not have.
+ * [stream_only] is a source that is never opened again.
+ * mak-track-growth tells how many samples are there, and whether more come;
+ * it answers at once, also while the reader is busy.
  *
  * Asynchronous: the decode runs on a thread of the core's pool, with the core
  * unlocked, and mpv_abort_async_command stops it. mpv drops the result of a
  * command that fails, so these succeed and [status] says how it went:
  *
  *   ok
+ *   pending      the download has not got there: with the samples, the bins
+ *                or the count of the measure so far
+ *   not_kept     the cache of a stream does not have the rest, and never
+ *                will: with what there is before it
  *   cancelled    the client aborted the command
  *   closed       no reader has that id: closed, or its file went; no such
  *                entry
@@ -42,7 +56,8 @@
  *   too_large    more than MAK_TRACK_MAX_BYTES in one answer
  *   no_track     no file is loaded, or it plays no audio
  *   external     the audio comes from a file of its own (audio-files)
- *   unseekable   a live or adaptive source, which is never opened twice
+ *   unseekable   a live source, or a stream with no cache to read, which is
+ *                never opened twice
  *   not_measured bins past what is measured, or finer than what it kept
  *   misused      a read of a reader that measures
  *   failed       the source does not open, or stopped being readable
@@ -126,8 +141,20 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
     return NULL;
 }
 
+/* Reads [sh] from the cache of [demuxer], when that can give it. */
+static void cache_source(struct demuxer *demuxer, struct sh_stream *sh,
+                         struct mak_source_spec *from)
+{
+    from->par = mp_codec_params_to_av(sh->codec);
+    from->format = strdup(demuxer->filetype ? demuxer->filetype : "");
+    from->time_base = mp_get_codec_timebase(sh->codec);
+    from->duration = MPMAX(demuxer->duration, 0);
+    if (from->par && from->format)
+        from->cursor = mak_cursor_new(demuxer, sh);
+}
+
 /* What the analysis of the file that plays would open again (mak_scan.c),
- * by the same rules. NULL and [src] filled, or the status that says why not. */
+ * by the same rules, after what its cache has. NULL and [src] filled, or the status that says why not. */
 static const char *track_source(struct MPContext *mpctx, bool exact,
                                 struct mak_reader_source *src)
 {
@@ -136,15 +163,29 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
     if (!mpctx->playback_initialized || !demuxer || !track || !track->stream ||
         !mpctx->stream_open_filename)
         return "no_track";
-    *src = (struct mak_reader_source){.from.fd = -1, .exact = exact};
+    *src = (struct mak_reader_source){
+        .from.fd = -1, .exact = exact, .ac3drc = mak_scan_ac3drc(mpctx->global),
+    };
     if (!mak_scan_track_of(demuxer, track->stream, &src->from.track))
         return "external";
-    const char *type = demuxer->filetype ? demuxer->filetype : "";
-    if (bstr_startswith0(bstr0(mpctx->stream_open_filename), "mak-pcm://") ||
-        (demuxer->is_network &&
-         (!demuxer->seekable || demuxer->partially_seekable ||
-          strstr(type, "dash") || strstr(type, "hls"))))
+    int live = 0;
+    mp_property_source_live(mpctx, NULL, M_PROPERTY_GET, &live);
+    if (live)
         return "unseekable";
+    /* The cache gives the packets as lavf read them. */
+    if (demuxer->is_network && src->from.track.lavf_index >= 0)
+        cache_source(demuxer, track->stream, &src->from);
+    /* What is never opened twice: a second request would start the transcode
+     * of an adaptive stream again. */
+    if (demuxer->is_network &&
+        (!demuxer->seekable || demuxer->partially_seekable ||
+         mak_scan_adaptive(demuxer->filetype)))
+    {
+        if (src->from.cursor)
+            return NULL;
+        mak_source_spec_free(&src->from);
+        return "unseekable";
+    }
     char *local = mp_file_url_to_filename(NULL,
                                           bstr0(mpctx->stream_open_filename));
     const char *url = local ? local : mpctx->stream_open_filename;
@@ -165,8 +206,7 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
         mp_setup_av_network_options(&src->from.net_opts, NULL, mpctx->global,
                                     mpctx->log);
     if (status)
-        mak_scan_close_fd(src->from.fd);
-    src->ac3drc = mak_scan_ac3drc(mpctx->global);
+        mak_source_spec_free(&src->from);
     talloc_free(local);
     return status;
 }
@@ -190,8 +230,18 @@ static const char *track_status(enum mak_read_result res, struct mak_reader *r)
                                                           : "cancelled";
     case MAK_READ_UNSEEKABLE: return "unseekable";
     case MAK_READ_MISUSED:    return "misused";
+    case MAK_READ_PENDING:    return "pending";
+    case MAK_READ_NOT_KEPT:   return "not_kept";
     default:                  return "failed";
     }
+}
+
+static void add_growth(struct mpv_node *out, struct mak_reader *r)
+{
+    int64_t samples;
+    bool growing = mak_reader_growth(r, &samples);
+    node_map_add_int64(out, "samples", samples);
+    node_map_add_flag(out, "growing", growing);
 }
 
 static void cmd_mak_track_open(void *p)
@@ -219,6 +269,7 @@ static void cmd_mak_track_open(void *p)
         node_map_add_string(out, "status", status);
         return;
     }
+    bool stream_only = !src.from.url;
     struct mak_reader *r = mak_reader_new(src);
     if (!r) {
         node_map_add_string(out, "status", "failed");
@@ -256,6 +307,8 @@ static void cmd_mak_track_open(void *p)
         node_map_add_int64(out, "channels", info.channels);
         node_map_add_int64(out, "offset", info.offset);
         node_map_add_flag(out, "seeks", info.seeks);
+        node_map_add_flag(out, "stream_only", stream_only);
+        add_growth(out, r);
     }
     mak_reader_unref(r);
 }
@@ -276,7 +329,7 @@ static struct mak_reader *track_take(struct mak_core *core, int64_t id,
 }
 
 /* Ends what track_take began, with the core locked, and says how it went.
- * True when the answer goes on with the result. */
+ * True when the answer goes on with the result, or a part of it. */
 static bool track_done(struct mak_core *core, int64_t id, struct mak_reader *r,
                        enum mak_read_result res, struct mpv_node *out)
 {
@@ -287,7 +340,8 @@ static bool track_done(struct mak_core *core, int64_t id, struct mak_reader *r,
         res = MAK_READ_CANCELLED;   /* closed meanwhile */
     node_map_add_string(out, "status",
                         !slot ? "closed" : track_status(res, r));
-    return res == MAK_READ_OK;
+    return res == MAK_READ_OK || (slot && (res == MAK_READ_PENDING ||
+                                           res == MAK_READ_NOT_KEPT));
 }
 
 static void add_bytes(struct mpv_node *out, const char *key, void *data,
@@ -427,7 +481,8 @@ static void cmd_mak_track_measure(void *p)
     mak_scan_thread_leave();
     mp_core_lock(mpctx);
 
-    if (track_done(core, id, r, res, out)) {
+    /* The first call can come before the first packet. */
+    if (track_done(core, id, r, res, out) && l) {
         node_map_add_int64(out, "samples", l->total);
         node_map_add_int64(out, "base", l->base);
         node_map_add_flag(out, "end", l->ended);
@@ -456,6 +511,22 @@ static void cmd_mak_track_measure(void *p)
     talloc_free(silences);
     talloc_free(energy);
     mak_reader_unref(r);
+}
+
+static void cmd_mak_track_growth(void *p)
+{
+    struct mp_cmd_ctx *cmd = p;
+    struct mpv_node *out = &cmd->result;
+    node_init(out, MPV_FORMAT_NODE_MAP, NULL);
+    struct mak_reader_slot *slot =
+        track_slot(cmd->mpctx->global->mak_core, cmd->args[0].v.i64);
+    /* One that opens has no length yet, and its id is not out. */
+    if (!slot) {
+        node_map_add_string(out, "status", "closed");
+        return;
+    }
+    node_map_add_string(out, "status", "ok");
+    add_growth(out, slot->reader);
 }
 
 static void cmd_mak_track_close(void *p)

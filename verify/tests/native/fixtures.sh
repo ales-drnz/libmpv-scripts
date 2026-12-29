@@ -227,6 +227,45 @@ if [[ ! -f "$d/done" ]]; then
   touch "$d/done"
 fi
 
+# The files of track_cache_test: long enough to be read while they download.
+d="$D/download"; mkdir -p "$d"
+if [[ ! -f "$d/done" ]]; then
+  cp "$D/reader/flac.flac" "$D/reader/mp3.mp3" "$d/"
+  ff -i "$D/reader/long.wav" -c:a aac -b:a 256k "$d/aac.m4a"
+  ff -i "$D/reader/long.wav" -c:a aac -b:a 256k -movflags +faststart "$d/faststart.m4a"
+  ff -i "$D/reader/long.wav" -c:a aac -b:a 256k -f adts "$d/adts.aac"
+  ff -i "$D/reader/long.wav" -c:a alac "$d/alac.m4a"
+  ff -i "$D/reader/long.wav" -c:a wavpack "$d/wavpack.wv"
+  ff -i "$D/reader/long.wav" -c:a libopus -b:a 256k "$d/opus.opus"
+  ff -i "$D/reader/long.wav" -c:a libvorbis -q:a 9 "$d/vorbis.ogg"
+  for f in "$d"/*.*; do ff -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32"; done
+  touch "$d/done"
+fi
+# The same in segments of 2 s: hls<codec>.m3u8 and dash<codec>.mpd.
+if [[ ! -f "$d/done.segments" ]]; then
+  hls() {
+    local n="$1" type="$2" x="$3"; shift 3
+    ff -i "$D/reader/long.wav" "$@" -f hls -hls_time 2 -hls_playlist_type vod -hls_segment_type "$type" \
+      -hls_fmp4_init_filename "$n.init.mp4" -hls_segment_filename "$d/$n%d.$x" "$d/$n.m3u8"
+  }
+  dash() {
+    local n="$1"; shift
+    ff -i "$D/reader/long.wav" "$@" -f dash -seg_duration 2 -init_seg_name "$n.init.m4s" \
+      -media_seg_name "$n\$Number\$.m4s" "$d/$n.mpd"
+  }
+  hls hlsaac mpegts ts -c:a aac -b:a 256k
+  hls hlsmp3 mpegts ts -c:a libmp3lame -b:a 256k
+  hls hlsfmp4 fmp4 m4s -c:a aac -b:a 256k
+  hls hlsflac fmp4 m4s -c:a flac
+  dash dashaac -c:a aac -b:a 256k
+  dash dashopus -c:a libopus -b:a 192k
+  for f in "$d"/hls*.m3u8 "$d"/dash*.mpd; do
+    ff -allowed_extensions ALL -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32" 2> /dev/null ||
+      ff -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32"
+  done
+  touch "$d/done.segments"
+fi
+
 d="$D/ebu"; mkdir -p "$d"
 # amp <dBFS>: the linear amplitude, as an expression of aevalsrc.
 amp() { echo "pow(10\\,$1/20)"; }

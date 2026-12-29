@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V3 ─── what a decode of a whole track measures.
+/* MAK_TRACK_READER_PATCH_V4 ─── what a decode of a whole track measures.
  *
  * Fed with every sample in order from sample 0, it keeps:
  *

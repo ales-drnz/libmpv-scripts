@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V3 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V4 ─── exact reads of the samples of a track.
  *
  * Sample N is the N-th that comes out of a decode of the whole file from its
  * start, without the delay and the padding of the encoder. A reader opens
@@ -73,9 +73,14 @@ struct mak_reader_info {
 };
 struct mak_reader_info mak_reader_info(struct mak_reader *r);
 
+/* The samples that can be read without a wait, and whether more come. From any
+ * thread, for an open reader. */
+bool mak_reader_growth(struct mak_reader *r, int64_t *samples);
+
 /* Reads [count] samples from [first] into [out], interleaved. [got] is less
- * than [count] at the end of the audio alone, then [end] is set: also where
- * the rate or the channels change. A frame that does not decode reads as
+ * than [count] at the end of the audio, then [end] is set: also where the
+ * rate or the channels change. Or with MAK_READ_PENDING and
+ * MAK_READ_NOT_KEPT, and then [out] holds that many. A frame that does not decode reads as
  * silence of its length, counted in [silent]. */
 enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
                                      int64_t count, struct mp_cancel *cancel,
@@ -84,7 +89,8 @@ enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
 
 /* The lowest, highest and RMS value of [bins] bins of [per_bin] samples from
  * [first], of each channel, one bin after the other. [got] counts the bins,
- * the last of which is shorter at the end of the audio. */
+ * the last of which is shorter at the end of the audio. Without all of them
+ * as mak_reader_read. */
 enum mak_read_result mak_reader_bins(struct mak_reader *r, int64_t first,
                                      int64_t per_bin, int bins,
                                      struct mp_cancel *cancel, float *min,
