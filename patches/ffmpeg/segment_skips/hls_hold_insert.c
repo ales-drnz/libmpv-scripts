@@ -1,4 +1,4 @@
-/* MAK_SEGMENT_SKIPS_V3: with mak_network_hold, keeps the error of what the
+/* MAK_SEGMENT_SKIPS_V4: with mak_network_hold, keeps the error of what the
  * network lost for hls_read_packet() to hand on. */
 static int mak_hold(struct playlist *v, HLSContext *c, int *err, int open)
 {
@@ -11,7 +11,7 @@ static int mak_hold(struct playlist *v, HLSContext *c, int *err, int open)
     return 1;
 }
 
-/* MAK_SEGMENT_SKIPS_V3: raw audio (ADTS, MP3, AC-3) with no ID3 timestamp
+/* MAK_SEGMENT_SKIPS_V4: raw audio (ADTS, MP3, AC-3) with no ID3 timestamp
  * has no time of its own: libavformat counts it from the first packet on, in
  * the stream of the caller, or in that of the subdemuxer once that knows the
  * duration of the packets, and from zero again after a seek. */
@@ -34,7 +34,7 @@ static void mak_set_clock(struct playlist *pls, int64_t ts)
     ffstream(pls->ctx->streams[0])->cur_dts = ts;
 }
 
-/* MAK_SEGMENT_SKIPS_V3: called at the first data of a segment, once every
+/* MAK_SEGMENT_SKIPS_V4: called at the first data of a segment, once every
  * packet before it was handed out: keeps where the segment starts, or puts
  * the clock back there when it is read again. */
 static void mak_mark_start(struct playlist *v, struct segment *seg)

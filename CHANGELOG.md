@@ -1,7 +1,7 @@
 ## [0.7.0] - 30-12-2026
 
 **Added**
-- `mak-track-open` and the other commands of the reader work on what the player downloads: files on the network, HLS, DASH and streams that cannot seek, with exact samples and no other request.
+- `mak-track-open` and the other commands of the reader work on what the player downloads, with exact samples: files on the network, HLS, DASH and streams that cannot seek. A stream is never asked for twice.
 - The entry that comes next is read in the same way while it is opened ahead.
 - The command `mak-track-growth` tells how many samples can be read without waiting, and whether more come.
 
@@ -11,9 +11,12 @@
 - The libraries say `mpv v0.42.0+r37`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r36.
 
 **Fixed**
-- A file is no longer read again from its start as it opens, which asked for the first two segments of HLS and DASH streams twice and lost the first samples of M4A files.
+- A file is no longer read again from its start as it opens, which asked for the first two segments of HLS and DASH streams twice.
 - HLS streams with AAC keep their cache at the first seek.
 - With `exact=no`, a read in an M4A joined from several files is in its place.
+- With `exact=yes`, a read in an MP4 with MP3, FLAC or ALAC whose times are a little off is in its place.
+- An M4A no longer starts 1024 samples late.
+- An HLS playlist of type `EVENT` that has no end yet starts at its first segment, where it started at the third from the end when it was opened ahead.
 
 ## [0.6.1] - 28-12-2026
 

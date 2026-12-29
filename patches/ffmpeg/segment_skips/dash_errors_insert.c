@@ -1,4 +1,4 @@
-/* MAK_SEGMENT_SKIPS_V3: closes what a representation read of its fragment,
+/* MAK_SEGMENT_SKIPS_V4: closes what a representation read of its fragment,
  * which is read again from its start by the reopen that follows. */
 static void mak_forget_error(struct representation *pls)
 {
@@ -11,7 +11,7 @@ static void mak_forget_error(struct representation *pls)
     pls->mak_error_told = 0;
 }
 
-/* MAK_SEGMENT_SKIPS_V3: hands on the error of a representation in use, or, in
+/* MAK_SEGMENT_SKIPS_V4: hands on the error of a representation in use, or, in
  * a live manifest, which cannot seek, reads its fragment again after that. */
 static int mak_check_errors(AVFormatContext *s, struct representation **p, int n)
 {

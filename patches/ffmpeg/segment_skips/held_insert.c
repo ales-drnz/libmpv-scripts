@@ -1,4 +1,4 @@
-/* MAK_SEGMENT_SKIPS_V3: whether a segment, an init section or a playlist
+/* MAK_SEGMENT_SKIPS_V4: whether a segment, an init section or a playlist
  * that failed with err was lost to the network, a block or the server, and
  * not to its content. At the open (open 1) the end of the file is a
  * connection closed before the reply (http.c), lost to the network too. */

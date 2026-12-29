@@ -18,9 +18,14 @@
 //             without a trace: the seek still agrees with the decode
 //   inexact   aac.m4a with exact=no: it seeks, and what it reads is at the
 //             right place (best match with the reference at no shift)
-//   inexactcat, inexactnet
-//             four of it joined without encoding again, as a file and from
-//             the cache of the player
+//   inexactcat, inexactnet, inexactfile
+//             four of it joined without encoding again, as a file, from the
+//             cache of the player and from the file after it read there
+//   inexactcut
+//             the same, begun at the short packet of a joint
+//   flacms mp3joint
+//             FLAC with the times of a Matroska and four MP3 joined, in MP4,
+//             as <file>: their times are off by some samples
 //   commands  the answers when it cannot read: no file, a third reader, a
 //             read past the end, one too large, a closed id
 //   stop      the file ends during a read: it answers "closed" at once
@@ -153,7 +158,7 @@ static void broken(mpv_handle *h, const char *dir, int bare)
     free(ref);
 }
 
-static void inexact(mpv_handle *h, const char *dir, const char *name, int64_t at)
+static void inexact(mpv_handle *h, const char *dir, const char *name, int64_t at, int away)
 {
     size_t floats;
     float *ref = reference(dir, name, &floats);
@@ -161,6 +166,10 @@ static void inexact(mpv_handle *h, const char *dir, const char *name, int64_t at
     mt_check(!strcmp(o.status, "ok") && o.seeks, "opens, and seeks (%s, %d)",
              o.status, o.seeks);
     free(t_read(h, o.id, 0, 100).data);
+    if (away) {
+        mt_cmd(h, "seek", "90", "absolute-percent", NULL);
+        an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
+    }
     struct reply r = t_read(h, o.id, at, 8000);
     // Of a download, once it is there.
     for (double t0 = mt_now(); !strcmp(r.status, "pending") && mt_now() - t0 < mt_ceil(10);) {
@@ -171,7 +180,7 @@ static void inexact(mpv_handle *h, const char *dir, const char *name, int64_t at
     mt_check(!strcmp(r.status, "ok") && r.count == 8000, "reads (%s)", r.status);
     int best = 9999;
     double top = -1e9;
-    for (int s = -1500; s <= 1500 && r.count == 8000; s++) {
+    for (int s = -6000; s <= 6000 && r.count == 8000; s++) {
         double sum = 0;
         for (int i = 0; i < 8000; i++)
             sum += r.data[i * 2] * ref[(at + s + i) * 2];
@@ -445,13 +454,16 @@ int main(int argc, char **argv)
         {"measure", "flac.flac"}, {"measureaac", "aac.m4a"}, {"measurecat", "mp3cat.mp3"},
         {"bins", "flac.flac"}, {"binsaac", "aac.m4a"}, {"entry", "flac.flac"},
         {"entrygone", "wav.wav"}, {"core", "ac3.mka"},
-        {"changed", "chg.flac"}, {"inexact", "aac.m4a"}, {"inexactcat", "m4acat.m4a"}, {"stop", "aac.m4a"}, {"two", "wav.wav"},
+        {"changed", "chg.flac"}, {"inexact", "aac.m4a"}, {"inexactcat", "m4acat.m4a"},
+        {"inexactcut", "m4ajoint.m4a"}, {"flacms", "flacms.mp4"}, {"mp3joint", "mp3joint.mp4"},
+        {"stop", "aac.m4a"}, {"two", "wav.wav"},
     };
     char url[1024] = "";
     for (size_t i = 0; i < sizeof files / sizeof *files; i++)
         if (!strcmp(mode, files[i][0]))
             snprintf(url, sizeof url, "%s/%s", dir, files[i][1]);
-    int http = !strcmp(mode, "http"), net = !strcmp(mode, "inexactnet"), cancel = !strcmp(mode, "cancel");
+    int away = !strcmp(mode, "inexactfile"), net = away || !strcmp(mode, "inexactnet");
+    int http = !strcmp(mode, "http"), cancel = !strcmp(mode, "cancel");
     if (http || cancel || net)
         snprintf(url, sizeof url, "http://127.0.0.1:%s/%s",
                  getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0",
@@ -489,9 +501,11 @@ int main(int argc, char **argv)
                  (long long)r.samples, r.status);
         mt_check(!strcmp(r.loudness, "unavailable"), "its loudness: %s", r.loudness);
     } else if (!strcmp(mode, "inexact")) {
-        inexact(h, dir, "aac", 250000);
+        inexact(h, dir, "aac", 250000, 0);
     } else if (!strcmp(mode, "inexactcat") || net) {
-        inexact(h, dir, "m4acat", 1100000);
+        inexact(h, dir, "m4acat", 1100000, away);
+    } else if (!strcmp(mode, "inexactcut")) {
+        inexact(h, dir, "m4ajoint", 700000, 0);
     } else if (!strcmp(mode, "stop") || cancel) {
         struct reply o = t_open(h, "yes"), r;
         mt_check(!strcmp(o.status, "ok"), "opens (%s)", o.status);

@@ -1,4 +1,4 @@
-/* MAK_SEGMENT_SKIPS_V3: with mak_network_hold, keeps the error of what the
+/* MAK_SEGMENT_SKIPS_V4: with mak_network_hold, keeps the error of what the
  * network lost for dash_read_packet() to hand on. */
 static int mak_hold(struct representation *v, DASHContext *c, int *err, int open)
 {

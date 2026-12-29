@@ -140,9 +140,11 @@ QUEUE_FIELDS = QUEUE_FIELD + f"""
     // {MARKER}: mak_serial, new each time the queue is emptied; mak_first,
     // the stretch it begins with, -1 before the first packet; mak_start and
     // mak_end, the track starts and ends here, with nothing missing since the
-    // last packet; mak_count, the packets that came.
+    // last packet; mak_count, the packets that came; mak_last, where the last
+    // one ends.
     uint64_t mak_serial;
     int64_t mak_count;
+    double mak_last;
     int mak_first;
     bool mak_start, mak_end;
 """
@@ -247,7 +249,8 @@ DEMUX = [
     ('add_packet_locked', APPEND,
      APPEND + '    mak_run_packet(in, queue, dp);\n'),
     ('attempt_range_joining', JOIN,
-     JOIN + '            q1->mak_end = q2->mak_end;\n'),
+     JOIN + '            q1->mak_end = q2->mak_end;\n'
+     '            q1->mak_last = q2->mak_last;\n'),
     ('read_packet cache full', FULL, FULL + '        in->mak_idle = true;\n'),
     ('read_packet read-ahead reached', AHEAD,
      AHEAD + '        in->mak_idle = true;\n'),

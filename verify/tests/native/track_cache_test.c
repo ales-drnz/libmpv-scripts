@@ -27,6 +27,8 @@
 //   dropped   the cache dropped the start of the file: read in the file
 //   gone      the same from a server that cannot seek: "not_kept", and what
 //             is there before it is right
+//   slides    the same, growth being asked for once before and once after the
+//             cache dropped all there was then: it goes on
 //   idlewait  a stream whose read-ahead stops: "pending", not lost
 //   stop      the file goes during a wait: "closed"
 //   hlsaac, hlsmp3, hlsfmp4, hlsflac, dashaac, dashopus
@@ -38,6 +40,17 @@
 //             the same in the middle of a segment, and back to the start: the
 //             server encodes that segment again, from another start. No
 //             sample of the second encode goes after those of the first
+//   hlsjump, hlspage
+//             segments are not there, which the times tell, or one is a web
+//             page: "not_kept" from there on
+//   hlsevent, nexthlsevent
+//             the playlist of a transcode under way: it plays and is read
+//             from its first segment, prefetched too (not in run.sh: the system
+//             FFmpeg has no patch_ffmpeg_segment_skips.py)
+//   hint, nexthint
+//             a stream with no length but the one the client knows, which is
+//             that of the track
+//   nextradio one with none, prefetched: "unseekable"
 //   next, nextaac, nexthls
 //             the entry that comes next, while the one before plays: from what
 //             the prefetch downloads, on while it begins to play, and the
@@ -311,7 +324,8 @@ static void follows(mpv_handle *h, const char *mode, const char *dir, const char
     mt_cmd(h, "loadfile", first, NULL, NULL);
     mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "the first one loaded");
     int start = strstr(mode, "start") != NULL;
-    const char *next[] = {"loadfile", url, "append", "-1", start ? "start=12" : "", NULL};
+    const char *next[] = {"loadfile", url, "append", "-1", start ? "start=12" :
+                          strstr(mode, "hint") ? "waveform-duration-hint=23" : "", NULL};
     mpv_command(h, next);
     double t0 = mt_now();
     while (mt_str_is(h, "prefetch-state", "idle") && mt_now() - t0 < mt_ceil(10))
@@ -329,7 +343,13 @@ static void follows(mpv_handle *h, const char *mode, const char *dir, const char
         mt_check(!strcmp(o.status, "not_kept") && !twice(), "says it has none (%s)", o.status);
         return;
     }
+    if (strstr(mode, "radio")) {
+        mt_check(!strcmp(o.status, "unseekable") && gets() == 1, "a radio (%s)", o.status);
+        return;
+    }
     mt_check(!strcmp(o.status, "ok"), "opens (%s, %d times loading)", o.status, loads);
+    if (strstr(mode, "hint"))
+        mt_check(o.duration == 23, "as long as the client says (%.3f)", o.duration);
     size_t floats;
     struct track t = {.h = h, .ref = reference(dir, name, &floats), .id = o.id,
                       .ch = o.channels ? o.channels : 2};
@@ -341,6 +361,17 @@ static void follows(mpv_handle *h, const char *mode, const char *dir, const char
         mt_cmd(h, "loadfile", other, "insert-next", NULL);
     else
         mt_cmd(h, "playlist-next", NULL, NULL, NULL);
+    if (strstr(mode, "event")) {
+        an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
+        double pos = -1;
+        mpv_get_property(h, "time-pos", MPV_FORMAT_DOUBLE, &pos);
+        mt_check(pos >= 0 && pos < 0.1, "plays from its start (%.3f)", pos);
+        mt_check(read_on(&t, at, 800000) == 800000 && !t.bad, "read from it (%s, %d wrong)",
+                 t.status, t.bad);
+        mt_check(logged("GET /hlsaac0.ts") == 1, "its first segment asked for once");
+        free(t.ref);
+        return;
+    }
     while (at < t.total && !t.end) {
         int64_t got = read_on(&t, at, 30011);
         at += got;
@@ -385,6 +416,9 @@ int main(int argc, char **argv)
         {"hlsfmp4", "hlsfmp4.m3u8", "hlsfmp4"}, {"hlsflac", "hlsflac.m3u8", "hlsflac"},
         {"dashaac", "dashaac.mpd", "dashaac"}, {"dashopus", "dashopus.mpd", "dashopus"},
         {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsrestart", "hlsaac.m3u8", "hlsaac"},
+        {"hlsjump", "hlsjump.m3u8", "hlsaac"}, {"hlspage", "hlsaac.m3u8", "hlsaac"},
+        {"hlsevent", "hlsevent.m3u8", "hlsaac"}, {"nexthlsevent", "hlsevent.m3u8", "hlsaac"},
+        {"hint", "adts.aac", "adts"}, {"nexthint", "adts.aac", "adts"}, {"nextradio", "adts.aac", "adts"},
         {"wavehls", "hlsaac.m3u8", "hlsaac"},
         {"wavedash", "dashaac.mpd", "dashaac"}, {"wavelost", "hlsaac.m3u8", "hlsaac"},
         {"next", "flac.flac", "flac"}, {"nextaac", "faststart.m4a", "faststart"},
@@ -402,17 +436,21 @@ int main(int argc, char **argv)
         name = files[i][2];
         whole = strncmp(mode, "measure", 7) && strcmp(mode, "backaac") &&
                 strcmp(mode, "hlsaway") && strcmp(mode, "hlsrestart") &&
+                strcmp(mode, "hlsjump") && strcmp(mode, "hlspage") &&
+                strcmp(mode, "hlsevent") && strcmp(mode, "hint") &&
                 strncmp(mode, "wave", 4) &&
                 strncmp(mode, "next", 4);
     }
     char url[256];
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s",
              getenv("HTTP_PORT") ? getenv("HTTP_PORT") : "0", file);
-    int drops = !strcmp(mode, "dropped") || !strcmp(mode, "gone");
+    int drops = !strcmp(mode, "dropped") || !strcmp(mode, "gone") || !strcmp(mode, "slides");
     int idle = !strcmp(mode, "idle") || !strcmp(mode, "idlewait");
     mpv_handle *h = an_create();
     if (idle)
         mpv_set_option_string(h, "cache-secs", "5");
+    if (!strcmp(mode, "hint"))
+        mpv_set_option_string(h, "waveform-duration-hint", "23");
     if (drops) {
         mpv_set_option_string(h, "demuxer-max-back-bytes", "300KiB");
         mpv_set_option_string(h, "demuxer-donate-buffer", "no");
@@ -450,7 +488,33 @@ int main(int argc, char **argv)
     }
     struct track t = open_track(h, dir, name);
     int before = gets(), waits;
-    if (!strncmp(mode, "measure", 7)) {
+    if (!strcmp(mode, "hlsevent")) {
+        double at = -1;
+        mpv_get_property(h, "time-pos", MPV_FORMAT_DOUBLE, &at);
+        mt_check(at >= 0 && at < 0.1, "plays from its start (%.3f)", at);
+        mt_check(read_on(&t, 0, 900000) == 900000 && !t.bad, "read from it (%s, %d wrong)",
+                 t.status, t.bad);
+        mt_check(logged("GET /hlsaac0.ts") == 1, "its first segment asked for once");
+    } else if (!strcmp(mode, "hint")) {
+        struct reply o = t_open(h, "yes");
+        mt_check(o.duration == 23, "as long as the client says (%.3f)", o.duration);
+    } else if (!strcmp(mode, "hlsjump") || !strcmp(mode, "hlspage")) {
+        int64_t got = 0, told = 0;
+        for (t.end = 0; got < t.total && !t.end;) {
+            int64_t n = read_on(&t, got, 30011);
+            got += n;
+            struct reply g = t_growth(h, t.id);
+            told = g.samples > told ? g.samples : told;
+            if (strcmp(t.status, "ok"))
+                break;
+        }
+        struct reply g = t_growth(h, t.id);
+        mt_check(!strcmp(t.status, "not_kept") && got > 5 * 44100 && got < 11 * 44100 && !t.bad,
+                 "ends where they are missing (%s, %lld, %d wrong)", t.status, (long long)got, t.bad);
+        mt_check(!g.growing && told <= got && g.samples > got - 5000,
+                 "and says so: %lld, %lld before, growing %d", (long long)g.samples,
+                 (long long)told, g.growing);
+    } else if (!strncmp(mode, "measure", 7)) {
         measured(&t, &waits);
         mt_check(waits && gets() == before, "as it downloads (%d waits), with no request "
                  "of its own (%d, %d)", waits, before, gets());
@@ -569,6 +633,26 @@ int main(int argc, char **argv)
             mt_check(at == t.total && !t.bad, "read to %lld (%s, %d wrong)", (long long)at,
                      t.status, t.bad);
         }
+    } else if (!strcmp(mode, "slides")) {
+        // The reader goes on ahead of the playback.
+        struct reply g = t_growth(h, t.id);
+        int64_t first = g.samples, got = 0;
+        for (int to = 3; to <= 18; to++) {
+            char pos[16];
+            snprintf(pos, sizeof pos, "%d", to);
+            got += read_on(&t, got, (to + 2) * 44100 - got);
+            mt_cmd(h, "seek", pos, "absolute", NULL);
+            an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
+            mpv_set_property_string(h, "pause", "no");
+            usleep(100000);
+            mpv_set_property_string(h, "pause", "yes");
+        }
+        struct reply gone = t_open(h, "yes");
+        g = t_growth(h, t.id);
+        mt_check(!strcmp(gone.status, "not_kept"), "its start went (%s)", gone.status);
+        mt_check(first < 10 * 44100 && g.samples >= 18 * 44100 && got == 20 * 44100 && !t.bad,
+                 "growth %lld, then %lld (read %lld, %s)", (long long)first,
+                 (long long)g.samples, (long long)got, t.status);
     } else if (drops) {
         read_on(&t, 0, 20000);
         // The whole of it, then the playback goes past its start.

@@ -50,11 +50,15 @@ struct mak_reader {
     int     rate, channels;
     int64_t origin;       /* the timestamp of sample 0, in samples */
     bool    has_origin;
-    int64_t preroll;      /* of a seek, in samples; -1: from the start */
+    int64_t preroll;      /* of a seek, in samples; -1: from the start, as
+                           * before mak_reader_open knows */
+    int     frame_size;   /* the longest one so far */
 
     enum AVSampleFormat swr_format;
     int64_t next;         /* the sample the next frame starts with; -1 after
                            * a seek, when its timestamp says */
+    bool    misplaced;    /* the timestamp of the last seek is not where the
+                           * packets before it end */
     bool    broken;       /* a packet did not decode since the last frame */
     bool    draining, ended;
     bool    changed;      /* it ended where the rate or the channels change */
@@ -98,6 +102,7 @@ struct mak_reader *mak_reader_new(struct mak_reader_source src)
     atomic_store(&r->refs, 1);
     r->ac3drc = src.ac3drc;
     r->exact = src.exact;
+    r->preroll = -1;
     r->from = mak_source_new(src.from, stopped, r);
     if (!r->from) {
         free(r);
@@ -184,7 +189,7 @@ static void forget_position(struct mak_reader *r, int64_t next)
 {
     r->next = next;
     r->buf_n = 0;
-    r->broken = r->draining = r->ended = r->changed = false;
+    r->misplaced = r->broken = r->draining = r->ended = r->changed = false;
 }
 
 /* Opens the source again, at its start. */
@@ -227,14 +232,35 @@ static bool convert_frame(struct mak_reader *r)
                        f->nb_samples) == f->nb_samples;
 }
 
+/* How much longer the packets of an MP4 before the one of the last seek are
+ * than the timestamps say, in samples: each of them is a whole frame. Without
+ * a count [misplaced] is set for who needs to know. */
+static int64_t seek_lead(struct mak_reader *r)
+{
+    struct mak_source_info info = mak_source_info(r->from);
+    enum AVCodecID id = info.par->codec_id;
+    bool checked = id == AV_CODEC_ID_MP3 || id == AV_CODEC_ID_FLAC ||
+                   id == AV_CODEC_ID_ALAC;
+    if (!strstr(info.format, "mp4") || (!checked && id != AV_CODEC_ID_AAC))
+        return 0;
+    int64_t nth, elapsed, lead = 0;
+    bool counted = mak_source_place(r->from, &nth, &elapsed);
+    if (counted)
+        lead = nth * r->frame_size - av_rescale_q(elapsed, info.time_base,
+                                                  (AVRational){1, r->rate});
+    if (!checked)
+        return lead;
+    /* A FLAC block can be short, and the count is wrong then. */
+    r->misplaced = !counted || lead;
+    return 0;
+}
+
 /* Where the frame [r->frame] starts. False when nothing says it. */
 static bool place_frame(struct mak_reader *r, int64_t *first)
 {
     const AVFrame *f = r->frame;
     int64_t at = f->pts;
     if (at != AV_NOPTS_VALUE) {
-        if (r->next < 0 && r->dec->codec_id == AV_CODEC_ID_AAC)
-            at += mak_source_lead(r->from);
         at = av_rescale_q(at, mak_source_info(r->from).time_base,
                           (AVRational){1, r->rate});
         if (!r->has_origin && r->next == 0) {
@@ -244,7 +270,7 @@ static bool place_frame(struct mak_reader *r, int64_t *first)
     }
     bool known = at != AV_NOPTS_VALUE && r->has_origin;
     if (r->next < 0) {
-        *first = at - r->origin;
+        *first = at - r->origin + seek_lead(r);
         return known;
     }
     *first = r->next;
@@ -283,6 +309,7 @@ static enum mak_read_result decode_frame(struct mak_reader *r)
                 r->ended = r->changed = true;
                 break;
             }
+            r->frame_size = MPMAX(r->frame_size, f->nb_samples);
             int64_t first;
             if (!place_frame(r, &first) || !convert_frame(r))
                 return MAK_READ_FAILED;
@@ -380,6 +407,9 @@ enum mak_read_result mak_reader_open(struct mak_reader *r,
     if (res == MAK_READ_OK) {
         r->preroll = preroll_of(r);
         r->info = read_info(r);
+        /* What is in the cache is walked here, with the core unlocked. */
+        int64_t samples;
+        mak_reader_growth(r, &samples);
     }
     r->cancel = NULL;
     if (res != MAK_READ_OK) {
@@ -430,6 +460,10 @@ static enum mak_read_result seek_before(struct mak_reader *r, int64_t first)
             res = decode_frame(r);
             if (res == MAK_READ_CANCELLED || res == MAK_READ_PENDING)
                 return res;
+            if (r->misplaced) {
+                r->preroll = -1;   /* nothing else says where a seek goes */
+                break;
+            }
             if (res == MAK_READ_OK && r->buf_n && r->buf_first <= first - back)
                 return MAK_READ_OK;
         }

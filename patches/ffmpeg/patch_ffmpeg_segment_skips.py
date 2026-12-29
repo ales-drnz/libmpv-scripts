@@ -73,10 +73,14 @@ counted, and is read again:
     when it was read, or at the durations of the playlist. This one holds
     with the option off too: it is a seek of upstream that loses audio.
 
+V4: an EVENT playlist that is not finished, such as a transcode under way,
+starts at its first segment. Upstream begins at the third from the end, as
+for a live one, and a player had to seek back.
+
 The error is kept in struct playlist (struct representation in DASH), as
 the sub-demuxer gives AVERROR_EOF or an error of its own for it.
 
-MARKER-guarded: MAK_SEGMENT_SKIPS_V3 in every inserted hunk.
+MARKER-guarded: MAK_SEGMENT_SKIPS_V4 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_segment_skips.py <ffmpeg_src_dir>
@@ -89,7 +93,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_SEGMENT_SKIPS_V3'
+MARKER = 'MAK_SEGMENT_SKIPS_V4'
 
 HLS = 'libavformat/hls.c'
 DASH = 'libavformat/dashdec.c'
@@ -550,6 +554,17 @@ DASH_READ_SEEK_NEW = (
 )
 
 
+HLS_LIVE_START = (
+    '        if (c->live_start_index < 0)\n'
+    '            seq_no = pls->start_seq_no + FFMAX(pls->n_segments +\n')
+HLS_LIVE_START_NEW = (
+    '        /* ' + MARKER + ': nothing leaves an EVENT playlist. */\n'
+    '        if (c->first_packet && pls->type == PLS_TYPE_EVENT)\n'
+    '            seq_no = pls->start_seq_no;\n'
+    '        else if (c->live_start_index < 0)\n'
+    '            seq_no = pls->start_seq_no + FFMAX(pls->n_segments +\n')
+
+
 def dash_seek_call(kind):
     old = (f'            ret = dash_seek(s, c->{kind}[i], seek_pos_msec, flags, '
            f'!c->{kind}[i]->ctx);\n')
@@ -591,6 +606,7 @@ def apply(p):
         ('segment skipped after seg_max_retry', HLS_SKIP, HLS_SKIP_NEW),
         ('read error of the sub-demuxer', HLS_SUB_READ, HLS_SUB_READ_NEW),
         ('reset of a playlist on a seek', HLS_SEEK_RESET, HLS_SEEK_RESET_NEW),
+        ('first segment', HLS_LIVE_START, HLS_LIVE_START_NEW),
         ('hls_options end', HLS_OPTIONS_END, OPTION + HLS_OPTIONS_END),
     ]):
         p.optional(HLS, [(HLS_END_903, HLS_COUNT + HLS_END_903),

@@ -57,6 +57,6 @@ int mak_cursor_take(struct mak_cursor *c, struct demux_packet **out, int max,
  * first packet and at the end, and what follows. False before the first
  * packet. From any thread. */
 bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
-                      int *skip, enum mak_cursor_next *next);
+                      int64_t *skip, enum mak_cursor_next *next);
 
 #endif

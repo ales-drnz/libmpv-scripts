@@ -124,6 +124,15 @@ static int mp_property_duration_estimated(void *ctx, struct m_property *prop,
                               mpctx->demuxer->mak_duration_estimated);
 }
 
+/* Whether [d] tells no length, and may have no end. */
+static bool mak_demuxer_live(struct demuxer *d)
+{
+    const char *type = d->filetype ? d->filetype : "";
+    bool adaptive = strstr(type, "hls") || strstr(type, "dash");
+    return d->is_network && d->mak_duration_unknown &&
+           (adaptive || (!d->seekable && d->filesize < 0));
+}
+
 /* MAK_WAVEFORM_PATCH_V5 ─── read-only property: whether what plays has no
  * end known, decided once, when it opened: a radio, an HLS or DASH stream on
  * the air, a mak-pcm:// source. mpv shows a duration for those too, the last
@@ -137,10 +146,7 @@ static int mp_property_source_live(void *ctx, struct m_property *prop,
     struct demuxer *d = mpctx->demuxer;
     if (!d || !mpctx->stream_open_filename)
         return M_PROPERTY_UNAVAILABLE;
-    const char *type = d->filetype ? d->filetype : "";
-    bool adaptive = strstr(type, "hls") || strstr(type, "dash");
-    bool live = d->is_network && d->mak_duration_unknown &&
-                (adaptive || (!d->seekable && d->filesize < 0));
+    bool live = mak_demuxer_live(d);
     if (mpctx->opts->mak_waveform_duration_hint > 0)
         live = false;
     if (bstr_startswith0(bstr0(mpctx->stream_open_filename), "mak-pcm://"))

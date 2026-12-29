@@ -154,6 +154,9 @@
 //                 it at the segment it reads, and no packet is missing (V2
 //                 counted from zero and dropped the packets as before the
 //                 target).
+//   hls-event     a playlist of type EVENT with six segments and no end, a
+//                 transcode under way: the first packet is that of the first
+//                 segment (upstream starts at the third from the end).
 //   hls-live      a live playlist with a segment more every second, no reply
 //                 for 3 s: the read fails, no AVERROR_EOF, and the reads
 //                 after it go on from the segment that failed, with no hole
@@ -503,6 +506,20 @@ int main(int argc, char **argv)
                 check(took < 0.9, msg);
             }
         }
+    } else if (!strcmp(mode, "hls-event")) {
+        snprintf(url, sizeof url, "http://127.0.0.1:%s/event.m3u8", argv[2]);
+        AVFormatContext *s = NULL;
+        AVPacket *pkt = av_packet_alloc();
+        int r = avformat_open_input(&s, url, NULL, NULL);
+        if (r >= 0)
+            r = av_read_frame(s, pkt);
+        // The muxer starts its clock at 1.4 s.
+        double at = r < 0 ? -1 : pkt->pts * av_q2d(s->streams[pkt->stream_index]->time_base);
+        snprintf(msg, sizeof msg, "it begins at its first segment (%.3f s, %s)", at,
+                 r < 0 ? av_err2str(r) : "read");
+        check(r >= 0 && at < 1.9, msg);
+        av_packet_free(&pkt);
+        avformat_close_input(&s);
     } else if (!strncmp(mode, "hls-live", 8)) {
         int errors, err, holes;
         double secs;

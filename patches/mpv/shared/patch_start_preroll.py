@@ -23,6 +23,10 @@ same sound. Such a seek does not leave the cache for this: when the point
 0.5 s earlier is not cached and the target is, it goes to the target alone,
 as upstream. A stream that cannot seek goes on seeking in what is cached.
 
+An M4A lost its first 1024 samples. The packet before time 0 has the samples
+the AAC encoder added and is decoded for the next one alone, but mpv did not
+count it, and left out as many samples again of the frame after it.
+
 Test: verify/tests/native/start_preroll_test.c.
 
 Usage: patch_start_preroll.py <mpv source dir>
@@ -36,7 +40,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
 import anchor  # noqa: E402
 
-MARKER = "MAK_START_PREROLL_PATCH_V2"
+MARKER = "MAK_START_PREROLL_PATCH_V3"
 
 
 def apply(p):
@@ -81,6 +85,23 @@ def apply(p):
             "    }\n"
             "\n"
             "    if (!mak_cached && !demux_seek(mpctx->demuxer, demux_pts, demux_flags)) {\n",
+        ),
+    ])
+    p.edits("audio/decode/ad_lavc.c", [
+        (
+            "    if (priv->avframe->flags & AV_FRAME_FLAG_DISCARD)\n"
+            "        av_frame_unref(priv->avframe);\n",
+            "    if (priv->avframe->flags & AV_FRAME_FLAG_DISCARD) {\n"
+            f"        // {MARKER}: it is a part of what the encoder added.\n"
+            "        AVFrameSideData *mak_sd =\n"
+            "            av_frame_get_side_data(priv->avframe, AV_FRAME_DATA_SKIP_SAMPLES);\n"
+            "        if (mak_sd && mak_sd->size >= 10)\n"
+            "            priv->skip_samples += AV_RL32(mak_sd->data);\n"
+            "        priv->skip_samples -= MPMIN(priv->skip_samples,\n"
+            "                                    priv->avframe->nb_samples);\n"
+            "        priv->preroll_done = true;\n"
+            "        av_frame_unref(priv->avframe);\n"
+            "    }\n",
         ),
     ])
 

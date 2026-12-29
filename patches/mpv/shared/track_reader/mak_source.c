@@ -27,11 +27,13 @@ struct mak_source {
     int              stream;
     double           start_secs, duration_secs;
 
-    /* The first packet of the track, once it was read, and how many come
-     * before the next one after a seek, or -1. */
+    /* The first packet of the track, once the cache gave it, and for
+     * mak_source_place how many come before the one of the last seek: -1
+     * until that is read, and when it is not known. */
     bool             began;
-    int64_t          first_pts, step, nth;
-    int64_t          lead;
+    int64_t          first_pts;
+    bool             sought;
+    int64_t          nth, elapsed;
 
     /* Whether the packets come from the cache: for mak_source_reach, from
      * another thread, which never sees it go back to true. */
@@ -130,9 +132,8 @@ static bool is_stream(struct mak_source *s)
 enum mak_read_result mak_source_open(struct mak_source *s)
 {
     mak_source_close(s);
-    s->began = false;
+    s->sought = false;
     s->nth = -1;
-    s->lead = 0;
     if (atomic_load(&s->cached)) {
         mak_cursor_restart(s->spec.cursor);
         s->start_secs = s->spec.track.start_secs;
@@ -260,34 +261,40 @@ static enum mak_read_result next_cached(struct mak_source *s, AVPacket *pkt,
 /* [pkt] is the next one of the track. */
 static void count_packet(struct mak_source *s, const AVPacket *pkt)
 {
-    if (!s->began) {
+    bool cached = atomic_load(&s->cached);
+    int64_t first = s->first_pts;
+    if (cached && !s->began && !s->sought) {
         s->began = true;
         s->first_pts = pkt->pts;
-        s->step = pkt->duration;
-        return;
     }
-    if (s->nth < 0)
+    if (!s->sought)
         return;
-    int64_t before = s->nth;
-    s->nth = -1;
-    s->lead = 0;
-    if (!atomic_load(&s->cached)) {
+    s->sought = false;
+    if (!cached) {
         AVStream *st = s->fmt->streams[s->stream];
-        /* The whole table: that of a fragmented file fills as it is read. */
-        before = st->nb_frames > 0 &&
-                 st->nb_frames == avformat_index_get_entries_count(st)
-               ? av_index_search_timestamp(st, pkt->dts, AVSEEK_FLAG_ANY |
-                                                         AVSEEK_FLAG_BACKWARD)
-               : -1;
+        int entries = avformat_index_get_entries_count(st);
+        s->nth = -1;
+        /* The table of the whole track: that of a fragmented file fills as it
+         * is read. An edit list leaves some out. */
+        if (st->nb_frames > 0 && entries > 0 && entries <= st->nb_frames) {
+            s->nth = av_index_search_timestamp(st, pkt->dts, AVSEEK_FLAG_ANY |
+                                                             AVSEEK_FLAG_BACKWARD);
+            first = avformat_index_get_entry(st, 0)->timestamp;
+        }
+    } else if (!s->began) {
+        s->nth = -1;
     }
-    if (before > 0 && s->step > 0 && pkt->pts != AV_NOPTS_VALUE &&
-        s->first_pts != AV_NOPTS_VALUE)
-        s->lead = before * s->step - (pkt->pts - s->first_pts);
+    if (pkt->pts == AV_NOPTS_VALUE || first == AV_NOPTS_VALUE)
+        s->nth = -1;
+    else
+        s->elapsed = pkt->pts - first;
 }
 
-int64_t mak_source_lead(struct mak_source *s)
+bool mak_source_place(struct mak_source *s, int64_t *nth, int64_t *elapsed)
 {
-    return s->lead;
+    *nth = s->nth;
+    *elapsed = s->elapsed;
+    return !s->sought && s->nth >= 0;
 }
 
 static enum mak_read_result next_packet(struct mak_source *s, AVPacket *pkt,
@@ -325,7 +332,7 @@ enum mak_read_result mak_source_seek(struct mak_source *s, int64_t ts,
     *found = false;
     if (atomic_load(&s->cached)) {
         double pts = (ts + 0.5) * av_q2d(s->spec.time_base), start, end;
-        int skip;
+        int64_t skip;
         enum mak_cursor_next next;
         bool any = mak_cursor_reach(s->spec.cursor, &start, &end, &skip, &next);
         /* Short of the packet it wants, the download brings it. */
@@ -334,18 +341,18 @@ enum mak_read_result mak_source_seek(struct mak_source *s, int64_t ts,
             return leave_cache(s, MAK_READ_NOT_KEPT);
         drop_batch(s);
         *found = mak_cursor_seek(s->spec.cursor, pts, &s->nth);
+        s->sought = *found;
         return *found ? MAK_READ_OK : leave_cache(s, MAK_READ_OK);
     }
     *found = av_seek_frame(s->fmt, s->stream, ts, AVSEEK_FLAG_BACKWARD) >= 0;
-    if (*found)
-        s->nth = 0;   /* the index tells */
+    s->sought = *found;
     return MAK_READ_OK;
 }
 
 bool mak_source_reach(struct mak_source *s, struct mak_source_reach *reach)
 {
     double start, end;
-    int skip;
+    int64_t skip;
     enum mak_cursor_next next;
     if (!atomic_load(&s->cached) ||
         !mak_cursor_reach(s->spec.cursor, &start, &end, &skip, &next))

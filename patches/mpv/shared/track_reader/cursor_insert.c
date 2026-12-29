@@ -74,6 +74,10 @@ static void mak_first_times(struct demux_stream *ds, struct demux_packet *dp)
     dp->pts = MP_ADD_PTS(dp->pts, e->by);
 }
 
+/* A step in the timestamps of a stream longer than this is a segment that
+ * did not come. */
+#define LOST_SECS 1.0
+
 /* [dp] enters [q], at its end. */
 static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
                            struct demux_packet *dp)
@@ -95,6 +99,13 @@ static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
                        now.dts == first->dts && now.pos == first->pos &&
                        now.skip == first->skip;
     }
+    /* A segment that came as something else, such as the page of a proxy, is
+     * lost without an error: the timestamps step over it. */
+    if (in->d_thread->mak_nested && q->mak_last != MP_NOPTS_VALUE &&
+        dp->pts != MP_NOPTS_VALUE && dp->pts - q->mak_last > LOST_SECS)
+        in->mak_run++;
+    q->mak_last = dp->pts == MP_NOPTS_VALUE ? dp->pts
+                                            : dp->pts + MPMAX(dp->duration, 0);
     dp->mak_run = mak_run_now(in);
     dp->mak_nth = q->mak_count++;
     q->mak_end = false;
@@ -105,6 +116,7 @@ static void mak_run_clear(struct demux_queue *q)
     q->mak_serial = ++q->ds->in->mak_serials;
     q->mak_first = -1;
     q->mak_count = 0;
+    q->mak_last = MP_NOPTS_VALUE;
     q->mak_start = q->mak_end = false;
 }
 
@@ -143,8 +155,10 @@ struct mak_cursor {
     struct mak_place at;           /* the reader's */
     /* mak_cursor_reach, under the lock of the guard. */
     struct mak_place reach;
-    double reach_start, reach_end;
-    int reach_out, reach_skip;     /* samples left out: before it, at its end */
+    uint64_t reach_at;             /* the queue of [at] when last looked at */
+    double reach_start, reach_end; /* of its last packet, without the jumps */
+    double reach_length, reach_jumps;
+    int64_t reach_out, reach_skip; /* samples left out: before it, at its end */
     enum mak_cursor_next reach_next;
 };
 
@@ -253,7 +267,8 @@ static struct demux_packet *mak_step(struct demux_internal *in, int index,
     } else {
         return NULL;   /* the cache dropped it */
     }
-    if (dp && dp->mak_run != run)
+    /* Nor from the disk, with the lock held. */
+    if (dp && (dp->mak_run != run || dp->is_cached))
         return NULL;
     if (dp) {
         *p = (struct mak_place){
@@ -338,15 +353,20 @@ bool mak_cursor_seek(struct mak_cursor *c, double pts, int64_t *nth)
     return found;
 }
 
+/* The packets mak_cursor_reach goes through in one hold of the lock. */
+#define REACH_STEPS 512
+
 bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
-                      int *skip, enum mak_cursor_next *next)
+                      int64_t *skip, enum mak_cursor_next *next)
 {
     struct demux_internal *in = mak_feed_guard_lock(c->guard);
     if (in) {
         mp_mutex_lock(&in->lock);
         struct mak_place *p = &c->reach;
         /* A start that was read again takes the place of one that went. */
-        if ((c->at.serial && c->at.serial != p->serial) ||
+        bool moved = c->at.serial && c->at.serial != c->reach_at;
+        c->reach_at = c->at.serial;
+        if ((moved && c->at.serial != p->serial) ||
             (p->serial && !mak_find_queue(in, c->index, p->serial) &&
              mak_first_queue(in, c->index)))
             *p = (struct mak_place){0};
@@ -359,9 +379,15 @@ bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
             p->dp = q->head;
             p->cum = q->head->cum_pos;
             p->on = true;
+            c->reach_length = 0;   /* the step to it is no jump */
         }
         struct demux_packet *dp;
-        while (1) {
+        for (int steps = 1;; steps++) {
+            /* Who plays needs the lock too. */
+            if (steps % REACH_STEPS == 0) {
+                mp_mutex_unlock(&in->lock);
+                mp_mutex_lock(&in->lock);
+            }
             bool first = !c->reach.serial;
             dp = mak_step(in, c->index, &c->reach, &c->reach_next);
             if (!dp)
@@ -369,12 +395,23 @@ bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
             /* What the decoder leaves out on the way: FFmpeg asks for it
              * again at each segment of a DASH stream. */
             c->reach_out = first ? 0 : c->reach_out + c->reach_skip +
-                                       (int)mak_skipped_samples(dp, false);
+                                       mak_skipped_samples(dp, false);
             c->reach_skip = 0;
             if (dp->pts == MP_NOPTS_VALUE)
                 continue;
-            c->reach_start = dp->pts;
-            c->reach_end = dp->pts + MPMAX(dp->duration, 0);
+            /* The decoder counts samples: a timestamp that jumps, at a
+             * discontinuity, moves none of them. */
+            double pts = dp->pts, length = MPMAX(dp->duration, 0);
+            if (first)
+                c->reach_jumps = 0;
+            else if (c->reach_length > 0 &&
+                     fabs(pts - c->reach_jumps - c->reach_end) >
+                     1.5 * MPMAX(c->reach_length, length))
+                c->reach_jumps = pts - c->reach_end;
+            pts -= c->reach_jumps;
+            c->reach_start = pts;
+            c->reach_end = pts + length;
+            c->reach_length = length;
             c->reach_skip = mak_skipped_samples(dp, true);
         }
         mp_mutex_unlock(&in->lock);

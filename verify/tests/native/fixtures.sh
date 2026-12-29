@@ -231,6 +231,22 @@ if [[ ! -f "$d/done" ]]; then
   touch "$d/done"
 fi
 
+# MP4s whose packets are not where their times say (inexact*, exact*).
+if [[ ! -f "$d/done.places" ]]; then
+  # It begins with the short last packet of one of the four.
+  at="$(ffprobe -v error -show_entries packet=dts_time,duration -of csv=p=0 "$d/m4acat.m4a" |
+        awk -F, '$1 > 1 && $2 < 1024 { print $1; exit }')"
+  ff -ss "$at" -i "$d/m4acat.m4a" -c copy "$d/m4ajoint.m4a"
+  # Frames that Matroska times in milliseconds, and frames the encoder added
+  # at each joint.
+  ff -i "$d/flacmka.mka" -c copy -strict -2 "$d/flacms.mp4"
+  ff -i "$d/wav.wav" -c:a libmp3lame -b:a 128k "$d/one.mp4"
+  printf "file 'one.mp4'\n%.0s" 1 2 3 4 > "$d/cat.txt"
+  ff -f concat -i "$d/cat.txt" -c copy "$d/mp3joint.mp4"; rm "$d/cat.txt" "$d/one.mp4"
+  for f in m4ajoint.m4a flacms.mp4 mp3joint.mp4; do ff -i "$d/$f" -map 0:a:0 -f f32le "$d/${f%.*}.f32"; done
+  touch "$d/done.places"
+fi
+
 # The files of track_cache_test: long enough to be read while they download.
 d="$D/download"; mkdir -p "$d"
 if [[ ! -f "$d/done" ]]; then
@@ -276,6 +292,13 @@ if [[ ! -f "$d/done.restarted" ]]; then
     -hls_playlist_type vod -start_number 2 -hls_segment_filename "$d/hlsaac%d.b.ts" "$d/restarted.m3u8"
   rm "$d/restarted.m3u8"
   touch "$d/done.restarted"
+fi
+# hlsevent: a transcode under way, whose playlist grows. hlsjump: three
+# segments of it do not come, and nothing says so but the times.
+if [[ ! -f "$d/hlsjump.m3u8" ]]; then
+  sed 's/PLAYLIST-TYPE:VOD/PLAYLIST-TYPE:EVENT/; /ENDLIST/d' "$d/hlsaac.m3u8" > "$d/hlsevent.m3u8"
+  awk '/^#EXTINF/ { inf = $0; next } /^hlsaac[345]\.ts/ { next }
+       /^hlsaac/ { print inf } { print }' "$d/hlsaac.m3u8" > "$d/hlsjump.m3u8"
 fi
 
 d="$D/ebu"; mkdir -p "$d"
@@ -388,6 +411,7 @@ fi
 [[ -f "$d/g_128.mp3" ]] || ff -i "$d/g_full.flac" -c:a libmp3lame -b:a 128k "$d/g_128.mp3"
 [[ -f "$d/g_low.mp3" ]] || ff -i "$d/g_full.flac" -ar 8000 -ac 1 -c:a libmp3lame -b:a 8k "$d/g_low.mp3"
 [[ -f "$d/g_adts.aac" ]] || ff -i "$d/g_full.flac" -c:a aac -aac_pns 0 -b:a 128k "$d/g_adts.aac"
+[[ -f "$d/g_aac.m4a" ]] || ff -i "$d/g_full.flac" -c:a aac -aac_pns 0 -b:a 128k "$d/g_aac.m4a"
 [[ -f "$d/g_opus.opus" ]] || ff -i "$d/g_full.flac" -c:a libopus -b:a 96k "$d/g_opus.opus"
 [[ -f "$d/g_block.flac" ]] || ff -i "$d/g_full.flac" -af asetnsamples=4608:p=0 -c:a flac -frame_size 4608 "$d/g_block.flac"
 if [[ ! -f "$d/rates.cue" ]]; then

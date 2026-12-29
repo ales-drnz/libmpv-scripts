@@ -95,18 +95,19 @@ enum mak_read_result mak_source_next(struct mak_source *s, AVPacket *pkt,
 enum mak_read_result mak_source_seek(struct mak_source *s, int64_t ts,
                                      bool *found);
 
-/* After a seek in a track whose packets all last the same: how much longer the
- * packets before the one it went to are than the timestamps say, in the time
- * base of the track. A file joined from several without encoding it again has
- * timestamps that step over what the encoder added at each joint. */
-int64_t mak_source_lead(struct mak_source *s);
+/* The packet the last seek went to: how many of the track come before it, and
+ * how long after the first one its timestamp is, in the time base of the
+ * track. The two do not agree in a file joined from several without encoding
+ * it again, and in one whose timestamps were rounded. False when the number is
+ * not known, as in a fragmented file. */
+bool mak_source_place(struct mak_source *s, int64_t *nth, int64_t *elapsed);
 
 /* What can be read without a wait, from any thread: up to the timestamp [end]
  * in seconds, which is that of the end of the track with [ended]. False for a
  * file, and before the first packet. */
 struct mak_source_reach {
     double end;
-    int    skip;      /* the samples before [end] that are no audio */
+    int64_t skip;     /* the samples before [end] that are no audio */
     bool   ended;     /* the end of the track is there */
     bool   growing;   /* more comes */
 };

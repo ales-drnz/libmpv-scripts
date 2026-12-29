@@ -8,6 +8,8 @@
 // them in the first half second.
 //   mp3, low   MP3 at 128 and at 8 kbit/s: 60 and 330 ms wrong without it
 //   adts, opus AAC in ADTS and Opus
+//   m4a        AAC in MP4, which has the 4 s of its source, no frame
+//              less (it takes FFmpeg 9 to see one go, the kit has that test)
 //   flac       lossless (control)
 //   cue        a track of a .cue whose file before has another rate: the
 //              output opens at the rate of the track
@@ -195,11 +197,15 @@ int main(int argc, char **argv)
     char file[4096], out[4096];
     snprintf(file, sizeof file, "%s/%s", argv[2],
              IS("low") ? "g_low.mp3" : IS("adts") ? "g_adts.aac" :
+             IS("m4a") ? "g_aac.m4a" :
              IS("opus") ? "g_opus.opus" : IS("flac") ? "g_full.flac" : "g_128.mp3");
     snprintf(out, sizeof out, "%s/start.raw", argv[3]);
     int rate = IS("low") ? 8000 : 48000;
     long nw, n;
     float *whole = play(file, out, 0, 0, &nw);
+    if (IS("m4a"))
+        mt_check(nw >= 4 * rate && nw < 4 * rate + 1024, "as long as its source, but for "
+                 "the end of the last frame (%ld samples)", nw);
     const double starts[] = {0.02, 0.1, 0.3, 0.45, 0.7, 1.0, 1.5, 2.5};
     // Played whole, an MP3 of 8 kHz may begin up to 0.1 s before the time 0 of
     // its header (LAME 3.100, 529 samples). One shift for every start.

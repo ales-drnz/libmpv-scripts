@@ -101,14 +101,16 @@ static void entry_options(struct MPContext *mpctx, struct playlist_entry *e,
     talloc_free(conf);
 }
 
-/* Reads [sh] from the cache of [demuxer], when that can give it. */
+/* Reads [sh] from the cache of [demuxer], when that can give it. mpv takes
+ * what came so far for the length of a stream that tells none: [hint] is. */
 static void cache_source(struct demuxer *demuxer, struct sh_stream *sh,
-                         struct mak_source_spec *from)
+                         double hint, struct mak_source_spec *from)
 {
     from->par = mp_codec_params_to_av(sh->codec);
     from->format = strdup(demuxer->filetype ? demuxer->filetype : "");
     from->time_base = mp_get_codec_timebase(sh->codec);
-    from->duration = MPMAX(demuxer->duration, 0);
+    from->duration = MPMAX(demuxer->mak_duration_unknown ? hint
+                                                         : demuxer->duration, 0);
     if (from->par && from->format)
         from->cursor = mak_cursor_new(demuxer, sh);
 }
@@ -167,12 +169,19 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
         if (!atomic_load(&mpctx->open_done))
             return "loading";
         struct demuxer *ahead = mpctx->open_res_demuxer;
+        double hint = 0;
+        for (int n = 0; n < e->num_params; n++) {
+            if (bstr_equals0(e->params[n].name, "waveform-duration-hint"))
+                hint = bstrtod(e->params[n].value, NULL);
+        }
+        if (ahead && mak_demuxer_live(ahead) && !(hint > 0))
+            return "unseekable";
         struct sh_stream *sh = ahead && ahead->is_network ? only_audio(ahead)
                                                           : NULL;
         if (sh && mak_scan_track_of(ahead, sh, &src->from.track) &&
             src->from.track.lavf_index >= 0)
         {
-            cache_source(ahead, sh, &src->from);
+            cache_source(ahead, sh, hint, &src->from);
             src->from.unknown = false;
         }
         if (ahead && opens_once(ahead)) {
@@ -224,7 +233,8 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
         return "unseekable";
     /* The cache gives the packets as lavf read them. */
     if (demuxer->is_network && src->from.track.lavf_index >= 0)
-        cache_source(demuxer, track->stream, &src->from);
+        cache_source(demuxer, track->stream,
+                     mpctx->opts->mak_waveform_duration_hint, &src->from);
     if (opens_once(demuxer)) {
         if (src->from.cursor)
             return NULL;
