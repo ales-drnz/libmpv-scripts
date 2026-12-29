@@ -182,7 +182,7 @@ AVCodecContext *mak_scan_open_decoder(float ac3drc,
 /* Settles [an] as failed, the loudness scan with it. */
 void mak_scan_failed(struct mak_analysis *an);
 /* What tells the sources apart (mak_scan_coord.c), for the reader of a track
- * (mak_reader.c) too. */
+ * (mak_source.c) too. */
 int mak_scan_pick_stream(const AVFormatContext *fmt,
                          const struct mak_scan_track *t);
 bool mak_scan_is_file(const AVFormatContext *fmt);

@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V2 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V3 ─── exact reads of the samples of a track.
  * See mak_reader.h. */
 #include "audio/mak_reader.h"
 
@@ -37,19 +37,17 @@ struct mak_reader {
     struct mp_cancel *cancel;
     /* The open failed: its thread closes the source, and waits for nothing. */
     bool failed;
-    struct mak_reader_source src;
+    float ac3drc;
+    bool  exact;
 
-    AVFormatContext *fmt;
+    struct mak_source *from;
     AVCodecContext  *dec;
     SwrContext      *swr;
     AVPacket        *pkt;
     AVFrame         *frame;
-    int              stream;
 
     /* Of the first frame, for good. */
     int     rate, channels;
-    double  start_secs;   /* the file's own start */
-    double  duration_secs;
     int64_t origin;       /* the timestamp of sample 0, in samples */
     bool    has_origin;
     int64_t preroll;      /* of a seek, in samples; -1: from the start */
@@ -78,17 +76,30 @@ struct mak_reader {
 
 /* ─── lifetime ───────────────────────────────────────────────────── */
 
+/* Whether the thread that reads must stop: also for a process that exits
+ * without destroying its cores, which waits for it (mak_scan.c). */
+static int stopped(void *opaque)
+{
+    struct mak_reader *r = opaque;
+    return atomic_load(&r->closed) || r->failed || atomic_load(&mak_analysis_exiting) ||
+           (r->cancel && mp_cancel_test(r->cancel));
+}
+
 struct mak_reader *mak_reader_new(struct mak_reader_source src)
 {
     struct mak_reader *r = calloc(1, sizeof(*r));
     if (!r) {
-        free(src.url);
-        mak_scan_close_fd(src.fd);
-        av_dict_free(&src.net_opts);
+        mak_source_spec_free(&src.from);
         return NULL;
     }
     atomic_store(&r->refs, 1);
-    r->src = src;
+    r->ac3drc = src.ac3drc;
+    r->exact = src.exact;
+    r->from = mak_source_new(src.from, stopped, r);
+    if (!r->from) {
+        free(r);
+        return NULL;
+    }
     return r;
 }
 
@@ -101,8 +112,7 @@ struct mak_reader *mak_reader_ref(struct mak_reader *r)
 static void close_source(struct mak_reader *r)
 {
     avcodec_free_context(&r->dec);
-    if (r->fmt)
-        mak_scan_close_source(&r->fmt);
+    mak_source_close(r->from);
 }
 
 void mak_reader_unref(struct mak_reader *r)
@@ -119,9 +129,7 @@ void mak_reader_unref(struct mak_reader *r)
     if (r->meter)
         mak_loud_worker_destroy(r->meter);
 #endif
-    free(r->src.url);
-    mak_scan_close_fd(r->src.fd);
-    av_dict_free(&r->src.net_opts);
+    mak_source_free(r->from);
     free(r);
 }
 
@@ -135,33 +143,19 @@ bool mak_reader_closed(struct mak_reader *r)
     return atomic_load(&r->closed);
 }
 
-/* Whether the thread that reads must stop: also for a process that exits
- * without destroying its cores, which waits for it (mak_scan.c). */
-static int stopped(void *opaque)
-{
-    struct mak_reader *r = opaque;
-    return atomic_load(&r->closed) || r->failed || atomic_load(&mak_analysis_exiting) ||
-           (r->cancel && mp_cancel_test(r->cancel));
-}
-
-static enum mak_read_result failure(struct mak_reader *r)
-{
-    return stopped(r) ? MAK_READ_CANCELLED : MAK_READ_FAILED;
-}
-
 /* ─── the source ─────────────────────────────────────────────────── */
 
 /* The samples a seek must land before the first one wanted, or -1 for a
  * source to decode from its start: every one not known to be exact. */
 static int64_t preroll_of(struct mak_reader *r)
 {
-    const char *name = r->fmt->iformat->name;
-    const AVStream *st = r->fmt->streams[r->stream];
-    enum AVCodecID id = st->codecpar->codec_id;
+    struct mak_source_info info = mak_source_info(r->from);
+    const char *name = info.format;
+    enum AVCodecID id = info.par->codec_id;
     /* A time base that tells one sample from the next: not that of Matroska,
      * in milliseconds. */
-    int64_t ticks = (int64_t)r->rate * st->time_base.num;
-    if (!r->has_origin || ticks <= 0 || st->time_base.den % ticks)
+    int64_t ticks = (int64_t)r->rate * info.time_base.num;
+    if (!r->has_origin || ticks <= 0 || info.time_base.den % ticks)
         return -1;
     bool mp3 = id == AV_CODEC_ID_MP3;
     bool lossless = (id >= AV_CODEC_ID_PCM_S16LE &&
@@ -178,7 +172,7 @@ static int64_t preroll_of(struct mak_reader *r)
         return -1;
     if (lossless)
         return 0;
-    if (!r->src.exact && mak_scan_exact_seek_codec(id))
+    if (!r->exact && mak_scan_exact_seek_codec(id))
         return (int64_t)INEXACT_PREROLL_SECS * r->rate;
     return -1;
 }
@@ -190,69 +184,16 @@ static void forget_position(struct mak_reader *r, int64_t next)
     r->broken = r->draining = r->ended = r->changed = false;
 }
 
-/* Whether the address leads to a playlist of segments, or to a stream that
- * cannot seek. Reads its first bytes alone: to open it would load the first
- * segments, which starts a transcode. */
-static bool is_stream(struct mak_reader *r)
-{
-    AVIOContext *pb = NULL;
-    const AVInputFormat *format = NULL;
-    AVDictionary *opts = NULL;
-    AVIOInterruptCB cb = {stopped, r};
-    if (!strstr(r->src.url, "://"))
-        return false;
-    av_dict_copy(&opts, r->src.net_opts, 0);
-    av_dict_set(&opts, "rw_timeout", "5000000", 0);
-    bool stream = false;
-    if (avio_open2(&pb, r->src.url, AVIO_FLAG_READ, &cb, &opts) >= 0) {
-        stream = !(pb->seekable & AVIO_SEEKABLE_NORMAL) ||
-            (av_probe_input_buffer2(pb, &format, r->src.url, NULL, 0, 0) >= 0 &&
-             (strstr(format->name, "hls") || strstr(format->name, "dash")));
-    }
-    avio_closep(&pb);
-    av_dict_free(&opts);
-    return stream;
-}
-
 /* Opens the source again, at its start. */
 static enum mak_read_result open_source(struct mak_reader *r)
 {
     close_source(r);
     forget_position(r, 0);
-    r->fmt = avformat_alloc_context();
-    if (!r->fmt)
-        return MAK_READ_FAILED;
-    r->fmt->interrupt_callback.callback = stopped;
-    r->fmt->interrupt_callback.opaque = r;
-#ifdef __EMSCRIPTEN__
-    /* A reader can stay open unread, and a browser gives six connections to
-     * a server (webio.c). */
-    av_dict_set(&r->src.net_opts, "let_go", "1", 0);
-#endif
-    if (mak_scan_open_source(&r->fmt, r->src.url, r->src.fd,
-                             r->src.net_opts) < 0 ||
-        avformat_find_stream_info(r->fmt, NULL) < 0)
-        return failure(r);
-    /* The frame numbers of an MP3 damaged in the middle are not those of its
-     * whole decode (patch_ffmpeg_quick_seek.py). */
-    av_opt_set_int(r->fmt, "mak_frame_seek", 0, AV_OPT_SEARCH_CHILDREN);
-    /* As the coordinator of the scan classifies it: a second reader of an
-     * adaptive stream would start its transcode again, and what cannot seek
-     * is not a whole file. */
-    if (!mak_scan_is_file(r->fmt))
-        return MAK_READ_UNSEEKABLE;
-    r->stream = mak_scan_pick_stream(r->fmt, &r->src.track);
-    if (r->stream < 0)
-        return MAK_READ_FAILED;
-    r->start_secs = r->fmt->start_time == AV_NOPTS_VALUE ? 0
-                  : r->fmt->start_time / (double)AV_TIME_BASE;
-    r->duration_secs = r->fmt->duration > 0
-                     ? r->fmt->duration / (double)AV_TIME_BASE : 0;
-    AVStream *st = r->fmt->streams[r->stream];
-    for (unsigned i = 0; i < r->fmt->nb_streams; i++)
-        r->fmt->streams[i]->discard = (int)i == r->stream ? AVDISCARD_DEFAULT
-                                                          : AVDISCARD_ALL;
-    r->dec = mak_scan_open_decoder(r->src.ac3drc, st->codecpar, st->time_base);
+    enum mak_read_result res = mak_source_open(r->from);
+    if (res != MAK_READ_OK)
+        return res;
+    struct mak_source_info info = mak_source_info(r->from);
+    r->dec = mak_scan_open_decoder(r->ac3drc, info.par, info.time_base);
     return r->dec ? MAK_READ_OK : MAK_READ_FAILED;
 }
 
@@ -289,7 +230,7 @@ static bool place_frame(struct mak_reader *r, int64_t *first)
     const AVFrame *f = r->frame;
     int64_t at = f->pts;
     if (at != AV_NOPTS_VALUE) {
-        at = av_rescale_q(at, r->fmt->streams[r->stream]->time_base,
+        at = av_rescale_q(at, mak_source_info(r->from).time_base,
                           (AVRational){1, r->rate});
         if (!r->has_origin && r->next == 0) {
             r->origin = at;
@@ -352,17 +293,16 @@ static enum mak_read_result next_frame(struct mak_reader *r)
         }
         if (ret != AVERROR(EAGAIN))
             r->broken = true;
-        ret = av_read_frame(r->fmt, r->pkt);
-        if (ret < 0) {
-            /* A connection that drops is not the end of the audio. */
-            if (stopped(r) || (r->fmt->pb && r->fmt->pb->error < 0))
-                return failure(r);
+        bool end;
+        enum mak_read_result res = mak_source_next(r->from, r->pkt, &end);
+        if (res != MAK_READ_OK)
+            return res;
+        if (end) {
             r->draining = true;
             avcodec_send_packet(r->dec, NULL);
             continue;
         }
-        if (r->pkt->stream_index == r->stream &&
-            avcodec_send_packet(r->dec, r->pkt) < 0)
+        if (avcodec_send_packet(r->dec, r->pkt) < 0)
             r->broken = true;
         av_packet_unref(r->pkt);
     }
@@ -389,7 +329,6 @@ enum mak_read_result mak_reader_open(struct mak_reader *r,
     r->pkt = av_packet_alloc();
     r->frame = av_frame_alloc();
     enum mak_read_result res = !r->pkt || !r->frame ? MAK_READ_FAILED
-        : r->src.unknown && r->src.fd < 0 && is_stream(r) ? MAK_READ_UNSEEKABLE
         : open_source(r);
     if (res == MAK_READ_OK)
         res = next_frame(r);
@@ -410,16 +349,14 @@ enum mak_read_result mak_reader_open(struct mak_reader *r,
 struct mak_reader_info mak_reader_info(struct mak_reader *r)
 {
     /* As demux_lavf.c takes it. */
-    double start = r->src.track.start_secs;
-    if (isnan(start))
-        start = r->start_secs;
+    struct mak_source_info info = mak_source_info(r->from);
     return (struct mak_reader_info){
         .rate = r->rate,
         .channels = r->channels,
-        .offset = r->origin - llround(start * r->rate),
+        .offset = r->origin - llround(info.start * r->rate),
         .seeks = r->preroll >= 0,
-        .stream = r->stream,
-        .duration = r->duration_secs,
+        .stream = info.stream,
+        .duration = info.duration,
     };
 }
 
@@ -428,12 +365,12 @@ struct mak_reader_info mak_reader_info(struct mak_reader *r)
  * further back, down to the start. */
 static enum mak_read_result seek_before(struct mak_reader *r, int64_t first)
 {
-    const AVStream *st = r->fmt->streams[r->stream];
+    AVRational tb = mak_source_info(r->from).time_base;
     for (int64_t back = r->preroll; first - back > 0; back = back * 4 + r->rate) {
         int64_t ts = av_rescale_q_rnd(first - back + r->origin,
-                                      (AVRational){1, r->rate}, st->time_base,
+                                      (AVRational){1, r->rate}, tb,
                                       AV_ROUND_DOWN);
-        if (av_seek_frame(r->fmt, r->stream, ts, AVSEEK_FLAG_BACKWARD) >= 0) {
+        if (mak_source_seek(r->from, ts)) {
             avcodec_flush_buffers(r->dec);
             forget_position(r, -1);
             enum mak_read_result res = next_frame(r);

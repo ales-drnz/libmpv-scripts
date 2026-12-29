@@ -25,7 +25,7 @@ same, so what decodes after the target is too. Only an MP3 damaged in the
 middle differs: read from its start, the frames after the damage count from
 it, and here they keep their place in the track. The option mak_frame_seek of
 the mp3 demuxer (on by default) turns it off for a reader that needs the
-samples of a whole decode there too (mak_reader.c).
+samples of a whole decode there too (mak_source.c).
 
 The C is in quick_seek/.
 

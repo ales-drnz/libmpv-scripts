@@ -25,6 +25,7 @@ Files touched
 =============
 
     audio/mak_reader.h/.c             NEW
+    audio/mak_source.h/.c             NEW
     audio/mak_levels.h/.c             NEW
     options/m_config_frontend.h/.c    mak_config_copy_base
     player/mak_property_headers.inc   the includes
@@ -46,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_TRACK_READER_PATCH_V2'
+MARKER = 'MAK_TRACK_READER_PATCH_V3'
 
 # After the first command: the comparison with the release before splits the
 # list at its commas, and the first one starts it.
@@ -130,8 +131,8 @@ CLOSE = '    mak_scan_file_closed(mpctx->global, mpctx->demuxer);\n'
 
 
 def apply(p):
-    for name in ('mak_reader.h', 'mak_reader.c', 'mak_levels.h',
-                 'mak_levels.c'):
+    for name in ('mak_reader.h', 'mak_reader.c', 'mak_source.h',
+                 'mak_source.c', 'mak_levels.h', 'mak_levels.c'):
         p.new_file(f'audio/{name}', p.asset(f'track_reader/{name}'))
     seam.headers(p, (
         f'/* {MARKER} */\n'
@@ -164,7 +165,7 @@ def apply(p):
     ])
     p.edits('meson.build', [
         ('source list', "    'audio/mak_scan.c',\n",
-         f"    # {MARKER}\n    'audio/mak_levels.c',\n    'audio/mak_reader.c',\n    'audio/mak_scan.c',\n"),
+         f"    # {MARKER}\n    'audio/mak_levels.c',\n    'audio/mak_reader.c',\n    'audio/mak_source.c',\n    'audio/mak_scan.c',\n"),
     ])
 
 

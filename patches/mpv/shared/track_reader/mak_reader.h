@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V2 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V3 ─── exact reads of the samples of a track.
  *
  * Sample N is the N-th that comes out of a decode of the whole file from its
  * start, without the delay and the padding of the encoder. A reader opens
@@ -22,6 +22,8 @@
  * its start, a slice of time at each call, and keeps what mak_levels.h says
  * and the loudness.
  *
+ * The packets come from mak_source.h.
+ *
  * One thread at a time reads. The core thread closes a reader at any time:
  * a read in progress stops at its next check, and the last reference frees
  * it. */
@@ -34,37 +36,21 @@
 
 #include "audio/mak_analysis.h"
 #include "audio/mak_levels.h"
-#include "audio/mak_scan.h"
+#include "audio/mak_source.h"
 
-struct AVDictionary;
 struct mpv_global;
 struct mp_cancel;
 
-enum mak_read_result {
-    MAK_READ_OK,
-    MAK_READ_CANCELLED,   /* its command was aborted, or the reader closed */
-    MAK_READ_FAILED,      /* the source cannot be opened or read */
-    MAK_READ_UNSEEKABLE,  /* a live or adaptive source, never opened twice */
-    MAK_READ_MISUSED,     /* a read of a reader that measures */
-};
-
-/* What a reader opens. It owns [url], [fd] and [net_opts]. */
+/* What a reader opens. */
 struct mak_reader_source {
-    char                 *url;       /* malloc'ed */
-    int                   fd;        /* a duplicate for fd://N, or -1 */
-    struct AVDictionary  *net_opts;
-    /* start_secs NAN: the start the file itself gives. */
-    struct mak_scan_track track;
-    /* An entry the player has not opened: nothing said yet that it is a
-     * file, and an adaptive stream is refused before its segments load. */
-    bool                  unknown;
-    float                 ac3drc;
-    bool                  exact;
+    struct mak_source_spec from;
+    float                  ac3drc;
+    bool                   exact;
 };
 
 struct mak_reader;
 
-/* A closed reader with one reference, or NULL: then [src] was freed. */
+/* A closed reader with one reference, or NULL: then [src.from] was freed. */
 struct mak_reader *mak_reader_new(struct mak_reader_source src);
 struct mak_reader *mak_reader_ref(struct mak_reader *r);
 void mak_reader_unref(struct mak_reader *r);

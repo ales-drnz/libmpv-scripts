@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V2 ─── the commands that read and measure a track,
+/* MAK_TRACK_READER_PATCH_V3 ─── the commands that read and measure a track,
  * for player/command.c:
  *
  *   mak-track-open [exact] [entry] [url]
@@ -81,8 +81,8 @@ static void entry_options(struct MPContext *mpctx, struct playlist_entry *e,
     struct mpv_global global = *mpctx->global;
     global.config = conf->shadow;
     src->ac3drc = mak_scan_ac3drc(&global);
-    if (src->fd < 0 && strstr(src->url, "://"))
-        mp_setup_av_network_options(&src->net_opts, NULL, &global, mpctx->log);
+    if (src->from.fd < 0 && strstr(src->from.url, "://"))
+        mp_setup_av_network_options(&src->from.net_opts, NULL, &global, mpctx->log);
     talloc_free(conf);
 }
 
@@ -101,24 +101,25 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
     if (!url[0])
         url = e->filename;
     *src = (struct mak_reader_source){
-        .fd = -1, .exact = exact, .unknown = true,
-        .track = {.lavf_index = -1, .mkv_id = -1, .ordinal = -1,
-                  .start_secs = NAN},
+        .from = {.fd = -1, .unknown = true,
+                 .track = {.lavf_index = -1, .mkv_id = -1, .ordinal = -1,
+                           .start_secs = NAN}},
+        .exact = exact,
     };
     if (bstr_startswith0(bstr0(url), "mak-pcm://"))
         return "unseekable";
     if (mak_scan_fd_num(url)) {
 #if MAK_SCAN_FD_IO
-        src->fd = mak_scan_file_fd(url, NULL, NULL);
+        src->from.fd = mak_scan_file_fd(url, NULL, NULL);
 #endif
-        if (src->fd < 0)
+        if (src->from.fd < 0)
             return "unseekable";
     }
     char *local = mp_file_url_to_filename(NULL, bstr0(url));
-    src->url = strdup(local ? local : url);
+    src->from.url = strdup(local ? local : url);
     talloc_free(local);
-    if (!src->url) {
-        mak_scan_close_fd(src->fd);
+    if (!src->from.url) {
+        mak_scan_close_fd(src->from.fd);
         return "failed";
     }
     entry_options(mpctx, e, src);
@@ -135,8 +136,8 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
     if (!mpctx->playback_initialized || !demuxer || !track || !track->stream ||
         !mpctx->stream_open_filename)
         return "no_track";
-    *src = (struct mak_reader_source){.fd = -1, .exact = exact};
-    if (!mak_scan_track_of(demuxer, track->stream, &src->track))
+    *src = (struct mak_reader_source){.from.fd = -1, .exact = exact};
+    if (!mak_scan_track_of(demuxer, track->stream, &src->from.track))
         return "external";
     const char *type = demuxer->filetype ? demuxer->filetype : "";
     if (bstr_startswith0(bstr0(mpctx->stream_open_filename), "mak-pcm://") ||
@@ -150,21 +151,21 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
     const char *status = NULL;
     if (mak_scan_fd_num(url)) {
 #if MAK_SCAN_FD_IO
-        src->fd = mak_scan_file_fd(url, demuxer, NULL);
+        src->from.fd = mak_scan_file_fd(url, demuxer, NULL);
 #endif
-        if (src->fd < 0)
+        if (src->from.fd < 0)
             status = "unseekable";
     }
     if (!status) {
-        src->url = strdup(url);
-        if (!src->url)
+        src->from.url = strdup(url);
+        if (!src->from.url)
             status = "failed";
     }
-    if (!status && src->fd < 0 && strstr(url, "://"))
-        mp_setup_av_network_options(&src->net_opts, NULL, mpctx->global,
+    if (!status && src->from.fd < 0 && strstr(url, "://"))
+        mp_setup_av_network_options(&src->from.net_opts, NULL, mpctx->global,
                                     mpctx->log);
     if (status)
-        mak_scan_close_fd(src->fd);
+        mak_scan_close_fd(src->from.fd);
     src->ac3drc = mak_scan_ac3drc(mpctx->global);
     talloc_free(local);
     return status;
