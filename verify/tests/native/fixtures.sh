@@ -203,6 +203,10 @@ if [[ ! -f "$d/done" ]]; then
   ff -i "$d/wav.wav" -c:a libmp3lame -b:a 96k "$d/short.mp3"
   cat "$d/mp3.mp3" "$d/short.mp3" > "$d/mp3cat.mp3"
   cat "$d/vorbis.ogg" "$d/vorbis.ogg" > "$d/oggcat.ogg"
+  # Joined without encoding again: the times step over what the encoder added
+  # at each joint, the decoder does not.
+  printf "file 'aac.m4a'\n%.0s" 1 2 3 4 > "$d/m4acat.txt"
+  ff -f concat -i "$d/m4acat.txt" -c copy "$d/m4acat.m4a"; rm "$d/m4acat.txt"
   for f in "$d"/*.*; do ff -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32"; done
   # An adaptive stream: its one segment is not there, and must not be asked.
   printf '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nnone.ts\n#EXT-X-ENDLIST\n' > "$d/list.m3u8"

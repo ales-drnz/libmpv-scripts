@@ -139,8 +139,10 @@ QUEUE_FIELD = '    bool is_eof;            // received true EOF here\n'
 QUEUE_FIELDS = QUEUE_FIELD + f"""
     // {MARKER}: mak_serial, new each time the queue is emptied; mak_first,
     // the stretch it begins with, -1 before the first packet; mak_start and
-    // mak_end, the track starts and ends here, with nothing missing since the last packet.
+    // mak_end, the track starts and ends here, with nothing missing since the
+    // last packet; mak_count, the packets that came.
     uint64_t mak_serial;
+    int64_t mak_count;
     int mak_first;
     bool mak_start, mak_end;
 """
@@ -266,7 +268,8 @@ def apply(p):
     p.new_file('demux/mak_cursor.h', p.asset('track_reader/mak_cursor.h'))
     p.edits('demux/packet.h', [
         ('demux_packet field', PACKET_FIELD,
-         PACKET_FIELD + f'    int mak_run;      // {MARKER}: demux.c internal\n'),
+         PACKET_FIELD + f'    int mak_run;      // {MARKER}: demux.c internal\n'
+         '    int64_t mak_nth;  // the packets before it in its queue\n'),
     ])
     if p.edits('demux/demux.c', DEMUX):
         p.write('demux/demux.c', p.text('demux/demux.c').rstrip('\n') + '\n'

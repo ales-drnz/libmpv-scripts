@@ -96,6 +96,7 @@ static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
                        now.skip == first->skip;
     }
     dp->mak_run = mak_run_now(in);
+    dp->mak_nth = q->mak_count++;
     q->mak_end = false;
 }
 
@@ -103,6 +104,7 @@ static void mak_run_clear(struct demux_queue *q)
 {
     q->mak_serial = ++q->ds->in->mak_serials;
     q->mak_first = -1;
+    q->mak_count = 0;
     q->mak_start = q->mak_end = false;
 }
 
@@ -305,7 +307,7 @@ int mak_cursor_take(struct mak_cursor *c, struct demux_packet **out, int max,
     return n;
 }
 
-bool mak_cursor_seek(struct mak_cursor *c, double pts)
+bool mak_cursor_seek(struct mak_cursor *c, double pts, int64_t *nth)
 {
     bool found = false;
     struct demux_internal *in = mak_feed_guard_lock(c->guard);
@@ -324,6 +326,7 @@ bool mak_cursor_seek(struct mak_cursor *c, double pts)
         found = dp && dp->mak_run == run && dp->pts != MP_NOPTS_VALUE &&
                 dp->pts <= pts;
         if (found) {
+            *nth = dp->mak_nth;
             c->at = (struct mak_place){
                 .serial = q->mak_serial, .run = run, .dp = dp, .on = true,
                 .cum = dp->cum_pos,

@@ -42,9 +42,10 @@ void mak_cursor_free(struct mak_cursor *c);
 
 /* Back to the start of the track. */
 void mak_cursor_restart(struct mak_cursor *c);
-/* To the last packet that starts at [pts] or before. False when the cache
+/* To the last packet that starts at [pts] or before, which has [nth] others
+ * of the track before it. False when the cache
  * does not hold it, or begins after it; then the cursor stays. */
-bool mak_cursor_seek(struct mak_cursor *c, double pts);
+bool mak_cursor_seek(struct mak_cursor *c, double pts, int64_t *nth);
 
 /* Up to [max] packets into [out], which the caller frees, and what follows
  * them. */

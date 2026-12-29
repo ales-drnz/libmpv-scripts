@@ -233,6 +233,8 @@ static bool place_frame(struct mak_reader *r, int64_t *first)
     const AVFrame *f = r->frame;
     int64_t at = f->pts;
     if (at != AV_NOPTS_VALUE) {
+        if (r->next < 0 && r->dec->codec_id == AV_CODEC_ID_AAC)
+            at += mak_source_lead(r->from);
         at = av_rescale_q(at, mak_source_info(r->from).time_base,
                           (AVRational){1, r->rate});
         if (!r->has_origin && r->next == 0) {
