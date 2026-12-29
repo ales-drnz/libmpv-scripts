@@ -605,6 +605,11 @@ run_mode() {
   if [[ "$http" != "-" ]]; then
     port="$(free_port)"
     local rate="${http%%:*}" cut="" opts=""
+    # These modes need a download that is still going on: under valgrind the
+    # player is slower, and so is the server, or it would be over first.
+    if [[ "$MEMCHECK" == 1 && ( "$t" == track_cache_test || "$t $m" == "network_hold_test joined" ) ]]; then
+      rate=$((rate / 10))
+    fi
     [[ "$http" == *:* ]] && cut="${http#*:}"
     if [[ "$cut" == *:* ]]; then opts="${cut#*:}"; cut="${cut%%:*}"; fi
     # shellcheck disable=SC2086
