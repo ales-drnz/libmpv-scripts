@@ -572,7 +572,7 @@ int main(int argc, char **argv)
     } else if (drops) {
         read_on(&t, 0, 20000);
         // The whole of it, then the playback goes past its start.
-        for (int i = 0; i < 400 && t_growth(h, t.id).growing; i++)
+        for (double t0 = mt_now(); t_growth(h, t.id).growing && mt_now() - t0 < mt_ceil(12);)
             usleep(30000);
         mt_cmd(h, "seek", "15", "absolute", NULL);
         an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
