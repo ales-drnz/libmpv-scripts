@@ -227,7 +227,7 @@ jobs:
   # not see, as the one libmpv-r25 shipped) and with the overflow checks of
   # UndefinedBehaviorSanitizer on top of AddressSanitizer (UBSAN=1). Not in
   # the needs of Build's release: the release gate asks for them, and they
-  # run beside it. memcheck takes about 50 minutes on a runner, so four of
+  # run beside it. memcheck takes about two hours on a runner, so six of
   # them share its modes (SHARD of run.sh). Build can call it with
   # only 'sanitizers'. A failure uploads the logs as <mode>-test-logs.
   sanitizers:
@@ -239,28 +239,40 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: memcheck 1/4
+          - name: memcheck 1/6
             env: MEMCHECK=1
-            shard: 1/4
+            shard: 1/6
             logs: memcheck-1
             extra: valgrind libc6-dbg
             timeout: 50
-          - name: memcheck 2/4
+          - name: memcheck 2/6
             env: MEMCHECK=1
-            shard: 2/4
+            shard: 2/6
             logs: memcheck-2
             extra: valgrind libc6-dbg
             timeout: 50
-          - name: memcheck 3/4
+          - name: memcheck 3/6
             env: MEMCHECK=1
-            shard: 3/4
+            shard: 3/6
             logs: memcheck-3
             extra: valgrind libc6-dbg
             timeout: 50
-          - name: memcheck 4/4
+          - name: memcheck 4/6
             env: MEMCHECK=1
-            shard: 4/4
+            shard: 4/6
             logs: memcheck-4
+            extra: valgrind libc6-dbg
+            timeout: 50
+          - name: memcheck 5/6
+            env: MEMCHECK=1
+            shard: 5/6
+            logs: memcheck-5
+            extra: valgrind libc6-dbg
+            timeout: 50
+          - name: memcheck 6/6
+            env: MEMCHECK=1
+            shard: 6/6
+            logs: memcheck-6
             extra: valgrind libc6-dbg
             timeout: 50
           - name: UBSan
