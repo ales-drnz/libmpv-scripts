@@ -337,6 +337,9 @@ def jellyfin_start(folder):
         ask(base, "POST", "/Library/VirtualFolders?name=Music&collectionType=music"
             "&refreshLibrary=true&paths=/media",
             {"LibraryOptions": {"PathInfos": [{"Path": "/media"}]}}, token)
+        # Its own scan can start before the folder is there, and find nothing.
+        time.sleep(3)
+        ask(base, "POST", "/Library/Refresh", None, token)
         items = tried(90, lambda: ask(
             base, "GET", "/Items?IncludeItemTypes=Audio&Recursive=true", None, token)["Items"])
         return container, {"base": base, "token": token, "item": items[0]["Id"]}

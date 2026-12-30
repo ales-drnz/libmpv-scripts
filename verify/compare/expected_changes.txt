@@ -2,3 +2,5 @@
 # loss: <release> <key, * allowed>  # why. A line covers that release alone.
 #   r33 option demuxer-max-bytes  # the default is 64 MB, the kit sets its own
 r36 play gain  # the gain is not rounded to a 256th any more: a sample halfway between two goes to the even one, by one step
+r37 file codec/aac_lc_44100.m4a  # 1024 more samples, the first ones: the whole second that ffmpeg decodes
+r37 file extra/tagged.m4a  # the same, in two seconds of mono
