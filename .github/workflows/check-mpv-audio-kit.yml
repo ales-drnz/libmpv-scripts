@@ -14,7 +14,7 @@ name: Check mpv_audio_kit
 # runs the tests on macOS, the Windows runs (each file on its own, and the
 # whole suite), the app builds, the iOS simulator and the comparison with
 # the release before (verify/compare); '[full check]' adds the Android
-# emulators, and '[android emu]', '[native]', '[cpu diag]',
+# emulators, and '[android emu]', '[native]', '[streams]', '[cpu diag]',
 # '[underrun diag]', '[ios only]', '[macos test only]' and '[compare only]'
 # run just their part. Only '[full check]' with none of the others is a complete check,
 # the one a libmpv release needs: the Summary job says which jobs a run
@@ -78,6 +78,7 @@ jobs:
       ios: ${{ steps.tags.outputs.ios }}
       underrun: ${{ steps.tags.outputs.underrun }}
       cpu: ${{ steps.tags.outputs.cpu }}
+      streams: ${{ steps.tags.outputs.streams }}
       android: ${{ steps.tags.outputs.android }}
       native: ${{ steps.tags.outputs.native }}
       compare: ${{ steps.tags.outputs.compare }}
@@ -108,10 +109,10 @@ jobs:
           ios_only=$(has 'ios only'); mac_only=$(has 'macos test only')
           underrun=$(has 'underrun diag'); cpu=$(has 'cpu diag')
           emu=$(has 'android emu'); native=$(has native); full=$(has 'full check')
-          compare=$(has 'compare only')
+          compare=$(has 'compare only'); streams=$(has streams)
           # A tag that runs just its part leaves out the default jobs.
           alone=false; only=''
-          for t in "underrun diag:$underrun" "cpu diag:$cpu" "android emu:$emu" "native:$native" "compare only:$compare"; do
+          for t in "underrun diag:$underrun" "cpu diag:$cpu" "android emu:$emu" "native:$native" "compare only:$compare" "streams:$streams"; do
             if [[ ${t##*:} == true ]]; then alone=true; only+=" [${t%%:*}]"; fi
           done
           tests=true; [[ $alone == true || $ios_only == true ]] && tests=false
@@ -130,7 +131,7 @@ jobs:
           [[ $tests == true && $apps == true && $ios == true && $android == true ]] && complete=true
           {
             echo "tests=$tests"; echo "apps=$apps"; echo "ios=$ios"
-            echo "underrun=$underrun"; echo "cpu=$cpu"; echo "android=$android"
+            echo "underrun=$underrun"; echo "cpu=$cpu"; echo "android=$android"; echo "streams=$streams"
             echo "native=$native"; echo "compare=$compare"; echo "complete=$complete"
             echo "why_tests=$why_tests"; echo "why_apps=$why_apps"; echo "why_ios=$why_ios"
           } | tee -a "$GITHUB_OUTPUT"
@@ -964,6 +965,43 @@ jobs:
     with:
       only: native
 
+  # '[streams]' runs only this job, a few minutes that
+  # no release has to wait for: the samples of a stream read while it
+  # plays, listened to on a PipeWire, and those of a real Jellyfin beside the
+  # published libmpv (verify/streams_test.py).
+  streams:
+    needs: plan
+    if: needs.plan.outputs.streams == 'true'
+    name: Streams (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gaps, jellyfin]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIBS_RUN: ${{ needs.plan.outputs.libs_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the library
+        run: bash .github/ci/fetch_libs.sh "$LIBS_RUN" linux-x86_64 bin "$GITHUB_REPOSITORY"
+      - name: Packages
+        run: |
+          bash .github/ci/apt_install.sh --no-install-recommends ffmpeg libasound2t64 pipewire \
+            wireplumber pipewire-pulse pulseaudio pulseaudio-utils libasound2-plugins dbus
+      - name: The published library
+        if: matrix.part == 'jellyfin'
+        run: gh release download -R "$KIT_REPO" -p libmpv_linux-x86_64.so -D published
+      - name: Run
+        shell: bash # with pipefail: tee does not hide a red
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -- bin/libmpv_linux-x86_64.so
+          [[ "$PART" == gaps ]] || set -- "$@" published/libmpv_linux-x86_64.so
+          python3 verify/streams_test.py "$PART" "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # What this run checked and what it left out, on the run's page and in
   # the check-result artifact. A job that did not run shows as skipped next
   # to the green ones, and a run of '[native]' alone is green with nothing
@@ -972,7 +1010,7 @@ jobs:
   # and .github/ci/release_gate.sh reads it from the artifact.
   summary:
     name: Summary
-    needs: [plan, test, windows-whole, build, ios-integration, android-emu, compare, compare-android, native-check, underrun-diag, cpu-diag]
+    needs: [plan, test, windows-whole, build, ios-integration, android-emu, compare, compare-android, native-check, streams, underrun-diag, cpu-diag]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1011,6 +1049,7 @@ jobs:
               ('compare', 'Beside the release before, on Linux, Windows and macOS', 'compare', plan.get('why_tests'), True),
               ('compare-android', 'Beside the release before, on Android arm64 and armv7', 'compare', plan.get('why_tests'), True),
               ('native-check', 'Native tests (ASan)', 'native', 'needs [native]', False),
+              ('streams', 'Streams on PipeWire and from Jellyfin', 'streams', 'needs [streams]', False),
               ('underrun-diag', 'Underrun diagnostic', 'underrun', 'needs [underrun diag]', False),
               ('cpu-diag', 'CPU diagnostic', 'cpu', 'needs [cpu diag]', False),
           ]

@@ -65,6 +65,13 @@ bash verify/tests/native/win/run_wine.sh builds/release/libmpv_windows-x86_64.dl
 
 The first one starts PipeWire and PulseAudio servers of its own, plays through them and through ALSA, and listens to what comes out: with another default sink, a sink that goes away, a server that stops, and in exclusive mode with the sink free and in use. The second one runs the Windows library under Wine, WASAPI included. Build runs both. mpv_audio_kit tries the outputs of Android on its emulators, and CoreAudio on a Mac.
 
+```bash
+python3 verify/streams_test.py gaps builds/release/libmpv_linux-x86_64.so
+python3 verify/streams_test.py jellyfin builds/release/libmpv_linux-x86_64.so <published libmpv.so>
+```
+
+`gaps` listens for holes in what plays while the analysis reads the same download. `jellyfin` starts a Jellyfin in Docker, reads what it converts, and compares the samples with those of the same bytes in a file. The `[streams]` tag of `check-mpv-audio-kit.yml` runs both.
+
 ## Network tests
 
 ```bash

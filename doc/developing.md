@@ -262,7 +262,9 @@ in the TUI job of `checks.yml`.
   Without a tag it runs the kit's tests on macOS and Windows, the app builds
   and the iOS simulator. `[full check]` adds the Android emulators;
   `[android emu]`, `[native]` and the others at the top of the workflow
-  run only their part, and leave the rest out. The libraries are also
+  run only their part, and leave the rest out. `[streams]` plays downloads
+  on a PipeWire and the transcodes of a real Jellyfin, and compares their
+  samples (`verify/streams_test.py`). The libraries are also
   compared with the last published release on Linux, Windows, macOS and
   Android, on x86_64 and on ARM (`verify/compare`, alone with
   `[compare only]`), and on Linux with the inventory of the repository
