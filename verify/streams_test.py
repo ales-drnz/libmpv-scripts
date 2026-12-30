@@ -520,7 +520,9 @@ def main():
             # The token is of a server that lives as long as this run.
             with open(f"{folder}/server.json", "w") as out:
                 json.dump(server, out)
-            red = run_all(sys.argv[4:] or list(JELLYFIN), [part, library, folder, published], 3)
+            # One at a time: Jellyfin 12.4 answers 500 to a transcode that starts
+            # in the same instant as another ("used by another process").
+            red = run_all(sys.argv[4:] or list(JELLYFIN), [part, library, folder, published], 1)
             if red:
                 log = subprocess.run(["docker", "logs", container], check=False, text=True,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
