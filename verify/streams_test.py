@@ -188,7 +188,8 @@ class Recorder(outputs.Sink):
 def gaps_files(folder):
     music("a.flac", 24, folder)
     aac = ["-i", "a.flac", "-c:a", "aac", "-b:a", "256k"]
-    ffmpeg(*aac, "a.m4a", cwd=folder)
+    # With its index at the end an M4A takes three requests from any player.
+    ffmpeg(*aac, "-movflags", "+faststart", "a.m4a", cwd=folder)
     ffmpeg(*aac, "-f", "adts", "a.aac", cwd=folder)
     hls = ["-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod"]
     ffmpeg(*aac, *hls, "hlsaac.m3u8", cwd=folder)
@@ -372,7 +373,13 @@ def proxy(base, rate, sent):
         def log_message(self, *_):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    class Server(http.server.ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            # The player closes a connection it no longer needs.
+            if not isinstance(sys.exc_info()[1], ConnectionError):
+                super().handle_error(request, client_address)
+
+    server = Server(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server.server_port
 
@@ -513,7 +520,14 @@ def main():
             # The token is of a server that lives as long as this run.
             with open(f"{folder}/server.json", "w") as out:
                 json.dump(server, out)
-            return run_all(sys.argv[4:] or list(JELLYFIN), [part, library, folder, published], 3)
+            red = run_all(sys.argv[4:] or list(JELLYFIN), [part, library, folder, published], 3)
+            if red:
+                log = subprocess.run(["docker", "logs", container], check=False, text=True,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+                # The errors with what follows them, without the token.
+                errors = re.findall(r"^.*\[(?:ERR|FTL)\].*(?:\n(?!\[).*){0,12}", log, re.M)
+                print("\n".join(errors[:4]).replace(server["token"], "<token>"))
+            return red
         finally:
             subprocess.run(["docker", "rm", "-f", container], check=False,
                            stdout=subprocess.DEVNULL)
