@@ -139,7 +139,8 @@ static void pump(int ms)
 }
 
 // The sound written to path (16 bit stereo at 44.1 kHz, ao=pcm) lasts that long,
-// within two AAC frames, and no part of it is there twice: it is noise.
+// within two AAC frames, and no part of it is there twice: it is noise. The
+// end of the last frame can be silence, which is no part that plays again.
 static void check_samples(const char *path, double seconds)
 {
     enum { FRAME = 1024, PART = 16 };
@@ -151,6 +152,8 @@ static void check_samples(const char *path, double seconds)
     if (f)
         fclose(f);
     for (int64_t n = 0; n + PART <= len; n += FRAME) {
+        if (!memcmp(pcm + n, pcm + n + 1, (PART - 1) * sizeof *pcm))
+            continue;
         for (int64_t k = n + 1; k + PART <= len; k++) {
             if (pcm[k] == pcm[n] && !memcmp(pcm + k, pcm + n, PART * sizeof *pcm)) {
                 if (!twice++)
