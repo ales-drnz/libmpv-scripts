@@ -331,9 +331,9 @@ everything but the pin of the libraries is ready by then.
    reason with `--explain <job> "<why>"`. It never runs a test again.
 
    `release_gate.sh <Build run id> <kit commit>` has the last word. It asks
-   for the Build itself, green, for the newest complete check (`[full check]`), the kit's CI, its tvOS,
-   Tizen, webOS and OpenHarmony workflows, all on the libraries of that
-   Build, and for `checks.yml` on the commit of the Build. A run counts for
+   for the Build itself, green, for the newest complete check
+   (`[full check]`), the kit's CI, its tvOS, Tizen, webOS and OpenHarmony
+   workflows, all on the libraries of that Build, and for `checks.yml` on the commit of the Build. A run counts for
    every commit of the kit with the same content, the files of its
    `.github/not-tested.txt` left out, and for a week. The CI on the commit
    itself must be green too: for documents and images it takes some
@@ -344,7 +344,8 @@ everything but the pin of the libraries is ready by then.
    of its cases in one of those runs. The gate prints them as a table, and
    refuses a case that failed or never ended, a skip that
    `test/expected_skips.tsv` does not name, one it names that ran, and a
-   required platform with no results. A platform that `main` of the kit
+   required platform with no results. A skip of a whole file is printed with
+   the number of tests it covered. A platform that `main` of the kit
    requires cannot be on trial, or gone, in the commit to publish.
 
    A check with a file that never started on the simulator or on an

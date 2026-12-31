@@ -28,14 +28,19 @@ def cases(platform, **results):
 f = {(1, p): cases(p) for p in ('linux-x64', 'web-safari')}
 f[1, 'web-chrome'] = cases('web-chrome', C2='skip')
 platforms = '# comment\nlinux-x64\trequired\tthe desktop\nweb-chrome\trequired\tthe web\n\nweb-safari\ttrial\tnot seen green yet\n'
-skips = '# comment\nweb-chrome\tC2\t*\tno such thing there\nweb-chrome\tinteg/a_test.dart\tone of its tests\tno reason of ours\n'
+skips = '# comment\nweb-chrome\tC2\t*\tno such thing there\nweb-chrome\tinteg/a_test.dart\tone of its tests\ta reason\n'
+WHOLE = 'linux-x64\tb_test.dart\t*\tnot there\n'
+def skipped(part, count, platform='linux-x64', file='b_test.dart', test='*', **more):
+    f[1, part] = {'format': 1, 'platform': platform, 'part': part, 'kit': 'a' * 40, 'build': '77',
+                  'skips': [{'file': file, 'test': test, 'count': count}], **more}
 exec(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
 (out / 'case_platforms.tsv').write_text(platforms)
 (out / 'expected_skips.tsv').write_text(skips)
 for (run, platform), body in f.items():
     (out / f'files/{run}').mkdir(parents=True, exist_ok=True)
-    (out / f'files/{run}/cases-{platform}.json').write_text(body if isinstance(body, str) else json.dumps(body))
+    kind = 'skips' if isinstance(body, dict) and 'part' in body else 'cases'
+    (out / f'files/{run}/{kind}-{platform}.json').write_text(body if isinstance(body, str) else json.dumps(body))
 PY
 table() { # <what> <exit> <a line it prints> <the state>
   local got=0 dir
@@ -68,6 +73,18 @@ table "no file" 3 '^linux-x64: no cases-linux-x64.json in the runs that count$' 
 table "no file, and a red elsewhere" 1 '^web-chrome: C1' 'del f[1, "linux-x64"]; f[1, "web-chrome"] = cases("web-chrome", C1="fail", C2="skip")'
 table "no file at all" 3 '^web-chrome: no cases' 'f.clear()'
 table "a platform nobody lists" 1 '^linux-arm64: case_platforms.tsv does not name it$' 'f[1, "linux-arm64"] = cases("linux-arm64")'
+
+table "what a row for a whole case covered" 0 '^Skipped whole, web-chrome C2: 1 case: no such thing there$' ''
+table "how many tests a row for a whole file covered" 0 '^Skipped whole, linux-x64 b_test.dart: 3 tests in floor, 5 tests in suite: not there$' 'skips += WHOLE; skipped("suite", 5); skipped("floor", 3)'
+table "a row for a whole file that nobody counted" 3 '^linux-x64: nobody says how many tests of b_test.dart' 'skips += WHOLE'
+table "one that covered no test" 1 '^linux-x64: b_test.dart: expected_skips.tsv skips it whole, and no test of it was skipped$' 'skips += WHOLE; skipped("suite", 0)'
+table "one on trial" 0 '^On trial, web-safari: nobody says how many tests of b_test.dart' 'skips += WHOLE.replace("linux-x64", "web-safari")'
+table "a skip of a file that no row names" 1 '^linux-x64: c_test.dart, [*]: 2 tests skipped in suite, and expected_skips.tsv does not say so$' 'skipped("suite", 2, file="c_test.dart")'
+table "a count of another Build" 1 '^linux-x64: skips-suite.json of run 1 does not count: it is of Build 78' 'skips += WHOLE; skipped("suite", 5, build="78")'
+table "a count that is no number" 1 '^linux-x64: skips-suite.json of run 1 does not count: ' 'skips += WHOLE; skipped("suite", "many")'
+table "a count of a platform nobody lists" 1 '^linux-x46: case_platforms.tsv does not name it$' 'skipped("suite", 5, platform="linux-x46")'
+table "a row for a whole file without a reason" 1 '^expected_skips.tsv, line 4: ' 'skips += "linux-x64\tb_test.dart\t*\t\n"'
+table "a row twice" 1 '^expected_skips.tsv: web-chrome C2 is there twice' 'skips += "web-chrome\tC2\t*\tagain\n"'
 
 table "two runs of a platform: the worst holds" 1 '^linux-x64: C1.* failed' 'f[2, "linux-x64"] = cases("linux-x64"); f[1, "linux-x64"] = cases("linux-x64", C1="fail")'
 table "in either order" 1 '^linux-x64: C1.* failed' 'f[2, "linux-x64"] = cases("linux-x64", C1="fail")'

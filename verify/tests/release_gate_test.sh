@@ -192,6 +192,7 @@ gate "a platform that main requires, gone here" 1 "tizen-x86_64 is required on m
 gate "the list of main, gone here" 1 "linux-x64 is required on main of the kit, and not at aaaaaaaa" 'on(A); table(on=["main"])'
 gate "a trial of main, gone here" 0 "linux-x64  ok  ok" 'table(platforms="linux-x64\trequired\tours\n", skips=""); on(A); cases(2, "linux-x64"); table(on=["main"], platforms="linux-x64\trequired\tours\nweb-safari\ttrial\tnew\n")'
 gate "a list of main that does not come" 1 "Bad Gateway" 'tried(); s["no_file"] = "test/case_platforms.tsv@main"'
+gate "the tests that a row of a file covered" 0 "linux-x64 a_test.dart: 3 tests in floor: slow" 'table(skips="tizen-x86_64\tC2\t*\tours\nlinux-x64\ta_test.dart\t*\tslow\n"); on(A); cases(2, "linux-x64"); cases(4, "tizen-x86_64", C2="skip"); artifact(KIT, 2, "skips-floor", json.dumps({"format": 1, "platform": "linux-x64", "part": "floor", "kit": A, "build": "77", "skips": [{"file": "a_test.dart", "test": "*", "count": 3}]}))'
 gate "platforms without the list of skips" 1 "no test/expected_skips.tsv" 'table(skips=None); on(A)'
 
 # ── The reds on the way ──

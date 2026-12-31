@@ -240,13 +240,13 @@ kit_list() {
   exit 1
 }
 
-# The cases-<platform>.json of a run that counts, for case_table.py, and in
-# kits the commits with this content they are of. The newest of a name comes
+# The cases-<platform>.json and skips-<part>.json of a run that counts, for
+# case_table.py, and in kits the commits with this content they are of. The newest of a name comes
 # last: a job that ran again leaves another.
 cases_of() {
   local of="$1" run="$2" list id name of_kit
   list="$(gh api --paginate "repos/$of/actions/runs/$run/artifacts?per_page=100" \
-    --jq '.artifacts[] | select(.expired | not) | select(.name | startswith("cases-"))
+    --jq '.artifacts[] | select(.expired | not) | select(.name | test("^(cases|skips)-"))
           | "\(.created_at) \(.id) \(.name)"' | sort)"
   mkdir "$tmp/cases/$run"
   while read -r _ id name; do
