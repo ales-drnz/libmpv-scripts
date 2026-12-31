@@ -19,10 +19,10 @@ the Build by default.
 starting anything.
 
 The reds of the Build come first, of every attempt: nothing starts before each
-is explained. A red is read from its log. The ones of a machine have a line that only our
-scripts or the runner print, when what failed never reached our code; they
-are few, and are named in MACHINE. A run whose reds are all of a machine
-runs its failed jobs again, once or twice, and each is written in the
+is explained. A red is read from its log. The ones of a machine have a line
+that only our scripts or the runner print, when what failed never reached our
+code; they are few, and are named in MACHINE. A run whose reds are all of a
+machine runs its failed jobs again, once or twice, and each is written in the
 register of reds. Everything else is a test until somebody has read it: the
 command stops at once, with the log saved, and never runs it again.
 --explain writes the reason in the register, after which gh run rerun is

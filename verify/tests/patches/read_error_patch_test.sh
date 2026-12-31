@@ -98,7 +98,7 @@ int main(void)
     int bad = 0;
     for (unsigned n = 0; n < sizeof codes / sizeof codes[0]; n++) {
         int cause = mak_open_cause(codes[n], true, false);
-        int held = mak_segment_held(codes[n], 0) == MAK_SEGMENT_HELD;
+        int held = mak_segment_class(codes[n], 0) == MAK_SEGMENT_HELD;
         if (cause == MAK_OPEN_CAUSE_CONTENT && held) {
             printf("code %d: content at the open, held as a segment\n", codes[n]);
             bad++;
@@ -114,7 +114,7 @@ C
 } > "$T/segment_cause.c"
 ${CC:-gcc} -o "$T/segment_cause" "$T/segment_cause.c" -I"$T/alone" -I"$REF" -iquote "$REF/libavformat" > "$T/segment_cause.log" 2>&1 &&
   "$T/segment_cause" >> "$T/segment_cause.log" 2>&1
-check $? "a segment is held for the network as the open is (mak_segment_held, mak_open_cause)"
+check $? "a segment is held for the network as the open is (mak_segment_class, mak_open_cause)"
 [[ -s "$T/segment_cause.log" ]] && cat "$T/segment_cause.log"
 
 if (( fails > 0 )); then echo "$fails check(s) failed"; exit 1; fi

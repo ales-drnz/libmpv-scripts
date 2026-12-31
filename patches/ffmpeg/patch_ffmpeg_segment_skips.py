@@ -364,7 +364,7 @@ HLS_RETRIES_NEW = (
     '            if (again > 0)\n'
     '                goto restart;\n'
     '            if (segment_retries >= c->seg_max_retry ||\n'
-    '                (mak_segment_held(ret, 1) == MAK_SEGMENT_HELD &&\n'
+    '                (mak_segment_class(ret, 1) == MAK_SEGMENT_HELD &&\n'
     '                 !mak_segment_retry(c->mak_network_hold, ret))) {\n'
     '                /* ' + MARKER + ': lost to the network, not skipped. */\n'
     '                if (mak_hold(v, c, &ret, 1))\n'

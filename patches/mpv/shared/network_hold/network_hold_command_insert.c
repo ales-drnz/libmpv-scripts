@@ -126,13 +126,12 @@ static int mp_property_demuxer_read_retry(void *ctx, struct m_property *prop,
  * timed out), "server" (5xx), "blocked" (401, 403: a signed URL that
  * expired, a login refused), "content" (data the demuxer could not parse) or,
  * with network-hold, "gone": the server no longer has what it was serving (a
- * file whose resume gets 404 or 410, a segment of HLS or DASH refused again
- * and again), which only another source, or demuxer-read-skip, gets past.
- * network-hold ends the file on the content, as before, and holds it on the
- * others; the change of the cause while it waits is notified. Unavailable
- * without a
- * file or a read error. Read it when demuxer-read-error or network-held
- * turns yes. */
+ * file whose resume gets 400, 404 or 410, a segment of HLS or DASH refused
+ * again and again), which only another source, or demuxer-read-skip, gets
+ * past. network-hold ends the file on the content, as before, and holds it on
+ * the others; the change of the cause while it waits is notified. Unavailable
+ * without a file or a read error. Read it when demuxer-read-error or
+ * network-held turns yes. */
 static int mp_property_demuxer_read_cause(void *ctx, struct m_property *prop,
                                           int action, void *arg)
 {

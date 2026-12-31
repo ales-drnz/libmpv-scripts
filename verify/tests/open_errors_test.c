@@ -183,7 +183,7 @@ int main(int argc, char **argv)
                      mak_open_cause(r, true, false));
             check(mak_open_cause(r, true, false) == MAK_OPEN_CAUSE_SERVER, e);
             snprintf(e, sizeof e, "%d: a segment waits for it", codes[n]);
-            check(mak_segment_held(r, 1) == 1, e);
+            check(mak_segment_class(r, 1) == 1, e);
         }
         av_strerror(AVERROR_MAK_HTTP_LATER, e, sizeof e);
         check(!strncmp(e, "Server asked to send the request again", 38), "its text");

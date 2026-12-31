@@ -49,7 +49,7 @@ enum {
 /* Why a segment, an init section or a playlist failed with err. At the open
  * (open 1) the end of the file is a connection closed before the reply
  * (http.c), lost to the network too. */
-static int mak_segment_held(int err, int open)
+static int mak_segment_class(int err, int open)
 {
     switch (err) {
     case AVERROR_EOF:
@@ -94,12 +94,12 @@ static int mak_segment_retry(int hold, int err)
     case AVERROR_MAK_REDIRECTS:
         return !hold;
     }
-    return !hold || mak_segment_held(err, 1) != MAK_SEGMENT_REFUSED;
+    return !hold || mak_segment_class(err, 1) != MAK_SEGMENT_REFUSED;
 }
 
-/* Whether what opened in place of a segment or a playlist is a web page, of a login or of a
- * captive portal: the type and the text both say so, since some servers call
- * good audio text/html. The text stays to be read. */
+/* Whether what opened in place of a segment or a playlist is a web page, of a
+ * login or of a captive portal: the type and the text both say so, since some
+ * servers call good audio text/html. The text stays to be read. */
 static int mak_segment_page(AVIOContext *pb)
 {
     enum { MAX_BLANKS = 256 };
@@ -129,7 +129,7 @@ static int mak_segment_page(AVIOContext *pb)
  * connection dropped, stops the reading here. */
 static int mak_segment_hold(MAKSegments *m, int fixed, int64_t seq, int *err, int open)
 {
-    int what = mak_segment_held(*err, open);
+    int what = mak_segment_class(*err, open);
 
     if (what == MAK_SEGMENT_CONTENT || (what == MAK_SEGMENT_REFUSED && (open || !fixed)))
         return 0;
@@ -181,7 +181,7 @@ static int mak_needed_failed(void *log, const char *what, MAKSegments *m, int *a
 {
     int again;
 
-    if (mak_segment_held(*err, 1) != MAK_SEGMENT_REFUSED) {
+    if (mak_segment_class(*err, 1) != MAK_SEGMENT_REFUSED) {
         mak_segment_hold(m, 0, 0, err, 1);
         return 0;
     }
@@ -210,7 +210,7 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
 {
     int again;
 
-    if (mak_segment_held(*err, 1) != MAK_SEGMENT_REFUSED)
+    if (mak_segment_class(*err, 1) != MAK_SEGMENT_REFUSED)
         return 0;
     if ((again = mak_ask_again(&m->asked, cb))) {
         if (again < 0)

@@ -119,7 +119,7 @@ static void mak_ahead_failed(struct playlist *v, HLSContext *c, int err)
     if (!mak_segment_retry(c->mak_network_hold, err))
         v->mak.ahead = v->cur_seq_no + 1;
     v->mak.asked = c->mak_network_hold && !mak_live(v) &&
-                   mak_segment_held(err, 1) == MAK_SEGMENT_REFUSED;
+                   mak_segment_class(err, 1) == MAK_SEGMENT_REFUSED;
 }
 
 /* MAK_SEGMENT_SKIPS_V5: called at the first data of a segment, once every
