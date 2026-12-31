@@ -17,6 +17,9 @@
 //   next      two in a row refused: gone at the first, and
 //             after the skip gone again at the second, which one more skip
 //             passes.
+//   near      the second and the fourth refused: the skip of the fourth, whose
+//             seek starts before the second, asks for neither again.
+//             segment_gone_test has it for DASH too.
 //   start     skip on a file opened at the refused place (start=2.3), where
 //             nothing was read yet: the skip reads on from there.
 //   first     the first segment refused while the file opens, on_load_fail
@@ -281,6 +284,17 @@ int main(int argc, char **argv)
         mt_wait_until(20, s.ends, pump(20));
         mt_check(s.ends && !s.end[0].mak_read_error && s.end[0].mak_skipped_segments == 2,
                  "to the end, 2 segments skipped (%lld)", (long long)s.end[0].mak_skipped_segments);
+    } else if (M("near")) {
+        const char *second = "seg1.ts", *fourth = "seg3.ts";
+        check_held("gone");
+        mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
+        mt_wait_until(10, asked(fourth) >= 4, pump(50));
+        pump(500);
+        check_held("gone");
+        mt_check(again("demuxer-read-skip") >= 0, "the next skip is accepted");
+        check_end(2);
+        mt_check(asked(second) == 4 && asked(fourth) == 4, "each asked for four times (%d, %d)",
+                 asked(second), asked(fourth));
     } else if (M("first")) {
         check_end(1);
         mt_check(s.fails == 1, "one failed open (%d)", s.fails);

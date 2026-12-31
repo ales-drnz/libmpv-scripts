@@ -9,7 +9,7 @@ static void mak_forget_error(struct representation *pls)
     pls->is_restart_needed = 0;
     pls->cur_seg_offset = 0;
     pls->init_sec_buf_read_offset = 0;
-    mak_segment_reset(&pls->mak, &c->mak_may_skip, &c->skipped_segments);
+    mak_segment_reset(&pls->mak, c->mak_read_on, &c->mak_may_skip, &c->skipped_segments);
 }
 
 /* MAK_SEGMENT_SKIPS_V5: hands on the error of a representation in use, or, in

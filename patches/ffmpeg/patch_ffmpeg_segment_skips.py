@@ -86,8 +86,10 @@ chose so, or when it was never there. Nothing here holds with the option off.
     skipped it at once, and a session that had ended on the server lost the
     whole rest of the track, segment after segment. Still refused, the
     reading ends before it with AVERROR_MAK_SOURCE_GONE. A seek asks again;
-    with the option mak_may_skip set, it is skipped and counted. Set for the
-    open, that option skips one segment refused there. The last of several in
+    with the option mak_may_skip set, it is skipped and counted. A seek with
+    mak_read_on, which reads on from where the reading stopped, passes over
+    what was skipped with no request; any other asks for it again. Set for the
+    open, mak_may_skip skips one segment refused there. The last of several in
     a finished list is skipped with no question: the count of a manifest is
     often rounded up. A live list goes on past it, as before.
   - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
@@ -149,6 +151,8 @@ OPTION = (
     '        OFFSET(mak_network_hold), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
     '    {"mak_may_skip", "Skip one refused segment: at the open, or the one a seek goes back to",\n'
     '        OFFSET(mak_may_skip), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
+    '    {"mak_read_on", "A seek reads on from where the reading stopped: what was skipped stays so",\n'
+    '        OFFSET(mak_read_on), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
     '    {"skipped_segments", "Segments lost to an error, in whole or in part (exported)",\n'
     '        OFFSET(skipped_segments), AV_OPT_TYPE_INT64, {.i64 = 0}, 0, INT64_MAX,\n'
     '        FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY},\n'
@@ -173,6 +177,7 @@ HLS_CONTEXT_NEW = (
     '    /* ' + MARKER + ': the options. */\n'
     '    int mak_network_hold;\n'
     '    int mak_may_skip;\n'
+    '    int mak_read_on;\n'
     '    int64_t skipped_segments;\n'
     '    int mak_growing;\n'
     '} HLSContext;\n'
@@ -484,7 +489,7 @@ HLS_SEEK_RESET = '        pb->eof_reached = 0;\n'
 
 HLS_SEEK_RESET_NEW = HLS_SEEK_RESET + (
     '        pb->error = 0; /* ' + MARKER + ' */\n'
-    '        mak_segment_reset(&pls->mak, &c->mak_may_skip, &c->skipped_segments);\n'
+    '        mak_segment_reset(&pls->mak, c->mak_read_on, &c->mak_may_skip, &c->skipped_segments);\n'
     '        pls->mak_seg_given = 0;\n'
     '        int64_t mak_est = seg_start_ts;\n'
 )
@@ -611,6 +616,7 @@ DASH_CONTEXT_NEW = (
     '    /* ' + MARKER + ': the options. */\n'
     '    int mak_network_hold;\n'
     '    int mak_may_skip;\n'
+    '    int mak_read_on;\n'
     '    int64_t skipped_segments;\n'
     + DASH_CONTEXT
 )

@@ -35,9 +35,10 @@ typedef struct MAKSegments {
     /* The number of the segment that a server answered with an error when it
      * was asked for ahead of its turn, 0 for none. */
     int64_t ahead;
-    /* The number of the segment whose refusal stopped the reading, and those
-     * the client chose to skip, from skip on and short of skip_end. */
-    int64_t refused, skip, skip_end;
+    /* The number of the segment whose refusal stopped the reading, and the
+     * last one skipped; bit n of skips is the segment n before that one. */
+    int64_t refused, skipped;
+    uint64_t skips;
 } MAKSegments;
 
 enum {
@@ -198,6 +199,26 @@ static int mak_needed_failed(void *log, const char *what, MAKSegments *m, int *a
     return 0;
 }
 
+/* The segment seq is skipped, until a seek that does not read on. */
+static void mak_segment_add(MAKSegments *m, int64_t seq)
+{
+    if (!m->skips || seq > m->skipped) {
+        uint64_t ahead = seq - m->skipped;
+        m->skips   = ahead < 64 ? m->skips << ahead : 0;
+        m->skipped = seq;
+    }
+    if (m->skipped - seq < 64)
+        m->skips |= UINT64_C(1) << (m->skipped - seq);
+}
+
+/* Whether it is. */
+static int mak_segment_skips(const MAKSegments *m, int64_t seq)
+{
+    uint64_t before = m->skipped - seq;
+
+    return before < 64 && m->skips >> before & 1;
+}
+
 /* A segment of a list that is not live, or its init section, failed to open
  * with *err. A refused one is asked for again (mak_ask_again()); then the
  * source is gone, and the reading stops there. It goes on past the segment only
@@ -221,7 +242,7 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
         *may_skip = *may_skip && last;
         av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, skipping: %s\n",
                *seq, av_err2str(*err));
-        (*seq)++;
+        mak_segment_add(m, (*seq)++);
         (*skipped)++;
         return 1;
     }
@@ -231,12 +252,6 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
     m->error   = *err = AVERROR_MAK_SOURCE_GONE;
     m->told    = 0;
     return -1;
-}
-
-/* Whether the client chose to skip the segment seq. */
-static int mak_segment_skips(const MAKSegments *m, int64_t seq)
-{
-    return seq >= m->skip && seq < m->skip_end;
 }
 
 /* The same for the one to open: the next one then. */
@@ -250,17 +265,17 @@ static int mak_segment_skip(void *log, MAKSegments *m, int64_t *seq)
     return 1;
 }
 
-/* A seek reads again. With *may_skip the segment whose refusal stopped the
- * reading is skipped from now on, whatever the seek reads before it, and so is
- * the one skipped just before it, which the seek may meet again. It counts
- * here, once. */
-static void mak_segment_reset(MAKSegments *m, int *may_skip, int64_t *skipped)
+/* A seek reads again. One that reads on from where the reading stopped starts
+ * a little before that, and passes over the segments skipped there with no
+ * request; with *may_skip also over the one whose refusal stopped it, which
+ * counts here, once. Any other asks for them all again. */
+static void mak_segment_reset(MAKSegments *m, int read_on, int *may_skip, int64_t *skipped)
 {
+    if (!read_on)
+        m->skips = 0;
     if (*may_skip && m->error == AVERROR_MAK_SOURCE_GONE) {
-        if (m->refused != m->skip_end)
-            m->skip = m->refused;
-        m->skip_end = m->refused + 1;
-        *may_skip   = 0;
+        mak_segment_add(m, m->refused);
+        *may_skip = 0;
         (*skipped)++;
     }
     m->error = m->told = m->asked = 0;

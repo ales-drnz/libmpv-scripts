@@ -12,13 +12,16 @@
 // seg_max_retry of mpv_audio_kit, all at once).
 //
 // Each mode below names its file, what the client does at each stop (s skip, r
-// read again, u the server has it from now on, then read again) and what must
-// come of it. The files last 4 s: 173 packets of AAC, 43 a second.
+// read again, b a seek of the user to the same place, u the server has it from
+// now on, then read again) and what must come of it. The files last 4 s: 173 packets of AAC, 43 a second.
 //   *-again     refused twice, then served: nothing is lost
 //   *-gone      refused for good: one stop, and the same again when read again
 //   *-back      refused until the client asks for it later: nothing is lost
 //   *-skip      skipped as the client asks, with no more requests for it
 //   *-next      so is the next one: a second stop
+//   *-apart     two with a good one between them: the second is skipped with no
+//               more requests for the first, which the seek back meets again
+//   *-apartseek a seek of the user there asks for the first again
 //   *-last      the last of the list: skipped with no stop
 //   *-first     refused while the demuxer opens: the open fails
 //   *-firstskip the same, with mak_may_skip: the open skips it, *-firsttwo
@@ -99,6 +102,8 @@ static const struct mode {
     {"hls-back", "hls.m3u8", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "seg2.ts", 9, 5},
     {"hls-skip", "hls.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},
     {"hls-next", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg1.ts", 4, 5},
+    {"hls-apart", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg1.ts", 4, 5},
+    {"hls-apartseek", "hls.m3u8", HOLD, "sb", 3, GONE, GONE, 1, 87, "seg1.ts", 8, 7.5},
     {"hls-last", "hls.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 1, 172, "seg4.ts", 4, 2.5},
     {"hls-first", "hls.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "seg0.ts", 4, 2.5},
     {"hls-firstskip", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 4, 2.5},
@@ -138,6 +143,8 @@ static const struct mode {
     {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
     {"dash-skip", "d.mpd", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "chunk3.m4s", 4, 2.5},
     {"dash-next", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 88, "chunk2.m4s", 4, 5},
+    {"dash-apart", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "chunk2.m4s", 4, 5},
+    {"dash-apartseek", "d.mpd", HOLD, "sb", 3, GONE, GONE, 1, 87, "chunk2.m4s", 8, 7.5},
     {"dash-last", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 1, 173, "chunk5.m4s", 4, 2.5},
     {"dash-first", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 4, 2.5},
     {"dash-firstskip", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 4, 2.5},
@@ -265,6 +272,7 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
                 ask("up");
             // As mpv, from a second before the end of what it has.
             int64_t ts = last == AV_NOPTS_VALUE ? 0 : FFMAX(last - 1000000, 0);
+            av_opt_set_int(fc, "mak_read_on", *does != 'b', AV_OPT_SEARCH_CHILDREN);
             av_opt_set_int(fc, "mak_may_skip", *does++ == 's', AV_OPT_SEARCH_CHILDREN);
             r = avformat_seek_file(fc, -1, INT64_MIN, ts, ts, 0);
             av_opt_set_int(fc, "mak_may_skip", 0, AV_OPT_SEARCH_CHILDREN);

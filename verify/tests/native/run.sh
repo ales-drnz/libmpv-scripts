@@ -293,6 +293,7 @@ CASES=(
   "lib source_gone_test readerror 2000000::deny=404:chunk3.m4s skipdash startdash seekdash stopdash quitdash offdash"
   "lib source_gone_test readerror 2000000::deny=404:seg[23].ts next"
   "lib source_gone_test readerror 2000000::deny=404:chunk[23].m4s nextdash"
+  "lib source_gone_test readerror 2000000::deny=404:seg[13].ts near"
   "lib source_gone_test readerror 2000000::deny=404:seg0.ts first newurl"
   "lib source_gone_test readerror 2000000::deny=404:chunk1.m4s firstdash newurldash"
   "lib source_gone_test readerror 2000000::deny=404:seg.* dead"
@@ -332,7 +333,7 @@ fi
 PATCHED=(
   # A refused segment or list: patch_ffmpeg_segment_skips.py and
   # patch_ffmpeg_open_errors.py.
-  "source_gone_test once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
+  "source_gone_test once oncedash skip skipdash next nextdash near start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
   # alimiter gives what it holds without latency=1:
   # patch_ffmpeg_alimiter_drain.py.
   "af_switch_test off"

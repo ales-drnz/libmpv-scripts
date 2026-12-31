@@ -111,9 +111,10 @@ is refused now is no missing file:
     held as the others are. A new URL gets past it, or demuxer-read-skip for a
     segment. Any other 4xx ends the file as before.
   - demuxer-read-skip (write yes) is demuxer-read-retry without the segment
-    that was refused. It works with nothing read yet too, as in a file opened
-    at that place. It is refused in any other state, for a file without
-    segments, and when the list is what was refused.
+    that was refused, which stays skipped until a seek of the player goes back
+    there. It works with nothing read yet too, as in a file opened at that
+    place. It is refused in any other state, for a file without segments, and
+    when the list is what was refused.
   - A file that could not open for a refused segment is opened once more after
     the on_load_fail hook, also when the hook left the URL alone, and that
     open may skip one segment. Refused again, it fails as the content.
@@ -144,8 +145,8 @@ Files patched
     demux/demux.h, demux.c        the wait on a read error and its
                                   cause, mak_demux_read_retry(),
                                   mak_demux_set_network_hold()
-    demux/demux_lavf.c            mak_network_hold and mak_may_skip of HLS
-                                  and DASH
+    demux/demux_lavf.c            mak_network_hold, mak_may_skip and
+                                  mak_read_on of HLS and DASH
 
 Usage: patch_network_hold.py <mpv source dir>
 """
@@ -435,6 +436,7 @@ FEED_SEEK_NEW = (
     '        if (!in->mak_feed_whole)\n'
     '            mak_demux_feed_seek(in->mak_feed);\n'
     '    }\n'
+    '    in->d_thread->mak_read_on = in->mak_resume || in->mak_skip;\n'
     '    in->mak_resume = false;\n'
     '    in->eof = false;\n'
 )
@@ -506,8 +508,9 @@ DEMUXER_FIELD_NEW = (
     '    // ' + MARKER + ': network-hold, set by demux.c before each read and\n'
     '    // seek. mak_nested: the demuxer reads from the network by itself, not\n'
     '    // through its stream (HLS, DASH, RTSP). mak_may_skip: the open, or\n'
-    '    // the seek, may skip one refused segment.\n'
-    '    bool mak_hold, mak_nested, mak_may_skip;\n'
+    '    // the seek, may skip one refused segment. mak_read_on: the seek goes\n'
+    '    // on from the end of what was read, the segments skipped stay so.\n'
+    '    bool mak_hold, mak_nested, mak_may_skip, mak_read_on;\n'
     '    // mak_growing: an HLS playlist the server goes on adding to, whose\n'
     '    // duration is that of what was in it at the open.\n'
     '    bool mak_growing;\n'
@@ -615,6 +618,8 @@ LAVF_SEEK_CALL = '    int r = av_seek_frame(priv->avfc, seek_stream, seek_pts_av
 
 LAVF_SEEK_CALL_NEW = (
     '    mak_set_may_skip(demuxer, true); // ' + MARKER + '\n'
+    '    if (priv->mak_skips)\n'
+    '        av_opt_set_int(priv->avfc, "mak_read_on", demuxer->mak_read_on, AV_OPT_SEARCH_CHILDREN);\n'
     + LAVF_SEEK_CALL
 )
 
