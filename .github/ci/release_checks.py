@@ -18,11 +18,17 @@ the Build by default.
 --status says where things are and leaves, --no-launch follows without
 starting anything.
 
+The checks start once the Build has collected its libraries (COLLECT), while
+its verification goes on. The Build has to end green all the same: the gate
+is asked only then, and refuses without it. The workflows of the kit wait for
+a green Build when the kit to release still asks for one.
+
 The reds of the Build come first, of every attempt: nothing starts before each
-is explained. A red is read from its log. The ones of a machine have a line
-that only our scripts or the runner print, when what failed never reached our
-code; they are few, and are named in MACHINE. A run whose reds are all of a
-machine runs its failed jobs again, once or twice, and each is written in the
+is explained, and one that comes later stops the command like any other. A red
+is read from its log. The ones of a machine have a line that only our scripts
+or the runner print, when what failed never reached our code; they are few,
+and are named in MACHINE. A run whose reds are all of a machine runs its
+failed jobs again, once or twice, and each is written in the
 register of reds. Everything else is a test until somebody has read it: the
 command stops at once, with the log saved, and never runs it again.
 --explain writes the reason in the register, after which gh run rerun is
@@ -55,6 +61,7 @@ STATE = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / '
 REDS = Path(os.environ.get('RELEASE_REDS', STATE / 'reds.tsv'))
 POLL = float(os.environ.get('RELEASE_POLL', '60'))
 PATIENCE = float(os.environ.get('RELEASE_PATIENCE', '900'))
+COLLECT = 'Collect release'
 SYSTEMS = ('tvos', 'tizen-emulator', 'webos-headless', 'ohos-emulator')
 
 # <cause>: <times a job may run again for it>, <what its log says>. Only a
@@ -155,8 +162,6 @@ class Release:
     def __init__(self, args):
         self.build, self.kit, self.ref = args.build, args.kit, args.ref
         source = api(f'repos/{REPO}/actions/runs/{self.build}')
-        if source['conclusion'] != 'success':
-            leave(2, f"Build {self.build} is not green ({source['conclusion'] or source['status']}).")
         self.branch, self.source = source['head_branch'], source['head_sha']
         self.workflows = args.scripts_ref or self.branch
         behind = api(f'repos/{KIT}/compare/main...{self.kit}')['status']
@@ -171,6 +176,8 @@ class Release:
             leave(2, 'This release is already followed by another call.')
         self.saved = self.dir / 'runs.json'
         self.runs = json.loads(self.saved.read_text()) if self.saved.exists() else {}
+        self.built = self.collected = False
+        self.kit_early = None
 
     def same(self, commit):
         """Whether a commit of the kit has the content to release."""
@@ -259,14 +266,19 @@ class Release:
             'exceeded the maximum execution time' in note['message']
             for note in api(f"repos/{repo}/check-runs/{job['id']}/annotations"))
 
-    def reds(self, name, repo, run, attempts='latest'):
-        """The red jobs of a run, all of them in the register: leaves on one
-        that is neither a machine's nor explained."""
+    @staticmethod
+    def jobs(repo, run, attempts='latest'):
         jobs, page = [], 1
         while len(jobs) == 100 * (page - 1):
             jobs += api(f'repos/{repo}/actions/runs/{run}/jobs?filter={attempts}&per_page=100&page={page}')['jobs']
             page += 1
-        red = [job for job in jobs if (job['conclusion'] in ('failure', 'timed_out') or self.hung(repo, job))
+        return jobs
+
+    def reds(self, name, repo, run, attempts='latest'):
+        """The red jobs of a run, all of them in the register: leaves on one
+        that is neither a machine's nor explained."""
+        red = [job for job in self.jobs(repo, run, attempts)
+               if (job['conclusion'] in ('failure', 'timed_out') or self.hung(repo, job))
                and 'Flutter latest' not in job['name']]
         # The Summary of the check is red because another job is: last.
         red.sort(key=lambda job: job['name'] == 'Summary')
@@ -336,8 +348,38 @@ class Release:
         self.again(name, repo, run, red)
         return 'running'
 
+    def look_build(self):
+        """Whether the Build ended green, and whether its libraries are there."""
+        if self.built:
+            return 'green'
+        now = api(f'repos/{REPO}/actions/runs/{self.build}')
+        # The gate asks for every red of the Build: better now than after two
+        # hours of checks.
+        self.reds('Build', REPO, self.build, 'all')
+        if now['conclusion'] == 'success':
+            self.built = self.collected = True
+            return 'green'
+        if now['status'] == 'completed':
+            leave(2, f"Build {self.build} is not green ({now['conclusion']}).")
+        self.collected = any(job['name'] == COLLECT and job['conclusion'] == 'success'
+                             for job in self.jobs(REPO, self.build))
+        return 'running'
+
+    def takes(self, repo):
+        """Whether the workflows of a repository take the libraries now: the
+        ones of the kit refuse a Build that has not ended, until the kit's
+        own action knows of COLLECT."""
+        if self.built or not self.collected or repo != KIT:
+            return self.collected
+        if self.kit_early is None:
+            action = gh('api', f'repos/{KIT}/contents/.github/actions/libmpv-from-run/action.yml?ref={self.kit}',
+                        '-H', 'Accept: application/vnd.github.raw')
+            self.kit_early = COLLECT in action
+        return self.kit_early
+
     def round(self, launch):
-        states = {need[0]: self.look(need, launch) for need in self.needs()}
+        build = self.look_build()
+        states = {'Build': build, **{need[0]: self.look(need, launch and self.takes(need[1])) for need in self.needs()}}
         ci = self.runs.get('CI of the kit')
         if ci and api(f'repos/{KIT}/actions/runs/{ci}')['head_sha'] != self.kit:
             # Started earlier, it would run everything over again.
@@ -354,12 +396,6 @@ def follow(args):
         try:
             if not release:
                 release = Release(args)
-                looked = False
-            if not looked:
-                # The gate asks for every red of the Build: better now than
-                # after two hours of checks.
-                release.reds('Build', REPO, release.build, 'all')
-                looked = True
             states = release.round(launch)
             down = None
         except (Down, json.JSONDecodeError) as error:

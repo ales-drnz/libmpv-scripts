@@ -41,6 +41,14 @@ def red(workflow, log, name='Test', again=()):
     s['on_launch'][workflow] = ['failure']
     s['launch_jobs'][workflow] = [{'id': 900, 'name': name, 'conclusion': 'failure', 'log': log}]
     s['on_rerun']['*'] = [{name: conclusion} for conclusion in again]
+def building(collected, **verify):
+    """The Build goes on: its Collect release ended or not, and its Verify is at."""
+    s['runs'][0].update(status='in_progress', conclusion=None)
+    s['jobs'] += [{'id': 700, 'run': 77, 'name': 'Collect release', 'conclusion': 'success' if collected else None, 'run_attempt': 1},
+                  {'id': 701, 'run': 77, 'name': 'Verify', 'conclusion': None, 'run_attempt': 1, **verify}]
+def early():
+    """The kit takes the libraries of a Build that goes on."""
+    files['.github/actions/libmpv-from-run/action.yml'] = 'needs Collect release'
 MACHINE = '2026-01-01T00:00:00.0Z ##[error]Android did not stay up in three starts\n'
 exec(sys.argv[1])
 json.dump(s, open(sys.argv[2], 'w'))
@@ -131,6 +139,43 @@ timeout 30 python3 "$TMP/ci/release_checks.py" --explain 907 "the sink came late
 follow "and goes on once it is explained" 0 "gate asked" --ref wip/x
 begin "$old; s['jobs'][0]['log'] = MACHINE"
 follow "a red of the Build for the machine is written down" 0 "Build: Linux outputs is red for the machine (redroid)" --ref wip/x
+
+# The checks start once the libraries are there, before Verify ends.
+begin 'early(); building(False)'
+follow "a Build that has no libraries yet" 3 "Build running" --status
+timeout 5 python3 "$TMP/ci/release_checks.py" 77 "$A" --ref wip/x > "$dir/out" 2>&1
+expect "nothing starts before Collect release" 0 "$(calls 'workflow run')"
+begin 'early(); building(True)'
+timeout 8 python3 "$TMP/ci/release_checks.py" 77 "$A" --ref wip/x > "$dir/out" 2>&1
+expect "everything starts at Collect release" 6 "$(calls 'workflow run')"
+grep -q "gate asked" "$dir/out" && fail "the gate is asked before Verify ended"
+ends() { python3 - "$FAKE_GH" "$1" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+s['runs'][0].update(status='completed', conclusion=sys.argv[2])
+s['jobs'][1].update(conclusion=sys.argv[2], log='FAIL L12: a symbol is missing')
+json.dump(s, open(sys.argv[1], 'w'))
+PY
+}
+ends success
+follow "the gate is asked once Verify is green" 0 "gate asked" --ref wip/x
+expect "and nothing started twice" 6 "$(calls 'workflow run')"
+ends failure
+follow "a red Verify stops the release, with every check green" 1 "Build: Verify is red" --ref wip/x
+timeout 30 python3 "$TMP/ci/release_checks.py" --explain 701 "a symbol of a newer glibc, understood" > "$dir/out" 2>&1
+follow "and an explained one is still no green Build" 2 "Build 77 is not green (failure)" --ref wip/x
+begin 'early(); building(True, conclusion="failure", log="FAIL L12: a symbol is missing")'
+follow "a Verify that is red while the Build goes on" 1 "Build: Verify is red" --ref wip/x
+expect "starts nothing" 0 "$(calls 'workflow run')"
+begin 'files[".github/actions/libmpv-from-run/action.yml"] = "wants success"; building(True)'
+timeout 5 python3 "$TMP/ci/release_checks.py" 77 "$A" --ref wip/x > "$dir/out" 2>&1
+grep -q "CI of the kit missing" "$dir/out" || fail "the CI of the kit is not waited for"
+expect "a kit that wants a green Build waits for it, the check here does not" 1 "$(calls 'workflow run')"
+grep -q "^workflow run check-mpv-audio-kit.yml" "$FAKE_GH.calls" || fail "the check here did not start"
+for job in 'Collect release' Verify; do
+  grep -qx "    name: $job" "$ROOT/.github/workflows/build.yml" || fail "build.yml has no job $job"
+done
+
 begin 's["down"] = True'
 RELEASE_PATIENCE=0.2 follow "GitHub does not answer" 4 "does not answer" --ref wip/x
 

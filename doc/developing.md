@@ -324,6 +324,11 @@ everything but the pin of the libraries is ready by then.
    .github/ci/release_checks.py <Build run id> <kit commit> --ref <kit branch>
    ```
 
+   It can be called as soon as the Build runs. The checks start when `Collect
+   release` ends, while `Verify` goes on, and the gate is asked only once
+   the whole Build is green. A Build that runs again as a whole makes other
+   libraries: the checks from before it do not count.
+
    It reads the reds of the Build before it starts anything. It can be
    stopped and called again. A red of the machine (a download, a
    mirror, a container that does not start) runs again by itself, and is
