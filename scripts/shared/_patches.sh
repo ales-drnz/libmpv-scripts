@@ -41,6 +41,10 @@ apply_ffmpeg_patches() {
   # instead of reading or searching the whole file. Not user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_quick_seek.py" "$ffmpeg_dir"
 
+  # The length of an MP3 with a large APE or ID3v1 tag at its end: the tag no
+  # longer counts as audio. Defect fix, not user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_mp3_tail_tags.py" "$ffmpeg_dir"
+
   # The upstream fixes of the graph filters (headphone, amovie, amix) that
   # FFmpeg 9.0.3 lacks: a leak and wrong samples in headphone, unchecked
   # allocations in amovie, lost timestamps in amix. Each hunk names its

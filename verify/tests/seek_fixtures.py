@@ -45,6 +45,15 @@ def mp3_files():
     # A frame of a private tag that fills it.
     body = b'PRIV' + bytes((size - 10) >> s & 127 for s in (21, 14, 7, 0)) + b'\0\0' + b'x\0'
     put('id3.mp3', id3 + body.ljust(size, b'\xff') + cbr)
+    # Tags at the end that a cover makes large: an APEv2 one, with its header
+    # and its footer, alone and before an ID3v1 one.
+    def ape_part(flags, items):
+        return b'APETAGEX' + struct.pack('<IIII', 2000, len(items) + 32, 1, flags) + bytes(8)
+    items = struct.pack('<II', 300_000, 2) + b'Cover Art (Front)\0' + bytes(300_000)
+    ape = ape_part(0xA0000000, items) + items + ape_part(0x80000000, items)
+    put('ape.mp3', cbr + ape)
+    put('ape_id3v1.mp3', cbr + ape + b'TAG' + bytes(125))
+    put('ape_vbr.mp3', vbr + ape)
     put('cut.mp3', cbr[:half])
     # An Info tag on a file of variable bit rate, and one that lies on the
     # size of the file it is in.

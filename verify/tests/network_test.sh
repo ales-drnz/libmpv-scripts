@@ -105,7 +105,7 @@ CASES=(
   "tls_roots_test verify"
   "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
-  "seek_test cbr.mp3=quick cbr_48000.mp3=quick cbr_22050.mp3=quick id3.mp3=quick cut.mp3 vbr.mp3 no_info.mp3 false_info.mp3 false_info_other.mp3 concat_same.mp3 concat_other.mp3 concat_short.mp3 junk.mp3 free.mp3 damaged.mp3=place damaged.mp3=counted table.flac=quick table_placeholders.flac=quick table_cut.flac no_table.flac table_samples.flac table_places.flac table_order.flac table_start.flac table_empty.flac"
+  "seek_test cbr.mp3=quick cbr_48000.mp3=quick cbr_22050.mp3=quick id3.mp3=quick ape.mp3=tail ape_id3v1.mp3=tail ape_vbr.mp3=length cut.mp3 vbr.mp3 no_info.mp3 false_info.mp3 false_info_other.mp3 concat_same.mp3 concat_other.mp3 concat_short.mp3 junk.mp3 free.mp3 damaged.mp3=place damaged.mp3=counted table.flac=quick table_placeholders.flac=quick table_cut.flac no_table.flac table_samples.flac table_places.flac table_order.flac table_start.flac table_empty.flac"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
@@ -192,6 +192,7 @@ fi
   for f in error.h error.c; do cp "$WORK/pristine/$f" "$SRC/libavutil/$f"; done &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_embed_cacert.py" "$SRC" &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_quick_seek.py" "$SRC" &&
+  python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_mp3_tail_tags.py" "$SRC" &&
   if patch_on tls_extra_ca; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_tls_extra_ca.py" "$SRC"
   fi &&

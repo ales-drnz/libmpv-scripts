@@ -2,7 +2,8 @@
 // All rights reserved.
 // Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
-// The seeks of an MP3 and a FLAC (patch_ffmpeg_quick_seek.py), on the
+// The seeks of an MP3 and a FLAC (patch_ffmpeg_quick_seek.py), and the
+// length of an MP3 with tags at its end (patch_ffmpeg_mp3_tail_tags.py), on the
 // patched FFmpeg of network_test.sh and the files of seek_fixtures.py. The
 // packets of the whole file, read from its start, say which timestamp each
 // place has. Then every target gets a demuxer of its own, as a seek right
@@ -11,6 +12,9 @@
 // quick at most 15 s, the reach of a seek table).
 //   quick    and the seek reads at most 160 KiB: the FLAC
 //            parser alone looks ten frames ahead.
+//   tail     as quick, and the stream lasts the 120 s of its audio: a large
+//            tag at the end is not more audio.
+//   length   as same, and the 120 s of tail.
 //   same     whatever it reads: what a seek must not trust.
 //   place    a file damaged in the middle: after the damage a packet has the
 //            timestamp of its place in the track, not of its count.
@@ -27,6 +31,7 @@
 #include <libavutil/opt.h>
 
 #define QUICK_KIB 160
+#define SECONDS 120 // of seek_fixtures.py
 #define AFTER 8   // packets compared after a seek
 
 struct source { FILE *f; int64_t size, bytes; };
@@ -98,7 +103,8 @@ int main(int argc, char **argv)
     if (argc != 3)
         return 2;
     const char *mode = argv[1];
-    int quick = !strcmp(mode, "quick"), place = !strcmp(mode, "place");
+    int tail = !strcmp(mode, "tail");
+    int quick = tail || !strcmp(mode, "quick"), place = !strcmp(mode, "place");
     av_log_set_level(AV_LOG_QUIET);
 
     struct source src = {0};
@@ -121,6 +127,13 @@ int main(int argc, char **argv)
     AVRational tb = fmt->streams[0]->time_base;
     int64_t frame = whole[1].pts - whole[0].pts;
     double last = whole[count - 1].pts * av_q2d(tb);
+    if (tail || !strcmp(mode, "length")) {
+        double length = fmt->streams[0]->duration * av_q2d(tb);
+        if (length < SECONDS - 0.05 || length > SECONDS + 0.05) {
+            printf("FAIL the stream lasts %.3f s, not %d\n", length, SECONDS);
+            fails++;
+        }
+    }
     close_input(&src, fmt);
 
     int64_t most = 0;
