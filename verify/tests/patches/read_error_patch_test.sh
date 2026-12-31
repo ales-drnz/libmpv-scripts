@@ -77,8 +77,9 @@ check $? "verify_binaries.sh has a marker for each patched file (http.c, hls.c, 
 # A segment that failed with a code patch_open_error.py classes as the
 # content of a network file (mak_open_cause 2) is skipped, or refused (asked for
 # a few times, then gone), not held for the network: the kit would wait for ever
-# on a file that opening alone would have moved past. The two functions, compiled together, over the codes
-# the open classes.
+# on a file that opening alone would have moved past. The two functions, compiled
+# together, over the codes the open classes. -O1: at -O0 GCC keeps the unused
+# functions of the header, which call into FFmpeg.
 {
   echo '#include <stdbool.h>'
   echo '#include <stdio.h>'
@@ -112,7 +113,7 @@ int main(void)
 }
 C
 } > "$T/segment_cause.c"
-${CC:-gcc} -o "$T/segment_cause" "$T/segment_cause.c" -I"$T/alone" -I"$REF" -iquote "$REF/libavformat" > "$T/segment_cause.log" 2>&1 &&
+${CC:-gcc} -O1 -o "$T/segment_cause" "$T/segment_cause.c" -I"$T/alone" -I"$REF" -iquote "$REF/libavformat" > "$T/segment_cause.log" 2>&1 &&
   "$T/segment_cause" >> "$T/segment_cause.log" 2>&1
 check $? "a segment is held for the network as the open is (mak_segment_class, mak_open_cause)"
 [[ -s "$T/segment_cause.log" ]] && cat "$T/segment_cause.log"
