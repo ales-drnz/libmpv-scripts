@@ -2,14 +2,25 @@
 
 **Added**
 - `mak-track-open` reads a live stream too, from what the player keeps of it, for a client that asks with its fourth argument.
+- With `network-hold`, `demuxer-read-cause` says `gone` when the server no longer has what it was serving, and the entry waits instead of ending.
+- `demuxer-read-skip` reads on after a segment of HLS or DASH that the server refuses.
 
 **Changed**
+- With `network-hold`, a segment that the server refuses is asked for four times in 2.5 seconds, and is no longer skipped without a word.
+- With `network-hold`, a segment that gets a 429 or a 5xx is asked for once, and the entry waits.
+- When a refused segment stops an HLS or DASH stream from opening, it is opened once more after `on_load_fail`, without that segment.
+- On iOS and tvOS, a mono or stereo file opened paused no longer stops the sound of other apps: the audio session is activated when the sound starts.
 - The libraries say `mpv v0.42.0+r38`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r37.
 
 **Fixed**
 - An equaliser, bass, treble or pass filter with a frequency the track does not have no longer crashes when a command changes it.
 - `dynaudnorm` with a curve that is not valid no longer crashes when a command changes it.
 - An MP3 with a large tag at its end no longer shows a longer duration.
+- An HLS stream whose segments are refused no longer fills the playlist with its segments.
+- A web page that a server sends in place of a segment no longer ends the track in silence: the entry waits, as with a 403.
+- A 401 while a file is read again is reported as `blocked`, and the login in the URL is sent.
+- A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
+- On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
 - `time-pos` no longer jumps by up to half a second when the speed changes.
 
 ## [0.7.0] - 31-12-2026

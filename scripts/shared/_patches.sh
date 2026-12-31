@@ -102,8 +102,9 @@ apply_ffmpeg_patches() {
   # upstream from FFmpeg 9.0.3), and the
   # HLS and DASH demuxers count the segments they lose in the read-only
   # skipped_segments option mpv reads, or with mak_network_hold (set by
-  # network_hold) return their error and read them again. After dash_keepalive, whose anchors
-  # in dashdec.c it leaves alone.
+  # network_hold) return their error and read them again, a segment the
+  # server refuses after a few requests. After dash_keepalive, whose anchors in
+  # dashdec.c it leaves alone.
   if patch_on read_error; then
     log "Patching FFmpeg http, HLS and DASH to report read errors..."
     python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_http_read_errors.py" "$ffmpeg_dir"
@@ -338,7 +339,9 @@ apply_mpv_patches_common() {
   fi
   # network_hold: with network-hold on, a read error holds the file at the
   # end of what it read, and a failed open for the network holds the
-  # playlist, instead of the next entry. Needs read_error and open_error.
+  # playlist, instead of the next entry. A source the server no longer has is
+  # held too, and demuxer-read-skip goes past one of its segments. Needs
+  # read_error and open_error.
   if patch_on read_error && patch_on open_error; then
     _mpv_patch network_hold     patch_network_hold.py       "$mpv_dir"
   elif patch_on network_hold; then
