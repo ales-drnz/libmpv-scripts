@@ -170,7 +170,7 @@ jobs:
       - name: Fewer mmap random bits for ASan
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: mpv patches
-        run: SHARD=1/2 JOBS=4 bash verify/tests/native/run.sh builds/native-tests
+        run: SHARD=1/2 LANES=3 JOBS=4 bash verify/tests/native/run.sh builds/native-tests
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -208,7 +208,7 @@ jobs:
       - name: Fewer mmap random bits for ASan
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: mpv patches
-        run: SHARD=2/2 JOBS=4 bash verify/tests/native/run.sh builds/native-tests
+        run: SHARD=2/2 LANES=3 JOBS=4 bash verify/tests/native/run.sh builds/native-tests
       # The layout of the client API structs a binding reads, from the
       # patched client.h of that tree, per data model of the release: Build's
       # release job puts it in manifest.json.
@@ -363,6 +363,7 @@ jobs:
           - name: UBSan
             env: UBSAN=1
             shard: 1/1
+            lanes: 3
             logs: UBSan
             extra: ''
             timeout: 45
@@ -383,6 +384,7 @@ jobs:
         env:
           SAN_ENV: ${{ matrix.env }}
           SHARD: ${{ matrix.shard }}
+          LANES: ${{ matrix.lanes || 1 }}
         run: env "$SAN_ENV" JOBS=4 bash verify/tests/native/run.sh builds/native-san
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
