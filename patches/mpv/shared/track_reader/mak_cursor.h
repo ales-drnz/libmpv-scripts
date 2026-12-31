@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V4 ─── reads the packets of a track from the cache of
+/* MAK_TRACK_READER_PATCH_V5 ─── reads the packets of a track from the cache of
  * its demuxer, for an analysis that decodes on its own.
  *
  * A cursor gives the packets of one stream, in order, from the first one of
@@ -35,10 +35,21 @@ enum mak_cursor_next {
 };
 
 /* A cursor at the start of the track of [sh], or NULL when the cache cannot
- * give it: switched off, on disk, a timeline. With the core locked. */
+ * give it: switched off, on disk, a timeline. With the core locked.
+ *
+ * A [live] stream has no start: its cursor begins at the first packet the
+ * cache has of the stretch the download is in. A jump of the timestamps ends
+ * a stretch too. */
 struct mak_cursor *mak_cursor_new(struct demuxer *demuxer,
-                                  struct sh_stream *sh);
+                                  struct sh_stream *sh, bool live);
 void mak_cursor_free(struct mak_cursor *c);
+
+/* Whether a live cursor began after the first packet of its connection. Once
+ * it gave one. */
+bool mak_cursor_mid(struct mak_cursor *c);
+/* The format changes [after] packets before the last one taken: a live cursor
+ * made from now on begins there. */
+void mak_cursor_changed(struct mak_cursor *c, int after);
 
 /* Back to the start of the track. */
 void mak_cursor_restart(struct mak_cursor *c);

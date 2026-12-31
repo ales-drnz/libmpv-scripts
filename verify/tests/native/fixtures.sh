@@ -300,6 +300,21 @@ if [[ ! -f "$d/hlsjump.m3u8" ]]; then
   awk '/^#EXTINF/ { inf = $0; next } /^hlsaac[345]\.ts/ { next }
        /^hlsaac/ { print inf } { print }' "$d/hlsaac.m3u8" > "$d/hlsjump.m3u8"
 fi
+# The radios of live_samples_test, 72 s that tell no length: no Xing header.
+if [[ ! -f "$d/done.radio" ]]; then
+  radio() { ff -stream_loop 2 -i "$D/reader/long.wav" "$@"; }
+  radio -c:a libmp3lame -b:a 128k -write_xing 0 -id3v2_version 0 "$d/radiomp3.mp3"
+  radio -c:a aac -b:a 128k -f adts "$d/radioadts.aac"
+  radio -c:a libopus -b:a 128k "$d/radioopus.opus"
+  radio -c:a flac "$d/radioflac.ogg"
+  for f in "$d"/radio*.*; do ff -i "$f" -map 0:a:0 -f f32le "${f%.*}.f32"; done
+  radio -t 8 -ac 1 -c:a libmp3lame -b:a 128k -write_xing 0 -id3v2_version 0 "$d/mono.mp3"
+  { head -c 160000 "$d/radiomp3.mp3"; cat "$d/mono.mp3"; } > "$d/radiochanged.mp3"
+  rm "$d/mono.mp3"
+  awk '/^#EXTINF/ { inf = $0; next } /^hlsaac[78]\.ts/ { next }
+       /^hlsaac/ { print inf } { print }' "$d/hlsaac.m3u8" > "$d/livejump.m3u8"
+  touch "$d/done.radio"
+fi
 
 d="$D/ebu"; mkdir -p "$d"
 # amp <dBFS>: the linear amplitude, as an expression of aevalsrc.

@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V4 ─── where a reader takes the packets of a track.
+/* MAK_TRACK_READER_PATCH_V5 ─── where a reader takes the packets of a track.
  *
  * It is the cache of the player's demuxer (demux/mak_cursor.h), while the
  * download goes on from the start, and the file opened again when that does
@@ -53,6 +53,8 @@ struct mak_source_spec {
     struct AVDictionary  *net_opts;
     /* start_secs NAN: the start the file itself gives. */
     struct mak_scan_track track;
+    /* A radio, or a stream on the air: read from what the cache has of it. */
+    bool                  live;
     /* An entry the player has not opened: nothing said yet that it is a
      * file, and an adaptive stream is refused before its segments load. */
     bool                  unknown;
@@ -94,6 +96,13 @@ enum mak_read_result mak_source_next(struct mak_source *s, AVPacket *pkt,
  * [found] false when it does not seek there. MAK_READ_MOVED as above. */
 enum mak_read_result mak_source_seek(struct mak_source *s, int64_t ts,
                                      bool *found);
+
+bool mak_source_live(struct mak_source *s);
+/* Whether the first packet is not the first one of the connection: a decoder
+ * that starts there lacks what came before. Known with the first packet. */
+bool mak_source_mid(struct mak_source *s);
+/* The packet given last begins another format. */
+void mak_source_changed(struct mak_source *s);
 
 /* The packet the last seek went to: how many of the track come before it, and
  * how long after the first one its timestamp is, in the time base of the

@@ -1,5 +1,5 @@
 
-/* MAK_TRACK_READER_PATCH_V4 ─── the cursors over the cache (demux/mak_cursor.h).
+/* MAK_TRACK_READER_PATCH_V5 ─── the cursors over the cache (demux/mak_cursor.h).
  *
  * A queue has a serial, new each time it is emptied, and the pointer to a
  * packet is used only while its queue has the same serial and did not drop
@@ -104,10 +104,14 @@ static void mak_run_packet(struct demux_internal *in, struct demux_queue *q,
     if (in->d_thread->mak_nested && q->mak_last != MP_NOPTS_VALUE &&
         dp->pts != MP_NOPTS_VALUE && dp->pts - q->mak_last > LOST_SECS)
         in->mak_run++;
+    dp->mak_jump = q->mak_last != MP_NOPTS_VALUE && dp->pts != MP_NOPTS_VALUE &&
+                   fabs(dp->pts - q->mak_last) > LOST_SECS;
     q->mak_last = dp->pts == MP_NOPTS_VALUE ? dp->pts
                                             : dp->pts + MPMAX(dp->duration, 0);
     dp->mak_run = mak_run_now(in);
     dp->mak_nth = q->mak_count++;
+    if (dp->mak_jump)
+        q->mak_from = dp->mak_nth;
     q->mak_end = false;
 }
 
@@ -115,7 +119,7 @@ static void mak_run_clear(struct demux_queue *q)
 {
     q->mak_serial = ++q->ds->in->mak_serials;
     q->mak_first = -1;
-    q->mak_count = 0;
+    q->mak_count = q->mak_from = 0;
     q->mak_last = MP_NOPTS_VALUE;
     q->mak_start = q->mak_end = false;
 }
@@ -147,11 +151,14 @@ struct mak_place {
     struct demux_packet *dp;
     bool on;
     uint64_t cum, next_cum;        /* where [dp] starts and ends */
+    int64_t nth;                   /* of [dp] in the queue */
 };
 
 struct mak_cursor {
     struct mak_feed_guard *guard;
     int index;                     /* of the stream */
+    bool live, mid;                /* mak_cursor_new, mak_cursor_mid */
+    struct mak_place start;        /* the first packet of a live cursor */
     struct mak_place at;           /* the reader's */
     /* mak_cursor_reach, under the lock of the guard. */
     struct mak_place reach;
@@ -163,7 +170,7 @@ struct mak_cursor {
 };
 
 struct mak_cursor *mak_cursor_new(struct demuxer *demuxer,
-                                  struct sh_stream *sh)
+                                  struct sh_stream *sh, bool live)
 {
     struct demux_internal *in = demuxer->in;
     if (!sh || !sh->ds || sh->ds->in != in)
@@ -188,6 +195,7 @@ struct mak_cursor *mak_cursor_new(struct demuxer *demuxer,
         return NULL;
     }
     c->index = sh->index;
+    c->live = live;
     c->reach_start = MP_NOPTS_VALUE;
     c->reach_next = MAK_CURSOR_PENDING;
     return c;
@@ -244,13 +252,42 @@ static struct demux_queue *mak_find_queue(struct demux_internal *in, int index,
     return NULL;
 }
 
+/* Where a live cursor begins, for good: the first packet the cache has of the
+ * stretch the download is in, after the last jump of its timestamps. */
+static bool mak_live_start(struct demux_internal *in, struct mak_cursor *c)
+{
+    struct demux_queue *q =
+        in->current_range ? mak_queue_in(in->current_range, c->index) : NULL;
+    struct demux_packet *dp = q ? q->head : NULL;
+    while (dp && (dp->mak_run != in->mak_run_latest ||
+                  dp->mak_nth < q->mak_from))
+        dp = dp->next;
+    if (!dp || dp->is_cached)
+        return false;
+    c->start = (struct mak_place){
+        .serial = q->mak_serial, .run = dp->mak_run, .dp = dp, .on = true,
+        .cum = dp->cum_pos, .nth = dp->mak_nth,
+    };
+    c->mid = dp->mak_nth > 0 || !q->mak_start;
+    return true;
+}
+
 /* The packet after [p], which moves there, or NULL and what there is in its
  * place. */
-static struct demux_packet *mak_step(struct demux_internal *in, int index,
-                                     struct mak_place *p,
+static struct demux_packet *mak_step(struct demux_internal *in,
+                                     struct mak_cursor *c, struct mak_place *p,
                                      enum mak_cursor_next *next)
 {
+    int index = c->index;
     *next = MAK_CURSOR_LOST;
+    if (c->live && !p->serial) {
+        if (!c->start.serial && !mak_live_start(in, c)) {
+            if (!in->eof)
+                *next = MAK_CURSOR_PENDING;
+            return NULL;
+        }
+        *p = c->start;
+    }
     struct demux_queue *q = p->serial ? mak_find_queue(in, index, p->serial)
                                       : mak_first_queue(in, index);
     if (!q)
@@ -270,10 +307,15 @@ static struct demux_packet *mak_step(struct demux_internal *in, int index,
     /* Nor from the disk, with the lock held. */
     if (dp && (dp->mak_run != run || dp->is_cached))
         return NULL;
+    /* The clock of a live stream says where its samples play: what comes
+     * after a jump is another stretch. */
+    if (dp && c->live && dp->mak_jump && !p->on)
+        return NULL;
     if (dp) {
         *p = (struct mak_place){
             .serial = q->mak_serial, .run = run, .dp = dp, .cum = dp->cum_pos,
             .next_cum = dp->next ? dp->next->cum_pos : q->tail_cum_pos,
+            .nth = dp->mak_nth,
         };
         *next = MAK_CURSOR_MORE;
         return dp;
@@ -305,7 +347,7 @@ int mak_cursor_take(struct mak_cursor *c, struct demux_packet **out, int max,
         *next = MAK_CURSOR_MORE;
         while (n < max) {
             struct mak_place before = c->at;
-            struct demux_packet *dp = mak_step(in, c->index, &c->at, next);
+            struct demux_packet *dp = mak_step(in, c, &c->at, next);
             if (!dp)
                 break;
             struct demux_packet *copy = read_packet_from_cache(in, dp);
@@ -322,16 +364,38 @@ int mak_cursor_take(struct mak_cursor *c, struct demux_packet **out, int max,
     return n;
 }
 
+bool mak_cursor_mid(struct mak_cursor *c)
+{
+    return c->mid;
+}
+
+void mak_cursor_changed(struct mak_cursor *c, int after)
+{
+    struct demux_internal *in = mak_feed_guard_lock(c->guard);
+    if (in) {
+        mp_mutex_lock(&in->lock);
+        struct demux_queue *q = mak_find_queue(in, c->index, c->at.serial);
+        if (q)
+            q->mak_from = MPMAX(q->mak_from, c->at.nth - after);
+        mp_mutex_unlock(&in->lock);
+    }
+    mak_feed_guard_unlock(c->guard);
+}
+
 bool mak_cursor_seek(struct mak_cursor *c, double pts, int64_t *nth)
 {
     bool found = false;
     struct demux_internal *in = mak_feed_guard_lock(c->guard);
     if (in) {
         mp_mutex_lock(&in->lock);
-        struct demux_queue *q = c->at.serial
-            ? mak_find_queue(in, c->index, c->at.serial)
-            : mak_first_queue(in, c->index);
-        int run = !q ? 0 : c->at.serial ? c->at.run : q->mak_first;
+        /* The packets of a live cursor are there after its first one went. */
+        struct mak_place *p = c->live ? &c->start : &c->at;
+        struct demux_queue *q = p->serial ? mak_find_queue(in, c->index, p->serial)
+                              : c->live ? NULL : mak_first_queue(in, c->index);
+        int run = !q ? 0 : p->serial ? p->run : q->mak_first;
+        /* A time before a jump can be there again after it. */
+        if (q && c->live && q->mak_from > c->start.nth)
+            q = NULL;
         struct demux_packet *dp = q ? search_index(q, pts) : NULL;
         if (!dp && q)
             dp = q->head;
@@ -339,12 +403,12 @@ bool mak_cursor_seek(struct mak_cursor *c, double pts, int64_t *nth)
                dp->next->pts != MP_NOPTS_VALUE && dp->next->pts <= pts)
             dp = dp->next;
         found = dp && dp->mak_run == run && dp->pts != MP_NOPTS_VALUE &&
-                dp->pts <= pts;
+                dp->pts <= pts && (!c->live || dp->mak_nth >= c->start.nth);
         if (found) {
-            *nth = dp->mak_nth;
+            *nth = dp->mak_nth - c->start.nth;
             c->at = (struct mak_place){
                 .serial = q->mak_serial, .run = run, .dp = dp, .on = true,
-                .cum = dp->cum_pos,
+                .cum = dp->cum_pos, .nth = dp->mak_nth,
             };
         }
         mp_mutex_unlock(&in->lock);
@@ -366,15 +430,20 @@ bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
         /* A start that was read again takes the place of one that went. */
         bool moved = c->at.serial && c->at.serial != c->reach_at;
         c->reach_at = c->at.serial;
-        if ((moved && c->at.serial != p->serial) ||
+        if (c->live) {
+            /* Its start stays. */
+        } else if ((moved && c->at.serial != p->serial) ||
             (p->serial && !mak_find_queue(in, c->index, p->serial) &&
              mak_first_queue(in, c->index)))
+        {
             *p = (struct mak_place){0};
+        }
         /* Its packet went, and those after it did not. */
         struct demux_queue *q =
             p->serial ? mak_find_queue(in, c->index, p->serial) : NULL;
         if (q && q->head && q->head->cum_pos > p->next_cum &&
-            q->head->mak_run == p->run)
+            q->head->mak_run == p->run &&
+            (!c->live || q->mak_from <= p->nth))
         {
             p->dp = q->head;
             p->cum = q->head->cum_pos;
@@ -389,7 +458,7 @@ bool mak_cursor_reach(struct mak_cursor *c, double *start, double *end,
                 mp_mutex_lock(&in->lock);
             }
             bool first = !c->reach.serial;
-            dp = mak_step(in, c->index, &c->reach, &c->reach_next);
+            dp = mak_step(in, c, &c->reach, &c->reach_next);
             if (!dp)
                 break;
             /* What the decoder leaves out on the way: FFmpeg asks for it

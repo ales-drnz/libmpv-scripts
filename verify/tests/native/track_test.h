@@ -262,3 +262,31 @@ static mpv_handle *player(const char *url)
     }
     return h;
 }
+
+// The <tmpdir> of the test: the log of slow_http.py is next to it.
+static const char *log_path;
+
+// The lines of the server's log that start with [what].
+static int logged(const char *what)
+{
+    char path[1100], line[256];
+    snprintf(path, sizeof path, "%s.http.log", log_path);
+    FILE *f = fopen(path, "r");
+    int n = 0;
+    while (f && fgets(line, sizeof line, f))
+        n += !strncmp(line, what, strlen(what));
+    if (f)
+        fclose(f);
+    return n;
+}
+
+static struct reply t_growth(mpv_handle *h, int64_t id)
+{
+    char i[32];
+    snprintf(i, sizeof i, "%lld", (long long)id);
+    const char *c[] = {"mak-track-growth", i, NULL};
+    mpv_command_async(h, ++last_tag, c);
+    struct reply r;
+    ask(h, last_tag, &r);
+    return r;
+}

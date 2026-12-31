@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V4 ─── exact reads of the samples of a track.
+/* MAK_TRACK_READER_PATCH_V5 ─── exact reads of the samples of a track.
  * See mak_reader.h. */
 #include "audio/mak_reader.h"
 
@@ -22,6 +22,10 @@
  * The rest needs nothing, and a reader that is not exact settles for 1 s. */
 #define MP3_PREROLL_SECS   10
 #define INEXACT_PREROLL_SECS 1
+
+/* What a decoder that starts in the middle of a live stream gives before this
+ * is left out. */
+#define LIVE_LEAD_SECS 1
 
 /* A read this close ahead decodes on, without a seek. */
 #define DECODE_ON_SECS     10
@@ -50,6 +54,9 @@ struct mak_reader {
     int     rate, channels;
     int64_t origin;       /* the timestamp of sample 0, in samples */
     bool    has_origin;
+    int64_t lead;         /* the samples before the first one that is given:
+                           * those of the functions below count from there,
+                           * all others from the first decoded */
     int64_t preroll;      /* of a seek, in samples; -1: from the start, as
                            * before mak_reader_open knows */
     int     frame_size;   /* the longest one so far */
@@ -153,6 +160,24 @@ bool mak_reader_closed(struct mak_reader *r)
 
 /* ─── the source ─────────────────────────────────────────────────── */
 
+static bool is_lossless(struct mak_reader *r)
+{
+    enum AVCodecID id = mak_source_info(r->from).par->codec_id;
+    return (id >= AV_CODEC_ID_PCM_S16LE && id < AV_CODEC_ID_ADPCM_IMA_QT) ||
+           id == AV_CODEC_ID_FLAC || id == AV_CODEC_ID_ALAC ||
+           id == AV_CODEC_ID_WAVPACK || id == AV_CODEC_ID_TTA;
+}
+
+/* Whether a seek in a live stream is placed by its packets, a frame each: the
+ * clock of an MPEG-TS does not tell one sample from the next. */
+static bool counts_packets(struct mak_reader *r)
+{
+    enum AVCodecID id = mak_source_info(r->from).par->codec_id;
+    return mak_source_live(r->from) && !r->exact &&
+           (id == AV_CODEC_ID_AAC || id == AV_CODEC_ID_AC3 ||
+            id == AV_CODEC_ID_EAC3);
+}
+
 /* The samples a seek must land before the first one wanted, or -1 for a
  * source to decode from its start: every one not known to be exact. */
 static int64_t preroll_of(struct mak_reader *r)
@@ -160,16 +185,14 @@ static int64_t preroll_of(struct mak_reader *r)
     struct mak_source_info info = mak_source_info(r->from);
     const char *name = info.format;
     enum AVCodecID id = info.par->codec_id;
+    if (r->has_origin && counts_packets(r))
+        return (int64_t)INEXACT_PREROLL_SECS * r->rate;
     /* A time base that tells one sample from the next: not that of Matroska,
      * in milliseconds. */
     int64_t ticks = (int64_t)r->rate * info.time_base.num;
     if (!r->has_origin || ticks <= 0 || info.time_base.den % ticks)
         return -1;
     bool mp3 = id == AV_CODEC_ID_MP3;
-    bool lossless = (id >= AV_CODEC_ID_PCM_S16LE &&
-                     id < AV_CODEC_ID_ADPCM_IMA_QT) ||
-                    id == AV_CODEC_ID_FLAC || id == AV_CODEC_ID_ALAC ||
-                    id == AV_CODEC_ID_WAVPACK || id == AV_CODEC_ID_TTA;
     /* Ogg numbers its pages, and can hold one stream after the other, whose
      * numbers start again. */
     if (!strcmp(name, "ogg"))
@@ -178,7 +201,7 @@ static int64_t preroll_of(struct mak_reader *r)
         return (int64_t)MP3_PREROLL_SECS * r->rate;
     if (!mak_scan_exact_seek_format(name))
         return -1;
-    if (lossless)
+    if (is_lossless(r))
         return 0;
     if (!r->exact && mak_scan_exact_seek_codec(id))
         return (int64_t)INEXACT_PREROLL_SECS * r->rate;
@@ -269,6 +292,14 @@ static bool place_frame(struct mak_reader *r, int64_t *first)
         }
     }
     bool known = at != AV_NOPTS_VALUE && r->has_origin;
+    if (r->next < 0 && counts_packets(r)) {
+        int64_t nth, elapsed;
+        r->misplaced = !known || r->broken ||
+                       !mak_source_place(r->from, &nth, &elapsed) ||
+                       llabs(nth * r->frame_size - (at - r->origin)) > r->frame_size;
+        *first = r->misplaced ? 0 : nth * r->frame_size;
+        return true;
+    }
     if (r->next < 0) {
         *first = at - r->origin + seek_lead(r);
         return known;
@@ -307,6 +338,7 @@ static enum mak_read_result decode_frame(struct mak_reader *r)
             if (f->sample_rate != r->rate ||
                 f->ch_layout.nb_channels != r->channels) {
                 r->ended = r->changed = true;
+                mak_source_changed(r->from);
                 break;
             }
             r->frame_size = MPMAX(r->frame_size, f->nb_samples);
@@ -380,11 +412,35 @@ static struct mak_reader_info read_info(struct mak_reader *r)
     return (struct mak_reader_info){
         .rate = r->rate,
         .channels = r->channels,
-        .offset = r->origin - llround(info.start * r->rate),
+        .offset = r->origin + r->lead - llround(info.start * r->rate),
         .seeks = r->preroll >= 0,
         .stream = info.stream,
         .duration = info.duration,
     };
+}
+
+/* next_frame, which waits for the download. */
+static enum mak_read_result wait_frame(struct mak_reader *r)
+{
+    enum mak_read_result res = next_frame(r);
+    while (res == MAK_READ_PENDING && !stopped(r)) {
+        mp_cancel_wait(r->cancel, 0.02);
+        res = next_frame(r);
+    }
+    return res;
+}
+
+/* Goes past what the decoder lacks the start of. */
+static enum mak_read_result skip_lead(struct mak_reader *r)
+{
+    enum mak_read_result res = MAK_READ_OK;
+    if (!mak_source_mid(r->from) || is_lossless(r))
+        return res;
+    while (res == MAK_READ_OK && r->buf_n &&
+           r->buf_first < (int64_t)LIVE_LEAD_SECS * r->rate)
+        res = wait_frame(r);
+    r->lead = r->buf_n ? r->buf_first : 0;
+    return res;
 }
 
 enum mak_read_result mak_reader_open(struct mak_reader *r,
@@ -395,13 +451,11 @@ enum mak_read_result mak_reader_open(struct mak_reader *r,
     r->frame = av_frame_alloc();
     enum mak_read_result res = !r->pkt || !r->frame ? MAK_READ_FAILED
         : open_source(r);
-    if (res == MAK_READ_OK)
-        res = next_frame(r);
     /* The player opened it, and its first packets are on their way. */
-    while (res == MAK_READ_PENDING && !stopped(r)) {
-        mp_cancel_wait(cancel, 0.02);
-        res = next_frame(r);
-    }
+    if (res == MAK_READ_OK)
+        res = wait_frame(r);
+    if (res == MAK_READ_OK && r->buf_n)
+        res = skip_lead(r);
     if (res == MAK_READ_OK && !r->buf_n)
         res = MAK_READ_FAILED;   /* no audio in it */
     if (res == MAK_READ_OK) {
@@ -431,13 +485,16 @@ bool mak_reader_growth(struct mak_reader *r, int64_t *samples)
     struct mak_source_reach reach;
     /* Counted by a decode to the end. */
     *samples = atomic_load(&r->total);
-    if (*samples)
+    if (*samples) {
+        *samples -= r->lead;
         return false;
+    }
     if (!mak_source_reach(r->from, &reach)) {
         *samples = llround(r->info.duration * r->rate);
         return false;
     }
-    *samples = MPMAX(llround(reach.end * r->rate) - reach.skip - r->origin, 0);
+    *samples = MPMAX(llround(reach.end * r->rate) - reach.skip - r->origin -
+                     r->lead, 0);
     return reach.growing;
 }
 
@@ -508,6 +565,7 @@ enum mak_read_result mak_reader_read(struct mak_reader *r, int64_t first,
     if (r->levels)
         return MAK_READ_MISUSED;
     r->cancel = cancel;
+    first += r->lead;
     memset(out, 0, (size_t)count * r->channels * sizeof(float));
     enum mak_read_result res = go_to(r, first);
     int64_t at = first;
@@ -559,6 +617,7 @@ enum mak_read_result mak_reader_bins(struct mak_reader *r, int64_t first,
     if (!bin)
         return MAK_READ_FAILED;
     r->cancel = cancel;
+    first += r->lead;
     enum mak_read_result res = go_to(r, first);
     int64_t at = first, last = first + bins * per_bin;
     mak_range_clear(bin, ch);
@@ -600,12 +659,12 @@ enum mak_read_result mak_reader_bins(struct mak_reader *r, int64_t first,
 static bool measure_frame(struct mak_reader *r)
 {
     struct mak_levels *l = r->levels;
-    if (r->buf_first > l->total &&
-        !mak_levels_add(l, NULL, r->buf_first - l->total))
+    int64_t first = r->buf_first - r->lead;
+    if (first > l->total && !mak_levels_add(l, NULL, first - l->total))
         return false;
 #if MAK_READER_LOUDNESS
     if (r->meter)
-        mak_loud_worker_feed(r->meter, r->frame, r->buf_first);
+        mak_loud_worker_feed(r->meter, r->frame, first);
 #endif
     return mak_levels_add(l, r->buf, r->buf_n);
 }
@@ -650,7 +709,7 @@ enum mak_read_result mak_reader_measure(struct mak_reader *r, int64_t until,
     r->cancel = cancel;
     if (res == MAK_READ_OK && !r->levels) {
         /* The first frame is in the buffer already, unless it was read. */
-        if (!r->dec || r->next < 0 || !r->buf_n || r->buf_first != 0) {
+        if (!r->dec || r->next < 0 || !r->buf_n || r->buf_first != r->lead) {
             res = open_source(r);
             if (res == MAK_READ_OK)
                 res = next_frame(r);
@@ -665,10 +724,12 @@ enum mak_read_result mak_reader_measure(struct mak_reader *r, int64_t until,
     }
     int64_t deadline = mp_time_ns() + (int64_t)(secs * 1e9);
     while (res == MAK_READ_OK && !r->levels->ended) {
-        if (r->buf_n) {
+        if (r->buf_n && r->buf_first < r->lead) {
+            r->buf_n = 0;
+        } else if (r->buf_n) {
             /* From the cache to the file, between two frames of the same
              * track: another one starts elsewhere. */
-            if (r->buf_first < r->levels->total || !measure_frame(r))
+            if (r->buf_first - r->lead < r->levels->total || !measure_frame(r))
                 res = MAK_READ_FAILED;
             r->buf_n = 0;
         } else if (r->ended) {

@@ -1,4 +1,4 @@
-/* MAK_TRACK_READER_PATCH_V4 ─── where a reader takes the packets of a track:
+/* MAK_TRACK_READER_PATCH_V5 ─── where a reader takes the packets of a track:
  * the cache of the player, or its file opened again. See mak_source.h. */
 #include "audio/mak_source.h"
 
@@ -288,6 +288,22 @@ static void count_packet(struct mak_source *s, const AVPacket *pkt)
         s->nth = -1;
     else
         s->elapsed = pkt->pts - first;
+}
+
+bool mak_source_live(struct mak_source *s)
+{
+    return s->spec.live;
+}
+
+bool mak_source_mid(struct mak_source *s)
+{
+    return s->spec.live && mak_cursor_mid(s->spec.cursor);
+}
+
+void mak_source_changed(struct mak_source *s)
+{
+    if (s->spec.live)
+        mak_cursor_changed(s->spec.cursor, s->batch_n - s->batch_at);
 }
 
 bool mak_source_place(struct mak_source *s, int64_t *nth, int64_t *elapsed)

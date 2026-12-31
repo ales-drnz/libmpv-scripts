@@ -1,10 +1,10 @@
-/* MAK_TRACK_READER_PATCH_V4 ─── the commands that read and measure a track,
+/* MAK_TRACK_READER_PATCH_V5 ─── the commands that read and measure a track,
  * for player/command.c:
  *
- *   mak-track-open [exact] [entry] [url]
+ *   mak-track-open [exact] [entry] [url] [live]
  *                                 -> { status, id, entry, stream, rate,
  *                                      channels, offset, duration, seeks,
- *                                      stream_only, samples, growing }
+ *                                      stream_only, live, samples, growing }
  *   mak-track-read id first count -> { status, first, count, silent, end,
  *                                      data }
  *   mak-track-bins id first per_bin bins
@@ -35,6 +35,15 @@
  * download: one that is short of it answers "pending" with what there is, and
  * the client asks for the rest later, from the first sample it does not have.
  * [stream_only] is a source that is never opened again.
+ *
+ * A radio or a stream on the air has no end to measure it to, and opens with
+ * [live]=yes alone. It has no start to count from either: sample 0 is the
+ * first one the cache has when the reader opens, a second later in a lossy
+ * format whose decoder lacks what went before. A reader reads one stretch of
+ * it, up to where something is missing, the clock of the stream jumps or the
+ * format changes: it does not grow then, and the next one that opens begins
+ * after that. What the cache drops meanwhile answers "not_kept".
+ *
  * mak-track-growth tells how many samples are there, and whether more come;
  * it answers at once, also while the reader is busy.
  *
@@ -56,8 +65,8 @@
  *   too_large    more than MAK_TRACK_MAX_BYTES in one answer
  *   no_track     no file is loaded, or it plays no audio
  *   external     the audio comes from a file of its own (audio-files)
- *   unseekable   a live source, or a stream with no cache to read, which is
- *                never opened twice
+ *   unseekable   a stream with no cache to read, or a live one that does not
+ *                play yet or was not asked for: never opened twice
  *   not_measured bins past what is measured, or finer than what it kept
  *   misused      a read of a reader that measures
  *   failed       the source does not open, or stopped being readable
@@ -104,7 +113,7 @@ static void entry_options(struct MPContext *mpctx, struct playlist_entry *e,
 /* Reads [sh] from the cache of [demuxer], when that can give it. mpv takes
  * what came so far for the length of a stream that tells none: [hint] is. */
 static void cache_source(struct demuxer *demuxer, struct sh_stream *sh,
-                         double hint, struct mak_source_spec *from)
+                         double hint, bool live, struct mak_source_spec *from)
 {
     from->par = mp_codec_params_to_av(sh->codec);
     from->format = strdup(demuxer->filetype ? demuxer->filetype : "");
@@ -112,7 +121,8 @@ static void cache_source(struct demuxer *demuxer, struct sh_stream *sh,
     from->duration = MPMAX(demuxer->mak_duration_unknown ? hint
                                                          : demuxer->duration, 0);
     if (from->par && from->format)
-        from->cursor = mak_cursor_new(demuxer, sh);
+        from->cursor = mak_cursor_new(demuxer, sh, live);
+    from->live = live && from->cursor;
 }
 
 /* Whether [demuxer] has what is never opened twice: a second request would
@@ -181,7 +191,7 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
         if (sh && mak_scan_track_of(ahead, sh, &src->from.track) &&
             src->from.track.lavf_index >= 0)
         {
-            cache_source(ahead, sh, hint, &src->from);
+            cache_source(ahead, sh, hint, false, &src->from);
             src->from.unknown = false;
         }
         if (ahead && opens_once(ahead)) {
@@ -215,7 +225,7 @@ static const char *entry_source(struct MPContext *mpctx, uint64_t id,
 /* What the analysis of the file that plays would open again (mak_scan.c),
  * by the same rules, after what its cache has. NULL and [src] filled, or the status that says why not. */
 static const char *track_source(struct MPContext *mpctx, bool exact,
-                                struct mak_reader_source *src)
+                                bool want_live, struct mak_reader_source *src)
 {
     struct track *track = mpctx->current_track[0][STREAM_AUDIO];
     struct demuxer *demuxer = mpctx->demuxer;
@@ -229,13 +239,13 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
         return "external";
     int live = 0;
     mp_property_source_live(mpctx, NULL, M_PROPERTY_GET, &live);
-    if (live)
+    if (live && !want_live)
         return "unseekable";
     /* The cache gives the packets as lavf read them. */
     if (demuxer->is_network && src->from.track.lavf_index >= 0)
         cache_source(demuxer, track->stream,
-                     mpctx->opts->mak_waveform_duration_hint, &src->from);
-    if (opens_once(demuxer)) {
+                     mpctx->opts->mak_waveform_duration_hint, live, &src->from);
+    if (live || opens_once(demuxer)) {
         if (src->from.cursor)
             return NULL;
         mak_source_spec_free(&src->from);
@@ -318,13 +328,13 @@ static void cmd_mak_track_open(void *p)
     uint64_t entry = cmd->args[1].v.i64 ? cmd->args[1].v.i64 : playing;
     const char *status = !slot ? "busy"
         : entry_loads(mpctx, cmd->args[1].v.i64) ? "loading"
-        : entry == playing ? track_source(mpctx, exact, &src)
+        : entry == playing ? track_source(mpctx, exact, cmd->args[3].v.b, &src)
         : entry_source(mpctx, entry, cmd->args[2].v.s, exact, &src);
     if (status) {
         node_map_add_string(out, "status", status);
         return;
     }
-    bool stream_only = !src.from.url;
+    bool stream_only = !src.from.url, live = src.from.live;
     struct mak_reader *r = mak_reader_new(src);
     if (!r) {
         node_map_add_string(out, "status", "failed");
@@ -363,6 +373,7 @@ static void cmd_mak_track_open(void *p)
         node_map_add_int64(out, "offset", info.offset);
         node_map_add_flag(out, "seeks", info.seeks);
         node_map_add_flag(out, "stream_only", stream_only);
+        node_map_add_flag(out, "live", live);
         add_growth(out, r);
     }
     mak_reader_unref(r);

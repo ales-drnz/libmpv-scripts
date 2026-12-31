@@ -53,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_TRACK_READER_PATCH_V4'
+MARKER = 'MAK_TRACK_READER_PATCH_V5'
 
 # After the first command: the comparison with the release before splits the
 # list at its commas, and the first one starts it.
@@ -66,6 +66,7 @@ COMMANDS = f"""
             {{"exact", OPT_BOOL(v.b), .defval = &(const bool){{true}}}},
             {{"entry", OPT_INT64(v.i64), .defval = &(const int64_t){{0}}}},
             {{"url", OPT_STRING(v.s), OPTDEF_STR("")}},
+            {{"live", OPT_BOOL(v.b), .defval = &(const bool){{false}}}},
         }},
         .spawn_thread = true,
         .can_abort = true,
@@ -145,6 +146,7 @@ QUEUE_FIELDS = QUEUE_FIELD + f"""
     uint64_t mak_serial;
     int64_t mak_count;
     double mak_last;
+    int64_t mak_from;       // the first packet since the last jump in time
     int mak_first;
     bool mak_start, mak_end;
 """
@@ -272,7 +274,8 @@ def apply(p):
     p.edits('demux/packet.h', [
         ('demux_packet field', PACKET_FIELD,
          PACKET_FIELD + f'    int mak_run;      // {MARKER}: demux.c internal\n'
-         '    int64_t mak_nth;  // the packets before it in its queue\n'),
+         '    int64_t mak_nth;  // the packets before it in its queue\n'
+         '    bool mak_jump;    // its time does not follow the one before\n'),
     ])
     if p.edits('demux/demux.c', DEMUX):
         p.write('demux/demux.c', p.text('demux/demux.c').rstrip('\n') + '\n'
