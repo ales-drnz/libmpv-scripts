@@ -112,6 +112,10 @@
 #   hls.m3u8    n.flac in AAC as HLS VOD, seg0.ts to seg3.ts of 1 s and
 #               seg4.ts of 23 ms
 #   d.mpd       n.flac in AAC as DASH, chunk1.m4s to chunk5.m4s of about 1 s
+#   event.m3u8  the first three segments of hls.m3u8 as an EVENT playlist
+#               under way; event.b.m3u8 all of them, and its end
+#   dyn.mpd     the first three fragments of d.mpd in a dynamic manifest;
+#               dyn.b.mpd all of them (it stays open)
 #
 # Usage: bash verify/tests/native/fixtures.sh <dir>
 
@@ -457,6 +461,17 @@ d="$D/readerror"; mkdir -p "$d"
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
 [[ -f "$d/d.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
   -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' d.mpd)
+[[ -f "$d/event.b.m3u8" ]] || {
+  sed 's/PLAYLIST-TYPE:VOD/PLAYLIST-TYPE:EVENT/' "$d/hls.m3u8" > "$d/event.b.m3u8"
+  sed '/^seg2/q' "$d/event.b.m3u8" > "$d/event.m3u8"
+}
+[[ -f "$d/dyn.b.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
+    -use_template 1 -use_timeline 0 -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' t.mpd &&
+  sed -e 's/ duration="1000000"//' -e '/mediaPresentationDuration/d' \
+    -e 's|</SegmentTemplate>|<SegmentTimeline><S t="0" d="1000000" r="4"/></SegmentTimeline>&|' \
+    -e 's/type="static"/type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" minimumUpdatePeriod="PT1S"/' \
+    t.mpd > dyn.b.mpd &&
+  sed 's/r="4"/r="2"/' dyn.b.mpd > dyn.mpd && rm t.mpd)
 # fLaC, then 4000 bytes that are no FLAC (open_error_test corrupt).
 [[ -f "$d/corrupt.flac" ]] || python3 -I -c 'import sys
 x = 12345

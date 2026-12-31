@@ -7,6 +7,7 @@
 
 **Changed**
 - With `network-hold`, a segment that the server refuses is asked for four times in 2.5 seconds, and is no longer skipped without a word.
+- With `network-hold`, a refused playlist or manifest that a server is still adding to is asked for in the same way, and the entry waits with `gone`.
 - With `network-hold`, a segment that gets a 429 or a 5xx is asked for once, and the entry waits.
 - When a refused segment stops an HLS or DASH stream from opening, it is opened once more after `on_load_fail`, without that segment.
 - On iOS and tvOS, a mono or stereo file opened paused no longer stops the sound of other apps: the audio session is activated when the sound starts.
@@ -16,6 +17,7 @@
 - An equaliser, bass, treble or pass filter with a frequency the track does not have no longer crashes when a command changes it.
 - `dynaudnorm` with a curve that is not valid no longer crashes when a command changes it.
 - An MP3 with a large tag at its end no longer shows a longer duration.
+- With `network-hold`, an HLS stream of type `EVENT` no longer ends when the server stops answering near the end of what it had listed at the start.
 - An HLS stream whose segments are refused no longer fills the playlist with its segments.
 - A web page that a server sends in place of a segment no longer ends the track in silence: the entry waits, as with a 403.
 - A 401 while a file is read again is reported as `blocked`, and the login in the URL is sent.

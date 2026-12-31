@@ -48,6 +48,15 @@
 //   hls-eventlast  the last segment of an EVENT playlist, which may not be
 //               ready yet: a stop, not skipped
 //   hls-live    a live list: skipped at once
+//   *-list*     the list itself, of a server that goes on adding to it (an
+//               EVENT playlist, a dynamic manifest), refused while it plays:
+//               as a segment, but with the code of a file that is gone (404),
+//               and with nothing to skip. -list refused twice, -listgone for
+//               good (over one connection), -listback until the client asks
+//               again, -listskip mak_may_skip set, -list503 no refusal
+//   hls-livelist  the same with a live list, which goes on once it is back
+//   hls-listgrown an EVENT playlist that got longer than it was at the open:
+//               the seek that reads on from there is no seek past the end
 //
 // Usage: segment_gone_test <mode> <port>
 #include <stdio.h>
@@ -66,7 +75,8 @@
 #endif
 #define GONE AVERROR_MAK_SOURCE_GONE
 
-enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8 };
+enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8,
+       NO_END = 16 }; // the test ends the reading, at the frames expected
 
 static const struct mode {
     const char *name, *url;
@@ -112,6 +122,11 @@ static const struct mode {
     {"hls-initgone", "f.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "finit.mp4", 4, 2.5},
     {"hls-fmp4-skip", "f.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "f2.m4s", 4, 2.5},
     {"hls-eventlast", "event.m3u8", HOLD, "", 1, GONE, GONE, 0, 215, "l5.ts", 4, 2.5},
+    {"hls-list", "event.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 345, "event.m3u8", 4, 2.5},
+    {"hls-listgone", "event.m3u8", HOLD, "r", 2, AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_NOT_FOUND, 0, 258, "event.m3u8", 9, 6},
+    {"hls-listback", "event.m3u8", HOLD, "ru", 2, AVERROR_HTTP_NOT_FOUND, AVERROR_EOF, 0, 345, "event.m3u8", 10, 6},
+    {"hls-listskip", "event.m3u8", HOLD, "s", 2, AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_NOT_FOUND, 0, 258, "event.m3u8", 9, 6},
+    {"hls-list503", "event.m3u8", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 258, "event.m3u8", 2, 1},
     {"dash-again", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "chunk3.m4s", 3, 1.5},
     {"dash-gone", "d.mpd", HOLD, "r", 2, GONE, GONE, 0, 86, "chunk3.m4s", 8, 5},
     {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
@@ -130,6 +145,11 @@ static const struct mode {
     {"dash-abort", "d.mpd", HOLD | ABORT, "", 0, 0, AVERROR_EXIT, 0, 86, "chunk3.m4s", 1, 0.2},
     {"dash-init", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "init.m4s", 3, 1.5},
     {"dash-initgone", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "init.m4s", 4, 2.5},
+    // A dynamic manifest cannot seek: the next read asks again.
+    {"dash-list", "dyn.mpd", HOLD | NO_END, "", 0, 0, AVERROR_EOF, 0, 170, "dyn.mpd", 7, 1.5},
+    {"dash-listgone", "dyn.mpd", HOLD, "", 1, AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_NOT_FOUND, 0, 86, "dyn.mpd", 11, 5},
+    {"dash-listback", "dyn.mpd", HOLD | NO_END, "u", 1, AVERROR_HTTP_NOT_FOUND, AVERROR_EOF, 0, 170, "dyn.mpd", 13, 5},
+    {"dash-list503", "dyn.mpd", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 86, "dyn.mpd", 5, 0},
     {0},
 };
 
@@ -220,7 +240,7 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
     int64_t last = AV_NOPTS_VALUE;
     const char *does = m->does;
     for (;;) {
-        r = av_read_frame(fc, pkt);
+        r = m->flags & NO_END && *packets >= m->packets ? AVERROR_EOF : av_read_frame(fc, pkt);
         if (r < 0) {
             if (r == AVERROR_EOF || r == AVERROR_EXIT)
                 break;
@@ -292,6 +312,44 @@ static void live(void)
     avformat_close_input(&fc);
 }
 
+// A live list refused for 4 s, from the fourth on: it stops there, and goes on
+// from where it was once the list is back.
+static void livelist(int seek)
+{
+    AVFormatContext *fc = NULL;
+    AVDictionary *opts = NULL;
+    char url[128];
+    int stops = 0, other = 0;
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/live.m3u8", port);
+    av_dict_set(&opts, "mak_network_hold", "1", 0);
+    int r = avformat_open_input(&fc, url, NULL, &opts);
+    av_dict_free(&opts);
+    AVPacket *pkt = av_packet_alloc();
+    double at = -1, before = -1, after = -1;
+    int64_t t0 = av_gettime_relative();
+    while (fc && (after < 0 || at < after + 1) && r != AVERROR_EOF &&
+           av_gettime_relative() - t0 < 20000000) {
+        r = av_read_frame(fc, pkt);
+        if (r >= 0) {
+            at = pkt->pts * av_q2d(fc->streams[pkt->stream_index]->time_base);
+            if (stops && after < 0)
+                after = at;
+        } else {
+            other += r != AVERROR_HTTP_NOT_FOUND;
+            if (!stops++)
+                before = at;
+            if (seek && avformat_seek_file(fc, -1, INT64_MIN, (before - 1) * 1000000, INT64_MAX, 0) < 0)
+                other++;
+        }
+        av_packet_unref(pkt);
+    }
+    CHECK(stops >= 1 && !other, "stopped by the refusal alone (%d, %d others)", stops, other);
+    CHECK(at >= after + 1 && after > 0, "it goes on once the list is back (%.1f s)", at);
+    CHECK(after <= before + 0.1, "with nothing missing (%.2f s, then %.2f s)", before, after);
+    av_packet_free(&pkt);
+    avformat_close_input(&fc);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) {
@@ -305,6 +363,10 @@ int main(int argc, char **argv)
         m++;
     if (!strcmp(argv[1], "hls-live")) {
         live();
+    } else if (!strcmp(argv[1], "hls-livelist")) {
+        livelist(0);
+    } else if (!strcmp(argv[1], "hls-listgrown")) {
+        livelist(1);
     } else if (!m->name) {
         fprintf(stderr, "no mode %s\n", argv[1]);
         return 2;
@@ -325,7 +387,7 @@ int main(int argc, char **argv)
         if (m->flags & ABORT)
             CHECK(abort_seen && t1 - abort_seen < 200000, "it ends at once (%.3f s)",
                   (t1 - abort_seen) / 1e6);
-        if (r == AVERROR_EOF && packets >= 130)
+        if (r == AVERROR_EOF && packets >= 130 && packets <= 180)
             CHECK(end_time > 3.8 && end_time < 4.2, "the last frame is at 4 s (%.3f s)", end_time);
     }
     printf(fails ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", fails);

@@ -20,3 +20,15 @@ static int mak_refused(struct representation *v, DASHContext *c, int *err)
                                c->interrupt_callback);
 }
 
+/* Loads the manifest of v again. Returns less than 0 when that stops the
+ * reading; without the hold no failure does, as upstream. */
+static int mak_refresh(struct representation *v, DASHContext *c)
+{
+    int ret, asked = 0;
+
+    do {
+        ret = refresh_manifest(v->parent);
+    } while (ret < 0 && c->mak_network_hold &&
+             mak_list_failed(v->parent, &v->mak, &asked, &ret, c->interrupt_callback));
+    return v->mak.error;
+}

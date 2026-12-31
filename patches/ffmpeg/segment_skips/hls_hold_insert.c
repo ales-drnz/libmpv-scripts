@@ -69,6 +69,18 @@ static int mak_refused(struct playlist *v, HLSContext *c, int *err)
     return ret;
 }
 
+/* Loads the playlist again. */
+static int mak_reload(struct playlist *v, HLSContext *c)
+{
+    int ret, asked = 0;
+
+    do {
+        ret = parse_playlist(c, v->url, v, NULL);
+    } while (ret < 0 && c->mak_network_hold &&
+             mak_list_failed(v->parent, &v->mak, &asked, &ret, c->interrupt_callback));
+    return ret;
+}
+
 /* Whether the segment to open is passed over, for the next one: the playlist
  * says that it is not there, or the client chose to skip it. */
 static int mak_skip(struct playlist *v)

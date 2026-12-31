@@ -40,12 +40,19 @@
 //   list      a playlist of two local files (.m3u) still loads as one.
 //   manifest  the manifest itself gets the 404: the content, one open,
 //             short.flac loads.
+//   growing   the list of a server that is still converting the track (an
+//             EVENT playlist, a dynamic manifest), refused while it plays:
+//             held, gone, all of what it listed plays, and no skip. Once the
+//             list is back a retry plays the rest.
+//   growing503 the same when the server only fails: held, server. What was in
+//             the list at the open is not the whole file, so its last second
+//             is no end.
 //   login, loginurl  n.flac cut, then 401 to every resume, without and with
 //             a user and password in the URL: held, demuxer-read-cause
 //             blocked, not the network.
 //   file410   n.flac cut, then 410 to every resume: held, gone.
 // The FFmpeg of the host has neither the options nor the codes, so run.sh
-// leaves all of it out but by name, on the library of the build.
+// runs most of it with FFMPEG_PREFIX alone.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -192,6 +199,7 @@ int main(int argc, char **argv)
         *suffix = 0;
 #define M(name) (!strcmp(mode, name))
     const char *file = M("login") || M("loginurl") || M("file410") || M("backfile") ? "n.flac"
+                     : M("growing") || M("growing503") ? (dash ? "dyn.mpd" : "event.m3u8")
                      : dash ? "d.mpd" : "hls.m3u8";
     // The refused segment (the third one), and the first one.
     const char *seg = dash ? "chunk3.m4s" : "seg2.ts", *first = dash ? "chunk1.m4s" : "seg0.ts";
@@ -335,6 +343,23 @@ int main(int argc, char **argv)
         mt_check(s.end[0].reason == MPV_END_FILE_REASON_ERROR && s.end[0].mak_open_cause == 2,
                  "END_FILE error, the content (%d)", s.end[0].mak_open_cause);
         mt_check(asked(file) == 1, "asked for once (%d)", asked(file));
+    } else if (M("growing") || M("growing503")) {
+        check_held(M("growing") ? "gone" : "server");
+        double at = -1, then = -1;
+        // A dynamic manifest is asked for before each fragment.
+        double listed = dash ? 0.8 : 2.8;
+        mt_wait_until(10, mt_double(h, "time-pos", &at) >= 0 && at > listed, pump(20));
+        mt_check(at > listed, "what it had plays (%.3f)", at);
+        mt_check(again("demuxer-read-skip") < 0, "no skip for a list");
+        get("/up");
+        mt_check(again("demuxer-read-retry") >= 0, "the retry is accepted");
+        if (dash) {
+            mt_wait_until(20, mt_double(h, "time-pos", &then) >= 0 && then > 3.8, pump(20));
+            mt_check(then > 3.8 && !s.ends, "the rest plays (%.3f)", then);
+        } else {
+            check_end(0);
+        }
+        mt_check(number("demuxer-skipped-segments") <= 0, "nothing skipped");
     } else if (M("login") || M("loginurl") || M("file410")) {
         check_held("network");
         mt_check(again("demuxer-read-retry") >= 0, "the retry is accepted");

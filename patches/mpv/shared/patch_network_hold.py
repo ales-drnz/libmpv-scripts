@@ -105,20 +105,24 @@ session that the server dropped while a player was paused. What was there and
 is refused now is no missing file:
 
   - demuxer-read-cause has a fifth value, "gone": a file whose resume gets a
-    400, a 404 or a 410, and a segment of HLS or DASH refused again and again
-    (AVERROR_MAK_SOURCE_GONE, patch_ffmpeg_segment_skips.py V5). It is held as
-    the others are. A new URL gets past it, or demuxer-read-skip for a
+    400, a 404 or a 410, and a segment of HLS or DASH, or the list itself,
+    refused again and again (patch_ffmpeg_segment_skips.py V5: a segment has a
+    code of its own, AVERROR_MAK_SOURCE_GONE, the list that of a file). It is
+    held as the others are. A new URL gets past it, or demuxer-read-skip for a
     segment. Any other 4xx ends the file as before.
   - demuxer-read-skip (write yes) is demuxer-read-retry without the segment
     that was refused. It works with nothing read yet too, as in a file opened
-    at that place. It is refused in any other state, and for a file without
-    segments.
+    at that place. It is refused in any other state, for a file without
+    segments, and when the list is what was refused.
   - A file that could not open for a refused segment is opened once more after
     the on_load_fail hook, also when the hook left the URL alone, and that
     open may skip one segment. Refused again, it fails as the content.
   - An HLS or DASH list whose requests fail is not tried as another format: a
     server that refused the segments had their URLs taken for a playlist of
     files, which replaced the entry in the playlist.
+  - The rule that an error in the last second of the file ends it does not count
+    for an EVENT playlist: its duration at the open is no end, and a server
+    that stopped answering while it converted a track ended the entry.
   - A cause that changes while the entry is held is notified: a server that
     is back without what it served.
 
@@ -236,7 +240,8 @@ DEMUX_FIELDS_NEW = (
     '    // ' + MARKER + ': mak_hold, network-hold of the player; mak_stalled,\n'
     '    // the reading stopped on a read error and waits for a retry or a\n'
     '    // seek (execute_seek), the streams not at their end. mak_open_len,\n'
-    '    // the duration the file had when it opened: the one add_packet_locked\n'
+    '    // the duration the file had when it opened, -1 for a list that was not\n'
+    '    // whole yet (mak_growing): the one add_packet_locked\n'
     '    // raises with each packet read would put any cut of a file of no\n'
     '    // known length (a live stream) in its last second.\n'
     '    bool mak_hold, mak_stalled;\n'
@@ -277,8 +282,9 @@ READ_EOF_NEW = (
     '         * error of a demuxer whose stream did not fail is the content,\n'
     '         * whatever its code, unless it reads the network by itself.\n'
     '         * Only here, and not at an open, something was there before: a\n'
-    '         * file whose resume gets a 404, a 410 or a 400, and a segment refused\n'
-    '         * again and again, are a source that is gone. */\n'
+    '         * file whose resume gets a 404, a 410 or a 400, and a segment, or\n'
+    '         * the list of them, refused again and again, are a source that is\n'
+    '         * gone. */\n'
     '        in->mak_retrying = false;\n'
     '        in->mak_read_cause = 0;\n'
     '        if (in->mak_read_error) {\n'
@@ -286,7 +292,7 @@ READ_EOF_NEW = (
     '            bool net = failed ? !strcmp(demux->stream->info->name, "ffmpeg")\n'
     '                              : demux->mak_nested;\n'
     '            int err = in->mak_read_err ? in->mak_read_err : AVERROR(EIO);\n'
-    '            bool gone = in->mak_hold && (!failed ? err == AVERROR_MAK_SOURCE_GONE :\n'
+    '            bool gone = in->mak_hold && (err == AVERROR_MAK_SOURCE_GONE ||\n'
     '                err == AVERROR_HTTP_NOT_FOUND || err == AVERROR_HTTP_BAD_REQUEST);\n'
     '            in->mak_read_cause = !net ? MAK_READ_CAUSE_CONTENT :\n'
     '                gone ? MAK_READ_CAUSE_GONE : mak_open_cause(err, true, false);\n'
@@ -295,8 +301,8 @@ READ_EOF_NEW = (
     '         * the streams are not marked at their end, so the decoder keeps\n'
     '         * its state and the player waits for the cache as on a slow\n'
     '         * network; a retry (mak_demux_read_retry) or a seek reads on.\n'
-    '         * Within the last second of the duration known at the open (a server that\n'
-    '         * closed a few bytes early) it ends as before, and so does a\n'
+    '         * Within the last second of the duration known at the open (a server\n'
+    '         * that closed a few bytes early) it ends as before, and so does a\n'
     '         * cancel, and an error of the content: reading again would give\n'
     '         * the same. */\n'
     '        if (eof && in->mak_read_error && in->mak_hold &&\n'
@@ -332,7 +338,8 @@ OPEN_LEN = (
 
 OPEN_LEN_NEW = (
     '        in->duration = in->d_thread->duration;\n'
-    '        in->mak_open_len = in->d_thread->duration; // ' + MARKER + '\n'
+    '        // ' + MARKER + '\n'
+    '        in->mak_open_len = in->d_thread->mak_growing ? -1 : in->d_thread->duration;\n'
     '        demuxer_sort_chapters(demuxer);\n'
 )
 
@@ -501,6 +508,9 @@ DEMUXER_FIELD_NEW = (
     '    // through its stream (HLS, DASH, RTSP). mak_may_skip: the open, or\n'
     '    // the seek, may skip one refused segment.\n'
     '    bool mak_hold, mak_nested, mak_may_skip;\n'
+    '    // mak_growing: an HLS playlist the server goes on adding to, whose\n'
+    '    // duration is that of what was in it at the open.\n'
+    '    bool mak_growing;\n'
     '} demuxer_t;\n'
 )
 
@@ -560,6 +570,10 @@ LAVF_OPENED = '    for (int i = 0; i < avfc->nb_chapters; i++) {\n'
 
 LAVF_OPENED_NEW = (
     '    mak_set_may_skip(demuxer, false); // ' + MARKER + ': the open is over\n'
+    '    int64_t mak_growing = 0;\n'
+    '    if (priv->mak_skips &&\n'
+    '        av_opt_get_int(avfc, "mak_growing", AV_OPT_SEARCH_CHILDREN, &mak_growing) >= 0)\n'
+    '        demuxer->mak_growing = mak_growing;\n'
     '\n'
     + LAVF_OPENED
 )

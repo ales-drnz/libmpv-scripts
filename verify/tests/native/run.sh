@@ -288,6 +288,9 @@ CASES=(
   "lib source_gone_test readerror 2000000::deny=404:hls.m3u8 manifest"
   "lib source_gone_test readerror 2000000::deny=404:d.mpd manifestdash"
   "lib source_gone_test readerror 2000000 list"
+  "lib source_gone_test readerror 2000000::restarted,deny=404:event.m3u8,denyafter=1 growing"
+  "lib source_gone_test readerror 2000000::restarted,deny=503:event.m3u8,denyafter=1 growing503"
+  "lib source_gone_test readerror 2000000::restarted,deny=404:dyn.mpd,denyafter=3 growingdash"
   "lib source_gone_test readerror 2000000:311000:refuse=401 login loginurl"
   "lib source_gone_test readerror 2000000:311000:refuse=410 file410"
   "lib source_gone_test readerror 2000000:311000:outage,deny=404:n.flac,denyup backfile"
@@ -330,7 +333,7 @@ OPEN_DEFECTS+=("af_switch_test off the system FFmpeg lacks patch_ffmpeg_alimiter
 # a refused segment is skipped as upstream does. segment_gone_test of
 # network_test.sh has the demuxers of the build.
 for m in once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash \
-         dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash \
+         dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growing503 growingdash \
          login loginurl file410; do
   OPEN_DEFECTS+=("source_gone_test $m the system FFmpeg lacks patch_ffmpeg_segment_skips.py and patch_ffmpeg_open_errors.py")
 done

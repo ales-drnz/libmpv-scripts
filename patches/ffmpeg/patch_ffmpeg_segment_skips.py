@@ -103,6 +103,15 @@ chose so, or when it was never there. Nothing here holds with the option off.
   - DASH ends with the end of the file, not with an error, when its last
     fragments are not there.
 
+  - A list that a server goes on adding to is loaded again and again: a live
+    playlist, an EVENT one, a dynamic manifest. Refused, it is asked for as a
+    segment is, and then the reading ends with AVERROR_HTTP_NOT_FOUND, the
+    code of a file that is gone: it has no segment to skip. V4 ended the file
+    there, as at the end of the playlist, and the DASH demuxer read on from the
+    manifest it had, or asked for it 100 times and ended. The exported option
+    mak_growing of HLS says that the duration at the open is not the one of
+    the whole file.
+
 The rule is one for both demuxers, in libavformat/mak_segments.h
 (segment_skips/mak_segments.h), which this patch adds.
 
@@ -140,6 +149,12 @@ OPTION = (
     '        FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY},\n'
 )
 
+HLS_OPTION = OPTION + (
+    '    {"mak_growing", "The duration is the one of an EVENT playlist that had not ended at the open (exported)",\n'
+    '        OFFSET(mak_growing), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1,\n'
+    '        FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY},\n'
+)
+
 
 # ─── hls.c ─────────────────────────────────────────────────────────────
 
@@ -154,7 +169,23 @@ HLS_CONTEXT_NEW = (
     '    int mak_network_hold;\n'
     '    int mak_may_skip;\n'
     '    int64_t skipped_segments;\n'
+    '    int mak_growing;\n'
     '} HLSContext;\n'
+)
+
+HLS_DURATION = (
+    '        s->duration = duration;\n'
+    '    }\n'
+    '\n'
+    '    /* Associate renditions with variants */\n'
+)
+
+HLS_DURATION_NEW = (
+    '        s->duration = duration;\n'
+    '        c->mak_growing = !c->variants[0]->playlists[0]->finished; /* ' + MARKER + ' */\n'
+    '    }\n'
+    '\n'
+    '    /* Associate renditions with variants */\n'
 )
 
 HLS_PLAYLIST = (
@@ -261,13 +292,20 @@ DASH_INPUT_NEW = DASH_INPUT + (
 # The helpers go before it (segment_skips/hls_hold_insert.c).
 HLS_RELOAD_FUNC = 'static int reload_playlist(struct playlist *v, HLSContext *c)\n'
 
-HLS_RELOAD = (
-    '                    av_log(v->parent, AV_LOG_WARNING, "Failed to reload playlist %d\\n",\n'
-    '                           v->index);\n'
+HLS_RELOAD = '            if ((ret = parse_playlist(c, v->url, v, NULL)) < 0) {\n'
+
+HLS_RELOAD_NEW = '            if ((ret = mak_reload(v, c)) < 0) { /* ' + MARKER + ' */\n'
+
+# The playlist too is asked for once more on a new connection.
+HLS_LIST_KEEPALIVE = (
+    '        ret = open_url_keepalive(c->ctx, &c->playlist_pb, url, NULL);\n'
+    '        if (ret == AVERROR_EXIT) {\n'
 )
 
-HLS_RELOAD_NEW = HLS_RELOAD + (
-    '                mak_hold(v, c, &ret, 1); /* ' + MARKER + ' */\n'
+HLS_LIST_KEEPALIVE_NEW = (
+    '        ret = open_url_keepalive(c->ctx, &c->playlist_pb, url, NULL);\n'
+    '        /* ' + MARKER + ' */\n'
+    '        if (ret == AVERROR_EXIT || (ret < 0 && !mak_segment_retry(c->mak_network_hold, ret))) {\n'
 )
 
 HLS_INIT = (
@@ -610,7 +648,33 @@ DASH_READ_NEW = DASH_READ + (
 )
 
 # The helpers go before it (segment_skips/dash_hold_insert.c).
-DASH_READ_DATA = 'static int read_data(void *opaque, uint8_t *buf, int buf_size)\n'
+DASH_FRAGMENT = 'static struct fragment *get_current_fragment(struct representation *pls)\n'
+
+# Upstream reads on from the manifest it has, or ends the stream after
+# max_reload of them, whatever the server says.
+DASH_REFRESH = (
+    '                return NULL;\n'
+    '            }\n'
+    '            refresh_manifest(pls->parent);\n'
+)
+
+DASH_REFRESH_NEW = (
+    '                return NULL;\n'
+    '            }\n'
+    '            if (mak_refresh(pls, c) < 0) /* ' + MARKER + ' */\n'
+    '                return NULL;\n'
+)
+
+DASH_CAN_REFRESH = (
+    '        if (can_refresh) {\n'
+    '            refresh_manifest(pls->parent);\n'
+    '        }\n'
+)
+
+DASH_CAN_REFRESH_NEW = (
+    '        if (can_refresh && mak_refresh(pls, c) < 0) /* ' + MARKER + ' */\n'
+    '            return NULL;\n'
+)
 
 DASH_READ_START = (
     '    DASHContext *c = v->parent->priv_data;\n'
@@ -770,6 +834,7 @@ def apply(p):
         ('reload_playlist', HLS_RELOAD_FUNC, p.asset('segment_skips/hls_hold_insert.c')
          + HLS_RELOAD_FUNC),
         ('reload of a playlist failed', HLS_RELOAD, HLS_RELOAD_NEW),
+        ('request for a playlist', HLS_LIST_KEEPALIVE, HLS_LIST_KEEPALIVE_NEW),
         ('start of read_data_continuous', HLS_READ_START, HLS_READ_START_NEW),
         ('init section failed', HLS_INIT, HLS_INIT_NEW),
         ('segment opened', HLS_OPENED, HLS_OPENED_NEW),
@@ -789,7 +854,8 @@ def apply(p):
         ('read error of the sub-demuxer', HLS_SUB_READ, HLS_SUB_READ_NEW),
         ('reset of a playlist on a seek', HLS_SEEK_RESET, HLS_SEEK_RESET_NEW),
         ('first segment', HLS_LIVE_START, HLS_LIVE_START_NEW),
-        ('hls_options end', HLS_OPTIONS_END, OPTION + HLS_OPTIONS_END),
+        ('duration of the playlist', HLS_DURATION, HLS_DURATION_NEW),
+        ('hls_options end', HLS_OPTIONS_END, HLS_OPTION + HLS_OPTIONS_END),
     ]):
         p.optional(HLS, [(HLS_END_903, HLS_COUNT + HLS_END_903),
                          (HLS_END_90, HLS_COUNT + HLS_END_90),
@@ -805,8 +871,10 @@ def apply(p):
         ('input opened', DASH_INPUT, DASH_INPUT_NEW),
         ('opening of a fragment', DASH_OPEN, DASH_OPEN_NEW),
         ('end of a fragment', DASH_READ, DASH_READ_NEW),
-        ('read_data', DASH_READ_DATA, p.asset('segment_skips/dash_hold_insert.c')
-         + DASH_READ_DATA),
+        ('get_current_fragment', DASH_FRAGMENT, p.asset('segment_skips/dash_hold_insert.c')
+         + DASH_FRAGMENT),
+        ('manifest of a list of fragments', DASH_REFRESH, DASH_REFRESH_NEW),
+        ('manifest loaded again', DASH_CAN_REFRESH, DASH_CAN_REFRESH_NEW),
         ('start of read_data', DASH_READ_START, DASH_READ_START_NEW),
         ('init section failed', DASH_INIT, DASH_INIT_NEW),
         ('recheck_discard_flags', DASH_RECHECK, DASH_RECHECK_NEW),

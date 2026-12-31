@@ -112,7 +112,7 @@ CASES=(
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
-  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-last hls-first hls-firstskip hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-init hls-initgone hls-fmp4-skip hls-eventlast hls-live dash-again dash-gone dash-back dash-skip dash-next dash-last dash-first dash-firstskip dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone"
+  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-last hls-first hls-firstskip hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-init hls-initgone hls-fmp4-skip hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-livelist hls-listgrown dash-again dash-gone dash-back dash-skip dash-next dash-last dash-first dash-firstskip dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -511,6 +511,16 @@ errors_fixtures() {
   done
   # A transcode under way: six segments so far, and no end.
   [[ -f "$d/event.m3u8" ]] || { sed -n '1,/^l5\.ts/p' "$d/live.m3u8" | sed 's/PLAYLIST-TYPE:VOD/PLAYLIST-TYPE:EVENT/' > "$d/event.m3u8"; }
+  # The same once it is done, with two more, for the restarted option.
+  [[ -f "$d/event.b.m3u8" ]] || { sed -n '1,/^l7\.ts/p' "$d/live.m3u8"; echo '#EXT-X-ENDLIST'; } > "$d/event.b.m3u8"
+  # And in DASH: four fragments so far, then five.
+  local list='<SegmentTimeline><S t="0" d="1000000" r="3"/></SegmentTimeline>'
+  [[ -f "$d/dyn.b.mpd" ]] || {
+    sed -e 's/ duration="1000000"//' -e "s|</SegmentTemplate>|$list&|" -e '/mediaPresentationDuration/d' \
+      -e 's/type="static"/type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" minimumUpdatePeriod="PT1S"/' \
+      "$d/d.mpd" > "$d/dyn.mpd"
+    sed 's/r="3"/r="4"/' "$d/dyn.mpd" > "$d/dyn.b.mpd"
+  }
 }
 
 run_read_errors() {
@@ -573,6 +583,15 @@ segment_gone_opts() {
     dash-initgone) echo 'deny=404:init\.m4s' ;;
     hls-eventlast) echo 'deny=404:l5\.ts' ;;
     hls-live) echo 'deny=404:l7\.ts live=live.m3u8' ;;
+    hls-list) echo 'restarted deny=404:event\.m3u8 denyafter=1 denytimes=3' ;;
+    hls-listgone) echo 'deny=400:event\.m3u8 denyafter=1 http11' ;;
+    hls-list503) echo 'deny=503:event\.m3u8 denyafter=1 http11' ;;
+    hls-listback|hls-listskip) echo 'restarted deny=410:event\.m3u8 denyafter=1' ;;
+    hls-livelist) echo 'live=live.m3u8 outageat=4 outagefor=4 outagecode=404 outageonly=.m3u8' ;;
+    hls-listgrown) echo 'live=live.m3u8 event outageat=4 outagefor=4 outagecode=404 outageonly=.m3u8' ;;
+    dash-list) echo 'restarted deny=404:dyn\.mpd denyafter=3 denytimes=5' ;;
+    dash-list503) echo 'deny=503:dyn\.mpd denyafter=3' ;;
+    dash-list*) echo 'restarted deny=404:dyn\.mpd denyafter=3' ;;
     *) echo "deny=404:$two" ;;
   esac
 }

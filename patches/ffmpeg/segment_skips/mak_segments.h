@@ -159,28 +159,63 @@ static int mak_segment_wait(int ms, AVIOInterruptCB *cb)
     return 0;
 }
 
+/* What a server refuses it may be about to have: it is asked for four times in
+ * all, over 2.5 s, counted in *asked. Returns 1 to ask again, 0 when that is
+ * done, -1 when the caller interrupts the wait. */
+static int mak_ask_again(int *asked, AVIOInterruptCB *cb)
+{
+    static const int wait_ms[] = { 500, 1000, 1000 };
+
+    if (*asked < FF_ARRAY_ELEMS(wait_ms))
+        return mak_segment_wait(wait_ms[(*asked)++], cb) ? 1 : -1;
+    *asked = 0;
+    return 0;
+}
+
+/* The list itself failed to load again with *err, asked for *asked times
+ * before. It is a file, and has the code of one that is gone, for any refusal;
+ * nothing in it can be skipped. Returns 1 to ask again, 0 to end with *err. */
+static int mak_list_failed(void *log, MAKSegments *m, int *asked, int *err,
+                           AVIOInterruptCB *cb)
+{
+    int again;
+
+    if (mak_segment_held(*err, 1) != MAK_SEGMENT_REFUSED) {
+        mak_segment_hold(m, 0, 0, err, 1);
+        return 0;
+    }
+    if ((again = mak_ask_again(asked, cb)) > 0)
+        return 1;
+    if (again < 0) {
+        *err = AVERROR_EXIT;
+        return 0;
+    }
+    av_log(log, AV_LOG_WARNING, "The list is refused, the source is gone: %s\n",
+           av_err2str(*err));
+    m->error = *err = AVERROR_HTTP_NOT_FOUND;
+    m->told  = 0;
+    return 0;
+}
+
 /* A segment of a list that is not live, or its init section, failed to open
- * with *err. The server may be about to have it, so a refused one is asked
- * for four times in all, over 2.5 s; then the source is gone, and the reading
- * stops there. It goes on past the segment only when that is the last of
- * several (last): the count of a manifest is often rounded up; or when the
- * client let this open skip one (*may_skip).
+ * with *err. A refused one is asked for again (mak_ask_again()); then the
+ * source is gone, and the reading stops there. It goes on past the segment only
+ * when that is the last of several (last): the count of a manifest is often
+ * rounded up; or when the client let this open skip one (*may_skip).
  * Returns 1 to open the segment *seq (the same or the next one), -1 to end
  * with *err, 0 when it was not refused. */
 static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
                                int64_t *seq, int64_t *skipped, int *err, AVIOInterruptCB *cb)
 {
-    static const int wait_ms[] = { 500, 1000, 1000 };
+    int again;
 
     if (mak_segment_held(*err, 1) != MAK_SEGMENT_REFUSED)
         return 0;
-    if (m->asked < FF_ARRAY_ELEMS(wait_ms)) {
-        if (mak_segment_wait(wait_ms[m->asked++], cb))
-            return 1;
-        *err = AVERROR_EXIT;
-        return -1;
+    if ((again = mak_ask_again(&m->asked, cb))) {
+        if (again < 0)
+            *err = AVERROR_EXIT;
+        return again;
     }
-    m->asked = 0;
     if (last || *may_skip) {
         *may_skip = *may_skip && last;
         av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, skipping: %s\n",

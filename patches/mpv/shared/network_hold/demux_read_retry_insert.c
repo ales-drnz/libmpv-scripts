@@ -14,7 +14,7 @@
  * the player instead.
  *
  * With skip the reading goes on after the segment of HLS or DASH whose
- * refusal stopped it (MAK_READ_CAUSE_GONE), and it is refused in any other
+ * refusal stopped it (AVERROR_MAK_SOURCE_GONE), and it is refused in any other
  * state. Then it works with nothing read yet too, going where the last seek
  * went: that is what a file opened at a place has whose segment is missing. */
 bool mak_demux_read_retry(struct demuxer *demuxer, bool skip)
@@ -28,7 +28,7 @@ bool mak_demux_read_retry(struct demuxer *demuxer, bool skip)
     bool ok = in->mak_read_error && !in->seeking && !in->mak_retrying && range &&
               range->mak_read_error && (has_end || skip);
     if (skip)
-        ok = ok && in->mak_read_cause == MAK_READ_CAUSE_GONE && in->d_thread->mak_nested;
+        ok = ok && in->mak_hold && in->mak_read_err == AVERROR_MAK_SOURCE_GONE;
     if (ok) {
         in->seeking = in->mak_retrying = true;
         in->mak_resume = has_end;

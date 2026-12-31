@@ -34,6 +34,8 @@ with Content-Length 0 (a download cut short for good). The options:
   live=<name>     that playlist is served live: the segments it lists (1 s
                   each) enter one per second from the first request on, with
                   the last 6 of them in it and no end
+  event           with live, all the segments so far stay in the playlist, of
+                  type EVENT: a transcode under way
   outageat=<s>    the outage starts <s> seconds after the first request of
                   the live playlist, and lasts outagefor=<s> seconds. Its
                   requests get no reply, or outagecode=<code> with no body;
@@ -323,9 +325,11 @@ class H(http.server.BaseHTTPRequestHandler):
             lines = f.read().splitlines()
         first = next(i for i, s in enumerate(lines) if s.startswith('#EXTINF'))
         head = [s for s in lines[:first] if 'MEDIA-SEQUENCE' not in s and 'PLAYLIST-TYPE' not in s]
+        if 'event' in OPTS:
+            head.append('#EXT-X-PLAYLIST-TYPE:EVENT')
         segs = [f'{a}\n{b}' for a, b in zip(lines[first:], lines[first + 1:]) if a.startswith('#EXTINF')]
         end = min(len(segs), LIVE_WINDOW + int(time.time() - live_start))
-        seq = max(0, end - LIVE_WINDOW)
+        seq = 0 if 'event' in OPTS else max(0, end - LIVE_WINDOW)
         body = '\n'.join(head + [f'#EXT-X-MEDIA-SEQUENCE:{seq}'] + segs[seq:end] + ['']).encode()
         sys.stderr.write(f'GET {self.path} live {seq}-{end}\n')
         self.send_response(200); self.send_header('Content-Type', TYPES['.m3u8'])
