@@ -65,24 +65,22 @@ static void play_to(mpv_handle *h, double secs)
     mt_check(pos >= secs, "plays at %.1f s", pos);
 }
 
-// How far from its offset in [ref] a reader is: the frame an encoder adds at
-// the start is no part of the clock.
+// Where in [ref] sample [at] of a reader is, less its offset. The clock of an
+// HLS stream on the air begins at its first segment or at the one it plays
+// first, as the version of FFmpeg has it, and the frame an encoder adds at the
+// start is no part of it.
 static int64_t shift(mpv_handle *h, const struct reply *o, int64_t at,
                      const float *ref, int64_t total)
 {
     struct reply r = t_read(h, o->id, at, 1000);
-    for (int64_t s = -4000; s <= 4000; s++) {
-        int64_t from = o->offset + at + s;
-        if (r.count == 1000 && from >= 0 && from + 1000 <= total &&
-            !memcmp(ref + from * 2, r.data, 2000 * sizeof(float)))
-        {
-            free(r.data);
-            return s;
-        }
+    int64_t found = -1;
+    for (int64_t from = 0; r.count == 1000 && found < 0 && from + 1000 <= total; from++) {
+        if (!memcmp(ref + from * 2, r.data, 2000 * sizeof(float)))
+            found = from;
     }
     free(r.data);
-    mt_check(0, "its samples are in the reference (%s)", r.status);
-    return 0;
+    mt_check(found >= 0, "its samples are in the reference (%s)", r.status);
+    return found < 0 ? 0 : found - o->offset - at;
 }
 
 // The place of [data] in [ref] near [at]: how far off the best match is.
@@ -200,6 +198,12 @@ int main(int argc, char **argv)
             usleep(50000);
             o.samples = t_growth(h, o.id).samples;
         }
+        // It is paused where it began, which the cache still has.
+        double pos = -1;
+        mt_double(h, "time-pos", &pos);
+        mt_check(fabs((double)o.offset / o.rate - pos) < 0.1,
+                 "sample 0 is at %.3f s, the player at %.3f",
+                 (double)o.offset / o.rate, pos);
         // The first frame lacks the one before it, for the player too.
         int64_t s = shift(h, &o, 4096, ref, total);
         o.offset += s;
@@ -218,8 +222,12 @@ int main(int argc, char **argv)
         // Past the packets it took when it opened.
         r = t_read(h, o.id, 5 * o.rate, 1000);
         mt_check(!strcmp(r.status, "not_kept") && !r.count, "its start went (%s)", r.status);
+        free(r.data);
         struct reply g = t_growth(h, o.id);
-        mt_check(g.growing, "it grows on (%lld)", (long long)g.samples);
+        // Unless all of it came by now, on a slow machine.
+        mt_check(g.growing || o.offset + g.samples == total,
+                 "it grows on (%lld of %lld)", (long long)(o.offset + g.samples),
+                 (long long)total);
         if (strcmp(codec, "mp3")) {
             t_close(h, o.id);
             o = open_live(h, "yes");

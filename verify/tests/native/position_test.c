@@ -129,12 +129,13 @@ int main(int argc, char **argv)
     } else if (!strncmp(mode, "speed", 5)) {
         if (IS("speedpitch"))
             mpv_set_property_string(h, "audio-pitch-correction", "no");
+        int paced = mt_real_time("the position follows the clock");
         const char *speeds[] = {"2", "1", "1.5", "0.5", "1"};
         for (int i = 0; i < 5; i++) {
             jump(h, 0.6, 2);
             mpv_set_property_string(h, "speed", speeds[i]);
             double far = jump(h, 1, 2);
-            mt_check(far < 0.06, "to %s it jumps by %.3f s", speeds[i], far);
+            mt_check(!paced || far < 0.06, "to %s it jumps by %.3f s", speeds[i], far);
         }
         // A slider that is dragged.
         double far = 0;
@@ -145,11 +146,11 @@ int main(int argc, char **argv)
             far = fmax(far, jump(h, 0.03, 2));
         }
         far = fmax(far, jump(h, 1, 2));
-        mt_check(far < 0.06, "dragged to 2 it jumps by %.3f s", far);
+        mt_check(!paced || far < 0.06, "dragged to 2 it jumps by %.3f s", far);
         double from = pos(h), t0 = mt_now();
         jump(h, 1, 2);
         double pace = (pos(h) - from) / (mt_now() - t0);
-        mt_check(fabs(pace - 2) < 0.1, "then it goes at %.2f", pace);
+        mt_check(!paced || fabs(pace - 2) < 0.1, "then it goes at %.2f", pace);
     } else if (IS("abloop")) {
         mpv_set_property_string(h, "ab-loop-a", "1");
         mpv_set_property_string(h, "ab-loop-b", "2");
