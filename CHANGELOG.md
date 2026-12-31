@@ -1,3 +1,17 @@
+## [0.7.1] - 31-12-2026
+
+**Added**
+- `mak-track-open` reads a live stream too, from what the player keeps of it, for a client that asks with its fourth argument.
+
+**Changed**
+- The libraries say `mpv v0.42.0+r38`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r37.
+
+**Fixed**
+- An equaliser, bass, treble or pass filter with a frequency the track does not have no longer crashes when a command changes it.
+- `dynaudnorm` with a curve that is not valid no longer crashes when a command changes it.
+- An MP3 with a large tag at its end no longer shows a longer duration.
+- `time-pos` no longer jumps by up to half a second when the speed changes.
+
 ## [0.7.0] - 31-12-2026
 
 **Added**
