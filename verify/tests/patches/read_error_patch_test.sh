@@ -34,7 +34,7 @@ for side in alone keepalive; do
   fi
   apply "$T/$side" > "$T/$side.log" 2>&1; check $? "$side: the patches apply"
   for f in $FILES; do
-    case "$f" in http.c) m=MAK_HTTP_READ_ERRORS_V11 ;; *) m=MAK_SEGMENT_SKIPS_V4 ;; esac
+    case "$f" in http.c) m=MAK_HTTP_READ_ERRORS_V12 ;; *) m=MAK_SEGMENT_SKIPS_V5 ;; esac
     grep -q "$m" "$T/$side/libavformat/$f"; check $? "$side: $f carries $m"
   done
   cp -a "$T/$side" "$T/$side.before"
@@ -75,16 +75,16 @@ PY
 check $? "verify_binaries.sh has a marker for each patched file (http.c, hls.c, dashdec.c)"
 
 # A segment that failed with a code patch_open_error.py classes as the
-# content of a network file (mak_open_cause 2) is skipped, not held for the
-# network: the kit would wait for ever on a file that opening alone would
-# have moved past. The two functions, compiled together, over the codes
+# content of a network file (mak_open_cause 2) is skipped, or refused (asked for
+# a few times, then gone), not held for the network: the kit would wait for ever
+# on a file that opening alone would have moved past. The two functions, compiled together, over the codes
 # the open classes.
 {
   echo '#include <stdbool.h>'
   echo '#include <stdio.h>'
+  echo '#include "libavformat/mak_segments.h"'
   # The insert of open_error up to the end of mak_open_cause().
-  sed '/^static int mak_open_cause/,$!b;/^}/q' "$ROOT/patches/mpv/shared/open_error/open_cause_insert.c"
-  sed -n '/^static int mak_segment_held/,/^}/p' "$T/alone/libavformat/hls.c"
+  awk '{ print } /^static int mak_open_cause/ { f = 1 } f && /^}/ { exit }' "$ROOT/patches/mpv/shared/open_error/open_cause_insert.c"
   cat <<'C'
 int main(void)
 {
@@ -98,7 +98,7 @@ int main(void)
     int bad = 0;
     for (unsigned n = 0; n < sizeof codes / sizeof codes[0]; n++) {
         int cause = mak_open_cause(codes[n], true, false);
-        int held = mak_segment_held(codes[n], 0);
+        int held = mak_segment_held(codes[n], 0) == MAK_SEGMENT_HELD;
         if (cause == MAK_OPEN_CAUSE_CONTENT && held) {
             printf("code %d: content at the open, held as a segment\n", codes[n]);
             bad++;
@@ -112,7 +112,7 @@ int main(void)
 }
 C
 } > "$T/segment_cause.c"
-${CC:-gcc} -o "$T/segment_cause" "$T/segment_cause.c" -I"$REF" > "$T/segment_cause.log" 2>&1 &&
+${CC:-gcc} -o "$T/segment_cause" "$T/segment_cause.c" -I"$T/alone" -I"$REF" -iquote "$REF/libavformat" > "$T/segment_cause.log" 2>&1 &&
   "$T/segment_cause" >> "$T/segment_cause.log" 2>&1
 check $? "a segment is held for the network as the open is (mak_segment_held, mak_open_cause)"
 [[ -s "$T/segment_cause.log" ]] && cat "$T/segment_cause.log"

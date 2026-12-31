@@ -77,10 +77,39 @@ V4: an EVENT playlist that is not finished, such as a transcode under way,
 starts at its first segment. Upstream begins at the third from the end, as
 for a live one, and a player had to seek back.
 
+V5 (libmpv-r38): with mak_network_hold a segment is lost only when someone
+chose so, or when it was never there. Nothing here holds with the option off.
+
+  - A segment or an init section that the server refuses (400, 404, 410 and
+    the other 4xx that say nothing else) is asked for four times in all, over
+    2.5 s: a server that converts the track may be about to have it. V4
+    skipped it at once, and a session that had ended on the server lost the
+    whole rest of the track, segment after segment. Still refused, the
+    reading ends before it with AVERROR_MAK_SOURCE_GONE. A seek asks again;
+    with the option mak_may_skip set, it is skipped and counted. Set for the
+    open, that option skips one segment refused there. The last of several in
+    a finished list is skipped with no question: the count of a manifest is
+    often rounded up. A live list goes on past it, as before.
+  - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
+    end) the reading ends at the first one, whatever seg_max_retry says, and
+    a request refused on a connection kept open is not sent again on a new
+    one: the caller spaces the attempts, for as long as the server asks.
+  - A web page that opens in place of a segment (a login, a captive portal)
+    counts as a 403. It was read as audio, and the rest of the track was lost
+    in silence.
+  - A segment that an HLS playlist marks with EXT-X-GAP is not there: no
+    request for it, and it does not count as lost. Raw audio goes on at the
+    time after it, as after any segment skipped.
+  - DASH ends with the end of the file, not with an error, when its last
+    fragments are not there.
+
+The rule is one for both demuxers, in libavformat/mak_segments.h
+(segment_skips/mak_segments.h), which this patch adds.
+
 The error is kept in struct playlist (struct representation in DASH), as
 the sub-demuxer gives AVERROR_EOF or an error of its own for it.
 
-MARKER-guarded: MAK_SEGMENT_SKIPS_V4 in every inserted hunk.
+MARKER-guarded: MAK_SEGMENT_SKIPS_V5 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_segment_skips.py <ffmpeg_src_dir>
@@ -93,7 +122,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_SEGMENT_SKIPS_V4'
+MARKER = 'MAK_SEGMENT_SKIPS_V5'
 
 HLS = 'libavformat/hls.c'
 DASH = 'libavformat/dashdec.c'
@@ -104,6 +133,8 @@ OPTION = (
     '    /* ' + MARKER + ' */\n'
     '    {"mak_network_hold", "Hand on the error of what the network lost instead of skipping it",\n'
     '        OFFSET(mak_network_hold), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
+    '    {"mak_may_skip", "Skip one refused segment: at the open, or the one a seek goes back to",\n'
+    '        OFFSET(mak_may_skip), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
     '    {"skipped_segments", "Segments lost to an error, in whole or in part (exported)",\n'
     '        OFFSET(skipped_segments), AV_OPT_TYPE_INT64, {.i64 = 0}, 0, INT64_MAX,\n'
     '        FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY},\n'
@@ -121,6 +152,7 @@ HLS_CONTEXT_NEW = (
     '    HLSCryptoContext  crypto_ctx;\n'
     '    /* ' + MARKER + ': the options. */\n'
     '    int mak_network_hold;\n'
+    '    int mak_may_skip;\n'
     '    int64_t skipped_segments;\n'
     '} HLSContext;\n'
 )
@@ -134,12 +166,9 @@ HLS_PLAYLIST = (
 HLS_PLAYLIST_NEW = (
     '    AVDictionary *timed_id3_metadata;\n'
     '    int timed_id3_stream_index;\n'
-    '    /* ' + MARKER + ': the error of a segment lost to the network, handed\n'
-    '     * on until a seek, or the next read of a live playlist, reads it\n'
-    '     * again; whether hls_read_packet() handed it on; whether the\n'
+    '    /* ' + MARKER + ': the segments that do not come; whether the\n'
     '     * sub-demuxer got something of the segment being read. */\n'
-    '    int mak_network_error;\n'
-    '    int mak_error_told;\n'
+    '    MAKSegments mak;\n'
     '    int mak_seg_given;\n'
     '    /* Of a playlist of raw audio: where its last segment started (as in\n'
     '     * struct segment) and its number; whether that segment is read again\n'
@@ -155,6 +184,7 @@ HLS_INCLUDE = '#include "avformat.h"\n'
 
 HLS_INCLUDE_NEW = HLS_INCLUDE + (
     '#include "avformat_internal.h"  /* ' + MARKER + ': is_relative() */\n'
+    '#include "mak_segments.h"\n'
 )
 
 HLS_SEGMENT = (
@@ -166,6 +196,7 @@ HLS_SEGMENT_NEW = HLS_SEGMENT + (
     '    /* ' + MARKER + ': where the raw audio of the segment started when\n'
     '     * it was read, in the time base of its stream; AV_NOPTS_VALUE before. */\n'
     '    int64_t mak_start;\n'
+    '    int mak_gap; /* the playlist says that it is not there (EXT-X-GAP) */\n'
 )
 
 HLS_NEW_SEGMENT = (
@@ -175,10 +206,59 @@ HLS_NEW_SEGMENT = (
 
 HLS_NEW_SEGMENT_NEW = (
     '                seg->mak_start = AV_NOPTS_VALUE; /* ' + MARKER + ' */\n'
+    '                seg->mak_gap = mak_gap && c->mak_network_hold;\n'
+    '                mak_gap = 0;\n'
     + HLS_NEW_SEGMENT
 )
 
-# The helpers go before it (segment_skips/held_insert.c, hls_hold_insert.c).
+HLS_GAP_VAR = '    int time_offset_flag = 0;\n    int finished = 0;\n'
+
+HLS_GAP_VAR_NEW = HLS_GAP_VAR + '    int mak_gap = 0; /* ' + MARKER + ' */\n'
+
+# RFC 8216bis 4.4.4.7: the segment that follows is absent, not to be loaded.
+HLS_GAP = '        } else if (av_strstart(line, "#EXTINF:", &ptr)) {\n'
+
+HLS_GAP_NEW = (
+    '        } else if (!strcmp(line, "#EXT-X-GAP")) { /* ' + MARKER + ' */\n'
+    '            mak_gap = 1;\n'
+    + HLS_GAP
+)
+
+HLS_CONTINUES = '           next->init_section == cur->init_section &&\n'
+
+HLS_CONTINUES_NEW = (
+    '           !next->mak_gap && /* ' + MARKER + ' */\n'
+    + HLS_CONTINUES
+)
+
+# Where both demuxers open a segment and an init section.
+HLS_INPUT = (
+    '            ff_format_io_close(pls->parent, in);\n'
+    '        }\n'
+    '    }\n'
+    '\n'
+)
+
+HLS_INPUT_NEW = HLS_INPUT + (
+    '    /* ' + MARKER + ': a web page is no segment. Blocked, as with a 403. */\n'
+    '    if (ret >= 0 && c->mak_network_hold && mak_segment_page(*in)) {\n'
+    '        ff_format_io_close(pls->parent, in);\n'
+    '        ret = AVERROR_HTTP_FORBIDDEN;\n'
+    '    }\n'
+    '\n'
+)
+
+DASH_INPUT = '    ret = open_url(pls->parent, &pls->input, url, &c->avio_opts, opts, NULL);\n'
+
+DASH_INPUT_NEW = DASH_INPUT + (
+    '    /* ' + MARKER + ': a web page is no segment. Blocked, as with a 403. */\n'
+    '    if (ret >= 0 && c->mak_network_hold && mak_segment_page(pls->input)) {\n'
+    '        ff_format_io_close(pls->parent, &pls->input);\n'
+    '        ret = AVERROR_HTTP_FORBIDDEN;\n'
+    '    }\n'
+)
+
+# The helpers go before it (segment_skips/hls_hold_insert.c).
 HLS_RELOAD_FUNC = 'static int reload_playlist(struct playlist *v, HLSContext *c)\n'
 
 HLS_RELOAD = (
@@ -197,8 +277,13 @@ HLS_INIT = (
 )
 
 HLS_INIT_NEW = (
+    '        if (mak_skip(v)) /* ' + MARKER + ' */\n'
+    '            goto restart;\n'
     '        ret = update_init_section(v, seg);\n'
     '        if (ret) {\n'
+    '            int again = mak_refused(v, c, &ret);\n'
+    '            if (again > 0)\n'
+    '                goto restart;\n'
     '            mak_hold(v, c, &ret, 1); /* ' + MARKER + ' */\n'
     '            return ret;\n'
     '        }\n'
@@ -207,11 +292,71 @@ HLS_INIT_NEW = (
 
 HLS_RETRIES = '            if (segment_retries >= c->seg_max_retry) {\n'
 
-HLS_RETRIES_NEW = HLS_RETRIES + (
+HLS_RETRIES_NEW = (
+    '            /* ' + MARKER + ': seg_max_retry is for a request that no\n'
+    '             * server answered. */\n'
+    '            int again = mak_refused(v, c, &ret);\n'
+    '            if (again < 0)\n'
+    '                return ret;\n'
+    '            if (again > 0)\n'
+    '                goto restart;\n'
+    '            if (segment_retries >= c->seg_max_retry ||\n'
+    '                (mak_segment_held(ret, 1) == MAK_SEGMENT_HELD &&\n'
+    '                 !mak_segment_retry(c->mak_network_hold, ret))) {\n'
     '                /* ' + MARKER + ': lost to the network, not skipped. */\n'
     '                if (mak_hold(v, c, &ret, 1))\n'
     '                    return ret;\n'
 )
+
+HLS_READ_START = (
+    '    int segment_retries = 0;\n'
+    '    struct segment *seg;\n'
+    '\n'
+)
+
+HLS_READ_START_NEW = HLS_READ_START + (
+    '    /* ' + MARKER + ': a sub-demuxer reads on after an error. */\n'
+    '    if (v->mak.error && c->mak_network_hold)\n'
+    '        return v->mak.error;\n'
+    '\n'
+)
+
+HLS_OPENED = (
+    '        segment_retries = 0;\n'
+    '        just_opened = 1;\n'
+)
+
+HLS_OPENED_NEW = HLS_OPENED + (
+    '        v->mak.asked = 0; /* ' + MARKER + ' */\n'
+)
+
+# The next segment, asked for while the one before it is read: upstream asks
+# again at every read when it does not open.
+HLS_AHEAD = '    if (c->http_multiple == 1 && !v->input_next_requested &&\n'
+
+HLS_AHEAD_NEW = (
+    '    if (c->http_multiple == 1 && !v->input_next_requested &&\n'
+    '        mak_ahead(v, seg) && /* ' + MARKER + ' */\n'
+)
+
+HLS_AHEAD_FAILED = (
+    '                   v->cur_seq_no + 1,\n'
+    '                   v->index);\n'
+)
+
+HLS_AHEAD_FAILED_NEW = HLS_AHEAD_FAILED + (
+    '            mak_ahead_failed(v, c, ret); /* ' + MARKER + ' */\n'
+)
+
+HLS_KEEPALIVE = (
+    '            av_dict_free(&tmp);\n'
+    '            return ret;\n'
+    '        } else if (ret < 0) {\n'
+    '            if (ret != AVERROR_EOF)\n'
+)
+
+HLS_KEEPALIVE_NEW = HLS_KEEPALIVE.replace(
+    '(ret < 0) {\n', '(ret < 0 && mak_segment_retry(c->mak_network_hold, ret)) { /* ' + MARKER + ' */\n')
 
 HLS_INIT_DATA = (
     '        v->init_sec_buf_read_offset += copy_size;\n'
@@ -253,7 +398,7 @@ HLS_BUFFERED = '        if (pls->needed && !pls->pkt->data) {\n'
 
 HLS_BUFFERED_NEW = HLS_BUFFERED + (
     '            /* ' + MARKER + ' */\n'
-    '            if (pls->mak_network_error && pls->mak_error_told && c->mak_network_hold &&\n'
+    '            if (pls->mak.error && pls->mak.told && c->mak_network_hold &&\n'
     '                (s->ctx_flags & AVFMTCTX_UNSEEKABLE))\n'
     '                mak_read_again(pls);\n'
 )
@@ -263,11 +408,11 @@ HLS_SUB_READ = '                    if (!avio_feof(&pls->pb.pub) && ret != AVERR
 HLS_SUB_READ_NEW = (
     '                    /* ' + MARKER + ': lost to the network, the playlist did\n'
     '                     * not end. */\n'
-    '                    if (pls->mak_network_error) {\n'
-    '                        pls->mak_error_told = 1;\n'
+    '                    if (pls->mak.error) {\n'
+    '                        pls->mak.told = 1;\n'
     '                        if (mak_raw_audio(pls))\n'
     '                            pls->mak_clock = mak_get_clock(pls);\n'
-    '                        return pls->mak_network_error;\n'
+    '                        return pls->mak.error;\n'
     '                    }\n'
     + HLS_SUB_READ
 )
@@ -276,8 +421,8 @@ HLS_SEEK_RESET = '        pb->eof_reached = 0;\n'
 
 HLS_SEEK_RESET_NEW = HLS_SEEK_RESET + (
     '        pb->error = 0; /* ' + MARKER + ' */\n'
-    '        pls->mak_network_error = 0;\n'
-    '        pls->mak_error_told = pls->mak_seg_given = 0;\n'
+    '        mak_segment_reset(&pls->mak, &c->mak_may_skip, &c->skipped_segments);\n'
+    '        pls->mak_seg_given = 0;\n'
     '        int64_t mak_est = seg_start_ts;\n'
 )
 
@@ -356,11 +501,30 @@ HLS_OPTIONS_END = (
 
 # ─── dashdec.c ─────────────────────────────────────────────────────────
 
+DASH_INCLUDE = '#include "dash.h"\n'
+
+DASH_INCLUDE_NEW = DASH_INCLUDE + (
+    '#include "mak_segments.h"  /* ' + MARKER + ' */\n'
+)
+
+# Of patch_ffmpeg_dash_keepalive.py.
+DASH_KEEPALIVE = '            if (ret < 0 && ret != AVERROR_EXIT) {\n'
+
+DASH_KEEPALIVE_NEW = (
+    '            if (ret < 0 && ret != AVERROR_EXIT &&\n'
+    '                mak_segment_retry(c->mak_network_hold, ret)) { /* ' + MARKER + ' */\n'
+)
+
+DASH_OPENED = '        v->n_open_failures = 0;\n'
+
+DASH_OPENED_NEW = DASH_OPENED + '        v->mak.asked = 0; /* ' + MARKER + ' */\n'
+
 DASH_CONTEXT = '} DASHContext;\n'
 
 DASH_CONTEXT_NEW = (
     '    /* ' + MARKER + ': the options. */\n'
     '    int mak_network_hold;\n'
+    '    int mak_may_skip;\n'
     '    int64_t skipped_segments;\n'
     + DASH_CONTEXT
 )
@@ -371,11 +535,7 @@ DASH_REP = '    int is_restart_needed;\n'
 
 DASH_REP_NEW = DASH_REP + (
     '    int read_error_counted;  /* ' + MARKER + ' */\n'
-    '    /* ' + MARKER + ': the error of a fragment lost to the network, until\n'
-    '     * a seek, or the next read of a live manifest, reads it again;\n'
-    '     * whether dash_read_packet() handed it on. */\n'
-    '    int mak_network_error;\n'
-    '    int mak_error_told;\n'
+    '    MAKSegments mak;         /* ' + MARKER + ' */\n'
 )
 
 # The opening of the next fragment, in both forms of read_data() (with and
@@ -387,6 +547,7 @@ DASH_OPEN = (
 
 DASH_OPEN_NEW = (
     '        v->read_error_counted = 0; /* ' + MARKER + ' */\n'
+    '        while (mak_segment_skip(v->parent, &v->mak, &v->cur_seq_no));\n'
     + DASH_OPEN
 )
 
@@ -399,6 +560,11 @@ DASH_SKIP_WARNING = (
 
 # Before the count of the fragment, in both forms below.
 DASH_HOLD_OPEN = (
+    '            int again = mak_refused(v, c, &ret); /* ' + MARKER + ' */\n'
+    '            if (again > 0)\n'
+    '                goto restart;\n'
+    '            if (again < 0)\n'
+    '                goto end;\n'
     '            if (mak_hold(v, c, &ret, 1)) /* ' + MARKER + ' */\n'
     '                goto end;\n'
 )
@@ -443,7 +609,7 @@ DASH_READ_NEW = DASH_READ + (
     '    }\n'
 )
 
-# The helpers go before it (segment_skips/held_insert.c, dash_hold_insert.c).
+# The helpers go before it (segment_skips/dash_hold_insert.c).
 DASH_READ_DATA = 'static int read_data(void *opaque, uint8_t *buf, int buf_size)\n'
 
 DASH_READ_START = (
@@ -456,8 +622,8 @@ DASH_READ_START_NEW = (
     '    DASHContext *c = v->parent->priv_data;\n'
     '\n'
     '    /* ' + MARKER + ': a probe reads on after an error. */\n'
-    '    if (v->mak_network_error)\n'
-    '        return v->mak_network_error;\n'
+    '    if (v->mak.error)\n'
+    '        return v->mak.error;\n'
     '\n'
     'restart:\n'
 )
@@ -471,6 +637,8 @@ DASH_INIT = (
 DASH_INIT_NEW = (
     '        ret = update_init_section(v);\n'
     '        if (ret) {\n'
+    '            if (mak_refused(v, c, &ret) > 0) /* ' + MARKER + ' */\n'
+    '                goto restart;\n'
     '            mak_hold(v, c, &ret, 1); /* ' + MARKER + ' */\n'
     '            goto end;\n'
     '        }\n'
@@ -480,7 +648,7 @@ DASH_RECHECK = '        if (needed && !pls->ctx) {\n'
 
 DASH_RECHECK_NEW = (
     '        /* ' + MARKER + ': one lost to the network is no new choice. */\n'
-    '        if (needed && !pls->ctx && !pls->mak_network_error) {\n'
+    '        if (needed && !pls->ctx && !pls->mak.error) {\n'
 )
 
 DASH_READ_PACKET = 'static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)\n'
@@ -500,9 +668,9 @@ DASH_SUB_READ = '        if (cur->is_restart_needed) {\n'
 
 DASH_SUB_READ_NEW = (
     '        /* ' + MARKER + ': lost to the network, the stream did not end. */\n'
-    '        if (cur->mak_network_error) {\n'
-    '            cur->mak_error_told = 1;\n'
-    '            return cur->mak_network_error;\n'
+    '        if (cur->mak.error) {\n'
+    '            cur->mak.told = 1;\n'
+    '            return cur->mak.error;\n'
     '        }\n'
     + DASH_SUB_READ
 )
@@ -515,10 +683,14 @@ DASH_REOPENED = (
 DASH_REOPENED_NEW = (
     '            ret = reopen_demux_for_component(s, cur);\n'
     '            /* ' + MARKER + ' */\n'
-    '            if (ret < 0 && cur->mak_network_error) {\n'
-    '                cur->mak_error_told = 1;\n'
-    '                return cur->mak_network_error;\n'
+    '            if (ret < 0 && cur->mak.error) {\n'
+    '                cur->mak.told = 1;\n'
+    '                return cur->mak.error;\n'
     '            }\n'
+    '            /* The last fragments were not there: the end, and no error. */\n'
+    '            if (ret < 0 && c->mak_network_hold && !c->is_live &&\n'
+    '                cur->cur_seq_no > cur->last_seq_no)\n'
+    '                ret = AVERROR_EOF;\n'
     '        } else if (ret == AVERROR_EOF) {\n'
 )
 
@@ -543,10 +715,11 @@ DASH_READ_SEEK_NEW = (
     ' * when its fragment did not open, and still opens again. */\n'
     'static int mak_seek(AVFormatContext *s, struct representation *pls, int64_t seek_pos_msec, int flags)\n'
     '{\n'
-    '    int dry_run = !pls->ctx && !pls->mak_network_error;\n'
+    '    int dry_run = !pls->ctx && !pls->mak.error;\n'
     '\n'
-    '    if (pls->mak_network_error)\n'
+    '    if (pls->mak.error)\n'
     '        mak_forget_error(pls);\n'
+    '    pls->mak.asked = 0;\n'
     '    return dash_seek(s, pls, seek_pos_msec, flags, dry_run);\n'
     '}\n'
     '\n'
@@ -583,17 +756,26 @@ DASH_OPTIONS_END = (
 
 def apply(p):
     # The forms of FFmpeg 9.0.3, 9.0 and 8.1.3 come first, then those of 8.1.1.
-    held = p.asset('segment_skips/held_insert.c')
+    p.new_file('libavformat/mak_segments.h', p.asset('segment_skips/mak_segments.h'))
     if p.edits(HLS, [
         ('HLSContext end', HLS_CONTEXT, HLS_CONTEXT_NEW),
         ('struct playlist end', HLS_PLAYLIST, HLS_PLAYLIST_NEW),
         ('avformat_internal.h', HLS_INCLUDE, HLS_INCLUDE_NEW),
         ('struct segment', HLS_SEGMENT, HLS_SEGMENT_NEW),
         ('a new segment', HLS_NEW_SEGMENT, HLS_NEW_SEGMENT_NEW),
-        ('reload_playlist', HLS_RELOAD_FUNC, held + p.asset('segment_skips/hls_hold_insert.c')
+        ('parse_playlist', HLS_GAP_VAR, HLS_GAP_VAR_NEW),
+        ('EXT-X-GAP', HLS_GAP, HLS_GAP_NEW),
+        ('segment_continues', HLS_CONTINUES, HLS_CONTINUES_NEW),
+        ('input opened', HLS_INPUT, HLS_INPUT_NEW),
+        ('reload_playlist', HLS_RELOAD_FUNC, p.asset('segment_skips/hls_hold_insert.c')
          + HLS_RELOAD_FUNC),
         ('reload of a playlist failed', HLS_RELOAD, HLS_RELOAD_NEW),
+        ('start of read_data_continuous', HLS_READ_START, HLS_READ_START_NEW),
         ('init section failed', HLS_INIT, HLS_INIT_NEW),
+        ('segment opened', HLS_OPENED, HLS_OPENED_NEW),
+        ('request on the open connection', HLS_KEEPALIVE, HLS_KEEPALIVE_NEW),
+        ('next segment', HLS_AHEAD, HLS_AHEAD_NEW),
+        ('next segment failed', HLS_AHEAD_FAILED, HLS_AHEAD_FAILED_NEW),
         ('init section handed out', HLS_INIT_DATA, HLS_INIT_DATA_NEW),
         ('data of a segment', HLS_DATA, HLS_DATA_NEW),
         ('the next segment', HLS_NEXT, HLS_NEXT_NEW),
@@ -617,11 +799,13 @@ def apply(p):
     errors = p.asset('segment_skips/dash_errors_insert.c').replace(
         '    pls->MAK_READ_DONE\n', '    pls->input_read_done = 0;\n' if keepalive else '')
     if p.edits(DASH, [
+        ('dash.h', DASH_INCLUDE, DASH_INCLUDE_NEW),
         ('DASHContext end', DASH_CONTEXT, DASH_CONTEXT_NEW),
         ('struct representation', DASH_REP, DASH_REP_NEW),
+        ('input opened', DASH_INPUT, DASH_INPUT_NEW),
         ('opening of a fragment', DASH_OPEN, DASH_OPEN_NEW),
         ('end of a fragment', DASH_READ, DASH_READ_NEW),
-        ('read_data', DASH_READ_DATA, held + p.asset('segment_skips/dash_hold_insert.c')
+        ('read_data', DASH_READ_DATA, p.asset('segment_skips/dash_hold_insert.c')
          + DASH_READ_DATA),
         ('start of read_data', DASH_READ_START, DASH_READ_START_NEW),
         ('init section failed', DASH_INIT, DASH_INIT_NEW),
@@ -637,6 +821,9 @@ def apply(p):
         dash_seek_call('subtitles'),
         ('dash_options end', DASH_OPTIONS_END, OPTION + DASH_OPTIONS_END),
     ]):
+        if keepalive:
+            p.edit(DASH, DASH_KEEPALIVE, DASH_KEEPALIVE_NEW, 'request on the open connection')
+        p.optional(DASH, [(DASH_OPENED, DASH_OPENED_NEW)], 'fragment opened')
         p.optional(DASH, [(DASH_SKIP_813, DASH_SKIP_813_NEW),
                           (DASH_SKIP, DASH_SKIP_NEW)], 'fragment that does not open')
 

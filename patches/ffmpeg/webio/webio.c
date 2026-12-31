@@ -1,6 +1,6 @@
 /*
  * webio: http, https and makblob read through fetch in the browser.
- * MAK_WEBIO_PATCH_V2
+ * MAK_WEBIO_PATCH_V3
  *
  * Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
  * All rights reserved.
@@ -416,7 +416,8 @@ static int http_error(int status)
     case 400: return AVERROR_HTTP_BAD_REQUEST;
     case 401: return AVERROR_HTTP_UNAUTHORIZED;
     case 403: return AVERROR_HTTP_FORBIDDEN;
-    case 404: return AVERROR_HTTP_NOT_FOUND;
+    case 404:
+    case 410: return AVERROR_HTTP_NOT_FOUND;
     case 429: return AVERROR_HTTP_TOO_MANY_REQUESTS;
 #ifdef AVERROR_MAK_HTTP_LATER
     case 408:

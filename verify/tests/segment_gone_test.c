@@ -1,0 +1,333 @@
+// Copyright © 2026 & onwards, Alessandro Di Ronza <ales.drnz@gmail.com>.
+// All rights reserved.
+// Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
+
+// A segment the server refuses (400, 404 ...) with the mak_network_hold option
+// of the HLS and DASH demuxers (patch_ffmpeg_segment_skips.py V5), on the
+// patched FFmpeg of network_test.sh, against slow_http.py on <port> with the
+// options of each mode. It is asked for four times in all, over 2.5 s; still
+// refused, the reading ends with AVERROR_MAK_SOURCE_GONE before it, and the
+// client decides: a seek asks for it again, with mak_may_skip it is skipped and
+// counted. V4 skipped it at the first refusal (at the fifth with the
+// seg_max_retry of mpv_audio_kit, all at once).
+//
+// Each mode below names its file, what the client does at each stop (s skip, r
+// read again, u the server has it from now on, then read again) and what must
+// come of it. The files last 4 s: 173 packets of AAC, 43 a second.
+//   *-again     refused twice, then served: nothing is lost
+//   *-gone      refused for good: one stop, and the same again when read again
+//   *-back      refused until the client asks for it later: nothing is lost
+//   *-skip      skipped as the client asks, with no more requests for it
+//   *-next      so is the next one: a second stop
+//   *-last      the last of the list: skipped with no stop
+//   *-first     refused while the demuxer opens: the open fails
+//   *-firstskip the same, with mak_may_skip: the open skips it, *-firsttwo
+//               and fails on a second one
+//   *-init      the init section, refused twice, then served; *-initgone for
+//               good
+//   *-lost      an outage first, and the refusal once the server is back
+//   *-abort     the caller interrupts the wait (its sub-demuxer gives hls.c the
+//               end for it)
+//   *-403       not a refusal: as before, one request and that error
+//   *-503, *-429  the same on a connection kept open, with seg_max_retry=4:
+//               none of the two adds a request (hls.c makes one ahead of its
+//               turn and one at it)
+//   hls-loop    a redirect to itself: followed once to its limit, 9 requests
+//   *-html      a web page in place of the segment, *-htmlinit of the init
+//               section: the error of a 403
+//   *-label     good audio that the server calls text/html: it plays
+//   hls-gap, gaptwo, gapfirst, gaplast, hls-aac-gap  segments the playlist
+//               marks with EXT-X-GAP: no request, none counted as lost, the
+//               ones after them at their time; hls-gapoff without the option
+//   *-off       without mak_network_hold: as upstream, skipped at once
+//   hls-400     a 400, and seg_max_retry=4, which does not add to the four
+//   hls-ahead   HTTP/1.1, where hls.c asks for the next segment while it reads
+//               the one before: that request is one of the four
+//   hls-aac-skip  raw audio, which has no time of its own: it goes on at the
+//               time of the segment after the one skipped
+//   hls-eventlast  the last segment of an EVENT playlist, which may not be
+//               ready yet: a stop, not skipped
+//   hls-live    a live list: skipped at once
+//
+// Usage: segment_gone_test <mode> <port>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <libavformat/avformat.h>
+#include <libavformat/avio.h>
+#include <libavutil/opt.h>
+#include <libavutil/time.h>
+
+#ifndef AVERROR_MAK_SOURCE_GONE
+#define AVERROR_MAK_SOURCE_GONE FFERRTAG(0xF8, 'G', 'N', 'E')
+#endif
+#ifndef AVERROR_MAK_REDIRECTS
+#define AVERROR_MAK_REDIRECTS FFERRTAG(0xF8, 'R', 'D', 'R')
+#endif
+#define GONE AVERROR_MAK_SOURCE_GONE
+
+enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8 };
+
+static const struct mode {
+    const char *name, *url;
+    int flags;
+    const char *does;    // at each stop
+    int stops, err;      // how many, and the error of each
+    int end;             // what the reading, or the open, ends with
+    int skipped, packets;
+    const char *file;    // the requests for it
+    int asked;
+    double waits;        // the seconds they take at least
+} modes[] = {
+    {"hls-again", "hls.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "seg2.ts", 3, 1.5},
+    {"hls-gone", "hls.m3u8", HOLD, "r", 2, GONE, GONE, 0, 86, "seg2.ts", 8, 5},
+    {"hls-back", "hls.m3u8", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "seg2.ts", 9, 5},
+    {"hls-skip", "hls.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},
+    {"hls-next", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg1.ts", 4, 5},
+    {"hls-last", "hls.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 1, 172, "seg4.ts", 4, 2.5},
+    {"hls-first", "hls.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "seg0.ts", 4, 2.5},
+    {"hls-firstskip", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 4, 2.5},
+    {"hls-firsttwo", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "seg1.ts", 4, 5},
+    {"hls-400", "hls.m3u8", HOLD | RETRIES, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},
+    {"hls-ahead", "hls.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2},
+    {"hls-403", "hls.m3u8", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "seg2.ts", 1, 0},
+    {"hls-503", "hls.m3u8", HOLD | RETRIES, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 86, "seg2.ts", 2, 0},
+    {"hls-429", "hls.m3u8", HOLD | RETRIES, "", 1, AVERROR_HTTP_TOO_MANY_REQUESTS,
+        AVERROR_HTTP_TOO_MANY_REQUESTS, 0, 86, "seg2.ts", 2, 0},
+    {"hls-loop", "hls.m3u8", HOLD | RETRIES, "", 1, AVERROR_MAK_REDIRECTS, AVERROR_MAK_REDIRECTS, 0, 86, "seg2.ts", 9, 0},
+    {"hls-html", "hls.m3u8", HOLD | RETRIES, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "seg2.ts", 1, 0},
+    {"hls-htmlinit", "f.m3u8", HOLD, "", 0, 0, AVERROR_HTTP_FORBIDDEN, -1, 0, "finit.mp4", 1, 0},
+    {"hls-label", "hls.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "seg2.ts", 1, 0},
+    {"hls-gap", "gap.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 130, "seg2.ts", 0, 0},
+    {"hls-gaptwo", "gaptwo.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 87, "seg2.ts", 0, 0},
+    {"hls-gapfirst", "gapfirst.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 130, "seg0.ts", 0, 0},
+    {"hls-gaplast", "gaplast.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 172, "seg4.ts", 0, 0},
+    {"hls-aac-gap", "gapaac.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 130, "a2.aac", 0, 0},
+    {"hls-gapoff", "gap.m3u8", 0, "", 0, 0, AVERROR_EOF, 1, 130, "seg2.ts", 1, 0},
+    {"hls-off", "hls.m3u8", 0, "", 0, 0, AVERROR_EOF, 1, 130, "seg2.ts", 1, 0},
+    {"hls-lost", "hls.m3u8", HOLD, "us", 2, 0, AVERROR_EOF, 1, 130, "seg2.ts", 5, 2.5},
+    {"hls-abort", "hls.m3u8", HOLD | ABORT, "", 0, 0, AVERROR_EOF, 0, 86, "seg2.ts", 1, 0.2},
+    {"hls-aac-skip", "a.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "a2.aac", 4, 2.5},
+    {"hls-init", "f.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "finit.mp4", 3, 1.5},
+    {"hls-initgone", "f.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "finit.mp4", 4, 2.5},
+    {"hls-fmp4-skip", "f.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "f2.m4s", 4, 2.5},
+    {"hls-eventlast", "event.m3u8", HOLD, "", 1, GONE, GONE, 0, 215, "l5.ts", 4, 2.5},
+    {"dash-again", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "chunk3.m4s", 3, 1.5},
+    {"dash-gone", "d.mpd", HOLD, "r", 2, GONE, GONE, 0, 86, "chunk3.m4s", 8, 5},
+    {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
+    {"dash-skip", "d.mpd", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "chunk3.m4s", 4, 2.5},
+    {"dash-next", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 88, "chunk2.m4s", 4, 5},
+    {"dash-last", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 1, 173, "chunk5.m4s", 4, 2.5},
+    {"dash-first", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 4, 2.5},
+    {"dash-firstskip", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 4, 2.5},
+    {"dash-firsttwo", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "chunk2.m4s", 4, 5},
+    {"dash-403", "d.mpd", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "chunk3.m4s", 1, 0},
+    {"dash-503", "d.mpd", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 86, "chunk3.m4s", 1, 0},
+    {"dash-html", "d.mpd", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "chunk3.m4s", 1, 0},
+    {"dash-label", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "chunk3.m4s", 1, 0},
+    {"dash-off", "d.mpd", 0, "", 0, 0, AVERROR_EOF, 1, 130, "chunk3.m4s", 1, 0},
+    {"dash-lost", "d.mpd", HOLD, "us", 2, 0, AVERROR_EOF, 1, 130, "chunk3.m4s", 5, 2.5},
+    {"dash-abort", "d.mpd", HOLD | ABORT, "", 0, 0, AVERROR_EXIT, 0, 86, "chunk3.m4s", 1, 0.2},
+    {"dash-init", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "init.m4s", 3, 1.5},
+    {"dash-initgone", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "init.m4s", 4, 2.5},
+    {0},
+};
+
+static int fails;
+#define CHECK(ok, ...) do { \
+    int ok_ = (ok); \
+    printf("%s ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); printf("\n"); \
+    fflush(stdout); \
+    fails += !ok_; \
+} while (0)
+
+static const char *port;
+
+// The body of a request to the server, as a number.
+static int ask(const char *path)
+{
+    char url[128];
+    unsigned char buf[32] = "";
+    AVIOContext *io = NULL;
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, path);
+    if (avio_open2(&io, url, AVIO_FLAG_READ, NULL, NULL) < 0)
+        return -1;
+    avio_read(io, buf, sizeof buf - 1);
+    avio_closep(&io);
+    return atoi((char *)buf);
+}
+
+static int asked(const char *file)
+{
+    char path[64];
+    snprintf(path, sizeof path, "asked/%s", file);
+    return ask(path);
+}
+
+// Interrupts from 200 ms after the first request for the refused segment.
+static const char *abort_file;
+static int64_t abort_at, abort_seen;
+static int interrupt(void *ctx)
+{
+    static int inside;
+    if (!abort_file || inside)
+        return 0;
+    if (!abort_at) {
+        inside = 1;
+        if (asked(abort_file) > 0)
+            abort_at = av_gettime_relative() + 200000;
+        inside = 0;
+        return 0;
+    }
+    if (av_gettime_relative() < abort_at)
+        return 0;
+    if (!abort_seen)
+        abort_seen = av_gettime_relative();
+    return 1;
+}
+
+static double end_time = -1;
+
+// Demuxes the file of m; returns what ended the open or the reading.
+static int demux(const struct mode *m, int *packets, int *stops, int64_t *skipped)
+{
+    AVFormatContext *fc = avformat_alloc_context();
+    AVDictionary *opts = NULL;
+    char url[128];
+
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, m->url);
+    if (m->flags & HOLD)
+        av_dict_set(&opts, "mak_network_hold", "1", 0);
+    if (m->flags & MAY_SKIP)
+        av_dict_set(&opts, "mak_may_skip", "1", 0);
+    if (m->flags & RETRIES)
+        av_dict_set(&opts, "seg_max_retry", "4", 0);
+    if (m->flags & ABORT) {
+        abort_file = m->file;
+        fc->interrupt_callback.callback = interrupt;
+    }
+    *packets = *stops = 0;
+    *skipped = -1;
+    int r = avformat_open_input(&fc, url, NULL, &opts);
+    av_dict_free(&opts);
+    if (r >= 0 && (r = avformat_find_stream_info(fc, NULL)) < 0)
+        avformat_close_input(&fc);
+    if (r < 0)
+        return r;
+    av_opt_set_int(fc, "mak_may_skip", 0, AV_OPT_SEARCH_CHILDREN);
+
+    AVPacket *pkt = av_packet_alloc();
+    int64_t last = AV_NOPTS_VALUE;
+    const char *does = m->does;
+    for (;;) {
+        r = av_read_frame(fc, pkt);
+        if (r < 0) {
+            if (r == AVERROR_EOF || r == AVERROR_EXIT)
+                break;
+            printf("stopped at %.3f s: %s\n", last / 1e6, av_err2str(r));
+            (*stops)++;
+            if (m->err)
+                CHECK(r == m->err, "the reading stops with that error");
+            int again = av_read_frame(fc, pkt);
+            CHECK(again == r, "and a read with no seek gives it again (%s)", av_err2str(again));
+            if (!*does)
+                break;
+            if (*does == 'u')
+                ask("up");
+            // As mpv, from a second before the end of what it has.
+            int64_t ts = last == AV_NOPTS_VALUE ? 0 : FFMAX(last - 1000000, 0);
+            av_opt_set_int(fc, "mak_may_skip", *does++ == 's', AV_OPT_SEARCH_CHILDREN);
+            r = avformat_seek_file(fc, -1, INT64_MIN, ts, ts, 0);
+            av_opt_set_int(fc, "mak_may_skip", 0, AV_OPT_SEARCH_CHILDREN);
+            if (r < 0)
+                printf("the seek failed: %s\n", av_err2str(r));
+            continue;
+        }
+        int64_t t = pkt->pts == AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
+        t = av_rescale_q(t, fc->streams[pkt->stream_index]->time_base, AV_TIME_BASE_Q);
+        // The packets the seek reads again count once.
+        if (last == AV_NOPTS_VALUE || t > last + 1000) {
+            // An MPEG-TS packet holds several frames.
+            (*packets) += pkt->duration ? (int)(pkt->duration *
+                av_q2d(fc->streams[pkt->stream_index]->time_base) * 44100 / 1024 + 0.5) : 1;
+            last = t;
+        }
+        av_packet_unref(pkt);
+    }
+    // The MPEG-TS muxer starts its clock at 1.4 s.
+    end_time = last / 1e6 - (strstr(m->url, "hls") || (strstr(m->url, "gap") && !strstr(m->url, "aac")) ? 1.4 : 0);
+    av_packet_free(&pkt);
+    av_opt_get_int(fc, "skipped_segments", AV_OPT_SEARCH_CHILDREN, skipped);
+    avformat_close_input(&fc);
+    return r;
+}
+
+// A live list with a refused segment: no wait, no stop.
+static void live(void)
+{
+    AVFormatContext *fc = NULL;
+    AVDictionary *opts = NULL;
+    char url[128];
+    int64_t skipped = -1;
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/live.m3u8", port);
+    av_dict_set(&opts, "mak_network_hold", "1", 0);
+    int r = avformat_open_input(&fc, url, NULL, &opts);
+    av_dict_free(&opts);
+    AVPacket *pkt = av_packet_alloc();
+    double at = -1;
+    int64_t t0 = av_gettime_relative();
+    // The muxer starts its clock at 1.4 s; l7.ts lasts to 9.4 s.
+    while (r >= 0 && at < 10 && av_gettime_relative() - t0 < 15000000) {
+        r = av_read_frame(fc, pkt);
+        if (r >= 0)
+            at = pkt->pts * av_q2d(fc->streams[pkt->stream_index]->time_base);
+        av_packet_unref(pkt);
+    }
+    CHECK(r >= 0 && at >= 10, "the live list goes on past it (%.1f s, %s)", at,
+          r < 0 ? av_err2str(r) : "read");
+    av_opt_get_int(fc, "skipped_segments", AV_OPT_SEARCH_CHILDREN, &skipped);
+    CHECK(skipped == 1, "skipped_segments 1 (%d)", (int)skipped);
+    CHECK(asked("l7.ts") == 1, "one request for it (%d)", asked("l7.ts"));
+    av_packet_free(&pkt);
+    avformat_close_input(&fc);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) {
+        fprintf(stderr, "usage: segment_gone_test <mode> <port>\n");
+        return 2;
+    }
+    port = argv[2];
+    av_log_set_level(AV_LOG_WARNING);
+    const struct mode *m = modes;
+    while (m->name && strcmp(m->name, argv[1]))
+        m++;
+    if (!strcmp(argv[1], "hls-live")) {
+        live();
+    } else if (!m->name) {
+        fprintf(stderr, "no mode %s\n", argv[1]);
+        return 2;
+    } else {
+        int packets, stops;
+        int64_t skipped, t0 = av_gettime_relative();
+        int r = demux(m, &packets, &stops, &skipped);
+        int64_t t1 = av_gettime_relative();
+        double took = (t1 - t0) / 1e6;
+        int n = asked(m->file);
+        CHECK(r == m->end, "it ends with %s (%s)", av_err2str(m->end), av_err2str(r));
+        CHECK(stops == m->stops, "%d stops (%d)", m->stops, stops);
+        CHECK(skipped == m->skipped, "skipped_segments %d (%d)", m->skipped, (int)skipped);
+        CHECK(abs(packets - m->packets) <= 5, "%d frames (%d)", m->packets, packets);
+        CHECK(n == m->asked, "%d requests for %s (%d)", m->asked, m->file, n);
+        CHECK(took >= m->waits && took < m->waits + 1.5, "about %.1f s of waits (%.2f s)",
+              m->waits, took);
+        if (m->flags & ABORT)
+            CHECK(abort_seen && t1 - abort_seen < 200000, "it ends at once (%.3f s)",
+                  (t1 - abort_seen) / 1e6);
+        if (r == AVERROR_EOF && packets >= 130)
+            CHECK(end_time > 3.8 && end_time < 4.2, "the last frame is at 4 s (%.3f s)", end_time);
+    }
+    printf(fails ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", fails);
+    return fails != 0;
+}

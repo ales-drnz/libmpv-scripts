@@ -58,6 +58,18 @@ V3 (libmpv-r33) adds two:
     out of the name checked against the certificate and of the SNI. OpenSSL
     refuses a name with it, and the https open failed before it connected.
 
+V4 (libmpv-r38) adds three:
+
+  - AVERROR_MAK_SOURCE_GONE, which the HLS and DASH demuxers give for a
+    segment the server goes on refusing (patch_ffmpeg_segment_skips.py V5).
+  - http.c ff_http_averror(): a 410 (Gone) returns AVERROR_HTTP_NOT_FOUND, as
+    a 404. Among the other 4XX nobody could tell it from a 416 or a 451, and
+    a file whose address no longer holds is asked for at a new one
+    (patch_network_hold.py).
+  - http.c http_open_cnx(): more redirects than max_redirects end with
+    AVERROR_MAK_REDIRECTS, not with EIO: a server answered each of them, and
+    the same request again only repeats them all.
+
 The codes are negative errors as any other: a caller that tests for EIO
 alone sees a failure where it saw one.
 
@@ -77,7 +89,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERRORS_V3'
+MARKER = 'MAK_OPEN_ERRORS_V4'
 
 ERROR_H = 'libavutil/error.h'
 ERROR_C = 'libavutil/error.c'
@@ -93,6 +105,8 @@ CODES_NEW = CODES + (
     '#define AVERROR_MAK_DNS            FFERRTAG(0xF8,\'D\',\'N\',\'S\') ///< the host name did not resolve\n'
     '#define AVERROR_MAK_WEB_BLOCKED    FFERRTAG(0xF8,\'W\',\'B\',\'K\') ///< the browser refused the fetch (CORS, mixed content)\n'
     '#define AVERROR_MAK_HTTP_LATER     FFERRTAG(0xF8,\'L\',\'T\',\'R\') ///< 408 or 425: the same request may work later\n'
+    '#define AVERROR_MAK_SOURCE_GONE    FFERRTAG(0xF8,\'G\',\'N\',\'E\') ///< a segment refused again and again (HLS, DASH)\n'
+    '#define AVERROR_MAK_REDIRECTS      FFERRTAG(0xF8,\'R\',\'D\',\'R\') ///< too many redirects\n'
 )
 
 TEXTS = (
@@ -104,6 +118,8 @@ TEXTS_NEW = TEXTS + (
     '    E(MAK_DNS,                  "Host name not resolved")                                       \\\n'
     '    E(MAK_WEB_BLOCKED,          "Request blocked by the browser")                               \\\n'
     '    E(MAK_HTTP_LATER,           "Server asked to send the request again (408 or 425)")          \\\n'
+    '    E(MAK_SOURCE_GONE,          "The server refuses a segment of the stream")                   \\\n'
+    '    E(MAK_REDIRECTS,            "Too many redirects")                                           \\\n'
 )
 
 TLS_LOOP = (
@@ -188,6 +204,8 @@ HTTP_STATUS_NEW = HTTP_STATUS + (
     '        // ' + MARKER + ': the same request may work later.\n'
     '        case 408:\n'
     '        case 425: return AVERROR_MAK_HTTP_LATER;\n'
+    '        // Gone for good: no other 4xx says so.\n'
+    '        case 410: return AVERROR_HTTP_NOT_FOUND;\n'
 )
 
 TLS_HOST = (
@@ -202,6 +220,24 @@ TLS_HOST_NEW = (
     '        if (mak_len > 1 && s->host[mak_len - 1] == \'.\')\n'
     '            s->host[mak_len - 1] = 0;\n'
 ) + TLS_HOST
+
+HTTP_CACHED = (
+    '        if (redirects++ >= s->max_redirects)\n'
+    '            return AVERROR(EIO);\n'
+    '\n'
+    '        av_free(s->location);\n'
+)
+
+HTTP_MOVED = (
+    '        if (redirects++ >= s->max_redirects)\n'
+    '            return AVERROR(EIO);\n'
+    '\n'
+    '        if (!s->expires) {\n'
+)
+
+
+def redirects(text):
+    return text.replace('AVERROR(EIO);', 'AVERROR_MAK_REDIRECTS; // ' + MARKER)
 
 
 def apply(p):
@@ -219,6 +255,8 @@ def apply(p):
     p.edits(HTTP, [
         ('http_should_reconnect', HTTP_RECONNECT, HTTP_RECONNECT_NEW),
         ('ff_http_averror', HTTP_STATUS, HTTP_STATUS_NEW),
+        ('cached redirect', HTTP_CACHED, redirects(HTTP_CACHED)),
+        ('redirect', HTTP_MOVED, redirects(HTTP_MOVED)),
     ])
 
 

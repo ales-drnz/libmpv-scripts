@@ -1,4 +1,4 @@
-/* MAK_SEGMENT_SKIPS_V4: after a seek, sets the clock of raw audio to the
+/* MAK_SEGMENT_SKIPS_V5: after a seek, sets the clock of raw audio to the
  * start of the segment it reads next: where that started when it was read,
  * else est (AV_TIME_BASE), the durations of the playlist. Counted from zero,
  * its packets would be taken for ones before the target of the seek. */
@@ -15,7 +15,7 @@ static void mak_seek_clock(struct playlist *pls, int64_t est)
         mak_set_clock(pls, av_rescale_q(est, AV_TIME_BASE_Q, pls->main_streams[0]->time_base));
 }
 
-/* MAK_SEGMENT_SKIPS_V4: a live playlist cannot seek: after an error of the
+/* MAK_SEGMENT_SKIPS_V5: a live playlist cannot seek: after an error of the
  * network, reads the playlist and the segment that failed again, from its
  * start. The caller drops what it already has of it. A segment that left the
  * playlist in the meantime is skipped as for a client that fell behind. */
@@ -29,8 +29,7 @@ static void mak_read_again(struct playlist *pls)
     pls->input_next_requested = 0;
     pb->eof_reached = 0;
     pb->error = 0;
-    pls->mak_network_error = 0;
-    pls->mak_error_told = 0;
+    pls->mak.error = pls->mak.told = pls->mak.asked = 0;
     /* With an init section also a segment that never opened: the mov demuxer
      * that met the end looks for a fragment again only from position 0. */
     if (!pls->mak_seg_given && !pls->n_init_sections) {

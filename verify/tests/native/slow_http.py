@@ -67,6 +67,9 @@ with Content-Length 0 (a download cut short for good). The options:
                   s500 ...), whether it exists or not
   page=<name>     that file answers 200 with a short text/html page, as a
                   captive portal does
+  html=<pattern>  the files whose name matches the regular expression are
+                  served as text/html, whatever they are
+  loop=<name>     that file answers with a redirect to itself
   cutfile=<name>  every response for that file stops at half of it
   badchunk=<name> that file is sent chunked, in chunks of a quarter of it,
                   and the third chunk says a size of 2^64 - 1, which http.c
@@ -82,6 +85,15 @@ with Content-Length 0 (a download cut short for good). The options:
                   request for /up: the response from the start goes on, a
                   seek of the client fails
 
+  deny=<code>:<pattern>
+                  the files whose name matches the regular expression get
+                  that status with no body, until a request for /up; with
+                  denytimes=<n> only the first n requests for each, with
+                  denyafter=<n> only the ones after the first n, with denyup
+                  only once /up was asked for (a server that comes back
+                  without the session)
+  http11          the connections are kept open (HTTP/1.1)
+
   key             a file is served to a request whose header X-Key is its
                   name without the extension, any other gets 403
 
@@ -94,7 +106,8 @@ with Content-Length 0 (a download cut short for good). The options:
                   ranges (with Content-Length, and at most 64 KiB in a 206,
                   whatever the range asked for), rangedmembers (both)
 
-A range that starts at or past the end of the file gets 416.
+A range that starts at or past the end of the file gets 416. A request for
+/asked/<name> is answered with how many there were for that file.
 """
 import gzip, http.server, os, socket, struct, sys, time, re, zlib
 ROOT, PORT, RATE = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
@@ -117,7 +130,9 @@ SEEKFAIL = 'seekfail' in OPTS
 CUTFROM = int(OPTS.get('cutfrom', 0))
 REFUSE = int(OPTS['refuse']) if OPTS.get('refuse') else 0
 LIVE_WINDOW = 6
+DENY = OPTS['deny'].partition(':') if 'deny' in OPTS else None
 live_start = 0.0
+counts = {}
 asked = set()
 TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3u8': 'application/vnd.apple.mpegurl',
          '.ts': 'video/mp2t', '.aac': 'audio/aac', '.mp4': 'audio/mp4', '.mpd': 'application/dash+xml', '.m4s': 'audio/mp4'}
@@ -127,6 +142,12 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global cut_done, outage_over, live_start, refuse_once
         name = os.path.basename(self.path)
+        if self.path.startswith('/asked/'):
+            body = str(counts.get(name, 0)).encode()
+            self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers()
+            self.wfile.write(body)
+            return
+        counts[name] = counts.get(name, 0) + 1
         if name == OPTS.get('live') and not live_start:
             live_start = time.time()
         if self.timed_outage(name):
@@ -138,10 +159,15 @@ class H(http.server.BaseHTTPRequestHandler):
             sys.stderr.write(f'GET {self.path} key {self.headers.get("X-Key")} 403\n')
             self.send_response(403); self.send_header('Content-Length', '0'); self.end_headers()
             return
-        if (OUTAGE or SEEKFAIL or REFUSE) and self.path == '/up':
+        if (OUTAGE or SEEKFAIL or REFUSE or DENY) and self.path == '/up':
             outage_over = True
             sys.stderr.write('GET /up: outage over\n')
             self.send_response(204); self.send_header('Content-Length', '0'); self.end_headers()
+            return
+        if DENY and ('denyup' in OPTS) == outage_over and re.fullmatch(DENY[2], name) and \
+                int(OPTS.get('denyafter', 0)) < counts[name] <= int(OPTS.get('denytimes', 1 << 30)):
+            sys.stderr.write(f'GET {self.path} {DENY[0]}\n')
+            self.send_response(int(DENY[0])); self.send_header('Content-Length', '0'); self.end_headers()
             return
         if name == OPTS.get('outagefrom') and not outage_over:
             cut_done = True
@@ -177,6 +203,11 @@ class H(http.server.BaseHTTPRequestHandler):
                     self.send_header('Retry-After', OPTS['retryafter'])
                 self.end_headers()
                 return
+        if name == OPTS.get('loop'):
+            sys.stderr.write(f'GET {self.path} 302\n')
+            self.send_response(302); self.send_header('Location', self.path)
+            self.send_header('Content-Length', '0'); self.end_headers()
+            return
         if name == OPTS.get('page'):
             body = b'<!DOCTYPE html><html><body>Sign in to the network</body></html>\n'
             sys.stderr.write(f'GET {self.path} page\n')
@@ -248,7 +279,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header('Connection', 'close')
         if not NORANGE:
             self.send_header('Accept-Ranges', 'bytes')
-        self.send_header('Content-Type', TYPES.get(os.path.splitext(name)[1], 'application/octet-stream'))
+        self.send_header('Content-Type', 'text/html' if re.fullmatch(OPTS.get('html', ''), name) else
+                         TYPES.get(os.path.splitext(name)[1], 'application/octet-stream'))
         self.end_headers()
         sys.stderr.write(f'GET {self.path} range={start}-{end}\n')
         with open(p, 'rb') as f:
@@ -394,4 +426,6 @@ class H(http.server.BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
     def log_message(self, *a): pass
+if 'http11' in OPTS:
+    H.protocol_version = 'HTTP/1.1'
 http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()

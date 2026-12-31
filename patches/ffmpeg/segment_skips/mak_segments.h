@@ -1,0 +1,234 @@
+/* MAK_SEGMENT_SKIPS_V5: the segments that do not come, one rule for the HLS
+ * and the DASH demuxer (patch_ffmpeg_segment_skips.py). It holds with the
+ * option mak_network_hold; without it both do as upstream. */
+#ifndef AVFORMAT_MAK_SEGMENTS_H
+#define AVFORMAT_MAK_SEGMENTS_H
+
+#include <inttypes.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "libavutil/avstring.h"
+#include "libavutil/error.h"
+#include "libavutil/log.h"
+#include "libavutil/macros.h"
+#include "libavutil/mem.h"
+#include "libavutil/opt.h"
+#include "libavutil/time.h"
+#include "avio_internal.h"
+#include "url.h"
+
+/* Of patch_ffmpeg_open_errors.py, which can be left out. */
+#ifndef AVERROR_MAK_SOURCE_GONE
+#define AVERROR_MAK_SOURCE_GONE FFERRTAG(0xF8, 'G', 'N', 'E')
+#define AVERROR_MAK_HTTP_LATER  FFERRTAG(0xF8, 'L', 'T', 'R')
+#define AVERROR_MAK_REDIRECTS   FFERRTAG(0xF8, 'R', 'D', 'R')
+#endif
+
+/* What a playlist (HLS) or a representation (DASH) keeps. */
+typedef struct MAKSegments {
+    /* The error that stopped the reading, handed on until a seek, or the
+     * next read of a live one, reads again; whether the caller had it. */
+    int error, told;
+    /* How many times in a row the segment to open was refused. */
+    int asked;
+    /* The number of the segment that a server answered with an error when it
+     * was asked for ahead of its turn, 0 for none. */
+    int64_t ahead;
+    /* The number of the segment whose refusal stopped the reading, and those
+     * the client chose to skip, from skip on and short of skip_end. */
+    int64_t refused, skip, skip_end;
+} MAKSegments;
+
+enum {
+    MAK_SEGMENT_CONTENT, /* its content: skipped and counted, as upstream */
+    MAK_SEGMENT_HELD,    /* the network, a block, the server */
+    MAK_SEGMENT_REFUSED, /* the server says that it has no such segment */
+};
+
+/* Why a segment, an init section or a playlist failed with err. At the open
+ * (open 1) the end of the file is a connection closed before the reply
+ * (http.c), lost to the network too. */
+static int mak_segment_held(int err, int open)
+{
+    switch (err) {
+    case AVERROR_EOF:
+        return open ? MAK_SEGMENT_HELD : MAK_SEGMENT_CONTENT;
+    case AVERROR_HTTP_BAD_REQUEST:
+    case AVERROR_HTTP_NOT_FOUND:
+    case AVERROR_HTTP_OTHER_4XX:
+        return MAK_SEGMENT_REFUSED;
+    /* The content, as mak_open_cause() of mpv (patch_open_error.py)
+     * classes a file that failed to open with it. */
+    case AVERROR_EXIT:
+    case AVERROR_INVALIDDATA:
+    case AVERROR_PROTOCOL_NOT_FOUND:
+    case AVERROR_DEMUXER_NOT_FOUND:
+    case AVERROR_DECODER_NOT_FOUND:
+    case AVERROR_STREAM_NOT_FOUND:
+    case AVERROR_PATCHWELCOME:
+    case AVERROR_BUG:
+    case AVERROR(ENOENT):
+    case AVERROR(ENOTDIR):
+    case AVERROR(EISDIR):
+    case AVERROR(ENOMEM):
+    case AVERROR(EINVAL):
+    case AVERROR(ENOSYS):
+        return MAK_SEGMENT_CONTENT;
+    }
+    return err < 0 ? MAK_SEGMENT_HELD : MAK_SEGMENT_CONTENT;
+}
+
+/* Whether to ask at once again for a segment that failed to open with err, on a
+ * new connection too. With the hold not when the server answered: a refusal
+ * has its own pace (mak_segment_refused()), and after any other answer the
+ * client waits, for as long as the server says. */
+static int mak_segment_retry(int hold, int err)
+{
+    switch (err) {
+    case AVERROR_HTTP_UNAUTHORIZED:
+    case AVERROR_HTTP_FORBIDDEN:
+    case AVERROR_HTTP_TOO_MANY_REQUESTS:
+    case AVERROR_HTTP_SERVER_ERROR:
+    case AVERROR_MAK_HTTP_LATER:
+    case AVERROR_MAK_REDIRECTS:
+        return !hold;
+    }
+    return !hold || mak_segment_held(err, 1) != MAK_SEGMENT_REFUSED;
+}
+
+/* Whether what opened in place of a segment is a web page, of a login or of a
+ * captive portal: the type and the text both say so, since some servers call
+ * good audio text/html. The text stays to be read. */
+static int mak_segment_page(AVIOContext *pb)
+{
+    enum { MAX_BLANKS = 256 };
+    uint8_t *type = NULL;
+    int64_t start;
+    int page, c, n = 0;
+
+    if (!pb->av_class)
+        return 0;
+    av_opt_get(pb, "mime_type", AV_OPT_SEARCH_CHILDREN, &type);
+    page = type && !av_strncasecmp((char *)type, "text/html", 9);
+    av_free(type);
+    if (!page || ffio_ensure_seekback(pb, MAX_BLANKS) < 0)
+        return 0;
+    start = avio_tell(pb);
+    do {
+        c = avio_r8(pb);
+    } while (++n < MAX_BLANKS && c && strchr(" \t\r\n\xEF\xBB\xBF", c));
+    avio_seek(pb, start, SEEK_SET);
+    return c == '<';
+}
+
+/* Keeps the error of what did not come, for the caller to hand on. Returns 0
+ * for one that does not stop the reading. fixed: the segment is of a list that
+ * is not live, and not its last. A refusal at the open is the matter of
+ * mak_segment_refused(); one of the rest of a segment, asked for after its
+ * connection dropped, stops the reading here. */
+static int mak_segment_hold(MAKSegments *m, int fixed, int64_t seq, int *err, int open)
+{
+    int what = mak_segment_held(*err, open);
+
+    if (what == MAK_SEGMENT_CONTENT || (what == MAK_SEGMENT_REFUSED && (open || !fixed)))
+        return 0;
+    if (what == MAK_SEGMENT_REFUSED) {
+        *err       = AVERROR_MAK_SOURCE_GONE;
+        m->refused = seq;
+    } else if (*err == AVERROR_EOF) {
+        *err = AVERROR(ECONNRESET);
+    }
+    m->error = *err;
+    m->told  = 0;
+    return 1;
+}
+
+/* Waits ms milliseconds; 0 when the caller interrupts it. Not
+ * ff_network_sleep_interruptible(): the web build has no network.c. */
+static int mak_segment_wait(int ms, AVIOInterruptCB *cb)
+{
+    int64_t end = av_gettime_relative() + ms * INT64_C(1000);
+
+    while (!ff_check_interrupt(cb)) {
+        int64_t left = end - av_gettime_relative();
+        if (left <= 0)
+            return 1;
+        av_usleep(FFMIN(left, 50000));
+    }
+    return 0;
+}
+
+/* A segment of a list that is not live, or its init section, failed to open
+ * with *err. The server may be about to have it, so a refused one is asked
+ * for four times in all, over 2.5 s; then the source is gone, and the reading
+ * stops there. It goes on past the segment only when that is the last of
+ * several (last): the count of a manifest is often rounded up; or when the
+ * client let this open skip one (*may_skip).
+ * Returns 1 to open the segment *seq (the same or the next one), -1 to end
+ * with *err, 0 when it was not refused. */
+static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
+                               int64_t *seq, int64_t *skipped, int *err, AVIOInterruptCB *cb)
+{
+    static const int wait_ms[] = { 500, 1000, 1000 };
+
+    if (mak_segment_held(*err, 1) != MAK_SEGMENT_REFUSED)
+        return 0;
+    if (m->asked < FF_ARRAY_ELEMS(wait_ms)) {
+        if (mak_segment_wait(wait_ms[m->asked++], cb))
+            return 1;
+        *err = AVERROR_EXIT;
+        return -1;
+    }
+    m->asked = 0;
+    if (last || *may_skip) {
+        *may_skip = *may_skip && last;
+        av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, skipping: %s\n",
+               *seq, av_err2str(*err));
+        (*seq)++;
+        (*skipped)++;
+        return 1;
+    }
+    av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, the source is gone: %s\n",
+           *seq, av_err2str(*err));
+    m->refused = *seq;
+    m->error   = *err = AVERROR_MAK_SOURCE_GONE;
+    m->told    = 0;
+    return -1;
+}
+
+/* Whether the client chose to skip the segment seq. */
+static int mak_segment_skips(const MAKSegments *m, int64_t seq)
+{
+    return seq >= m->skip && seq < m->skip_end;
+}
+
+/* The same for the one to open: the next one then. */
+static int mak_segment_skip(void *log, MAKSegments *m, int64_t *seq)
+{
+    if (!mak_segment_skips(m, *seq))
+        return 0;
+    av_log(log, AV_LOG_WARNING, "Segment %"PRId64" skipped as asked\n", *seq);
+    m->asked = 0;
+    (*seq)++;
+    return 1;
+}
+
+/* A seek reads again. With *may_skip the segment whose refusal stopped the
+ * reading is skipped from now on, whatever the seek reads before it, and so is
+ * the one skipped just before it, which the seek may meet again. It counts
+ * here, once. */
+static void mak_segment_reset(MAKSegments *m, int *may_skip, int64_t *skipped)
+{
+    if (*may_skip && m->error == AVERROR_MAK_SOURCE_GONE) {
+        if (m->refused != m->skip_end)
+            m->skip = m->refused;
+        m->skip_end = m->refused + 1;
+        *may_skip   = 0;
+        (*skipped)++;
+    }
+    m->error = m->told = m->asked = 0;
+    m->ahead = 0;
+}
+
+#endif /* AVFORMAT_MAK_SEGMENTS_H */

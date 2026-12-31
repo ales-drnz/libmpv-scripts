@@ -131,7 +131,15 @@ seek (WAV and FLAC do one as they start) read the middle of the gzip. And a
 seek refused in a body that cannot be seeked leaves the position alone: the
 next part was asked for from the offset of that seek.
 
-MARKER-guarded: MAK_HTTP_READ_ERRORS_V11 in every inserted hunk.
+V12 (libmpv-r38) leaves the 401 and the 407 of a resume to the authentication.
+http_connect() compares the offset of the reply with the one asked for, and a
+reply without the body has none: 9.0.3 answered EIO, which reads as a network
+that went away, and never sent the login of the URL. The check is left out for
+those two and for a redirect that is followed, whose next request has its own.
+9.0.3 leaves it out for any reply with a Location. This is the condition of
+FFmpeg's commit 8e9ce80c62db: the hunk goes away with the FFmpeg that has it.
+
+MARKER-guarded: MAK_HTTP_READ_ERRORS_V12 in every inserted hunk.
 
 Usage:
     python3 patch_ffmpeg_http_read_errors.py <ffmpeg_src_dir>
@@ -144,7 +152,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_HTTP_READ_ERRORS_V11'
+MARKER = 'MAK_HTTP_READ_ERRORS_V12'
 
 HTTP = 'libavformat/http.c'
 
@@ -210,6 +218,22 @@ OPTION_NEW = OPTION + (
     '    /* ' + MARKER + ': the Retry-After of the last reply, for the client\n'
     '     * that tries again after the reconnects (0 when it asked for none). */\n'
     '    { "mak_retry_after", "seconds the Retry-After of the last reply asked for", OFFSET(retry_after), AV_OPT_TYPE_UINT, { .i64 = 0 }, 0, UINT_MAX, D | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },\n'
+)
+
+# FFmpeg 8e9ce80c62db.
+OFFSET_CHECK = (
+    '    if (s->new_location)\n'
+    '        s->off = off;\n'
+)
+
+OFFSET_CHECK_NEW = (
+    '    /* ' + MARKER + ': redirects and authentication challenges are answered\n'
+    '     * with another request, whose reply is checked instead. */\n'
+    '    if ((s->new_location &&\n'
+    '         (s->http_code == 301 || s->http_code == 302 || s->http_code == 303 ||\n'
+    '          s->http_code == 307 || s->http_code == 308)) ||\n'
+    '        s->http_code == 401 || s->http_code == 407)\n'
+    '        s->off = off;\n'
 )
 
 HEADER = (
@@ -390,6 +414,7 @@ READ_STREAM_NEW = (
     '           err == AVERROR_HTTP_TOO_MANY_REQUESTS || err == AVERROR_HTTP_OTHER_4XX ||\n'
     '#ifdef AVERROR_MAK_HTTP_LATER\n'
     '           err == AVERROR_MAK_HTTP_LATER ||\n'
+    '           err == AVERROR_MAK_REDIRECTS ||\n'
     '#endif\n'
     '           err == AVERROR_HTTP_SERVER_ERROR;\n'
     '}\n'
@@ -508,6 +533,7 @@ def apply(p):
         ('http_buf_read_compressed ends', INFLATE_END, INFLATE_END_NEW),
         ('options mak_retry_after', OPTION, OPTION_NEW),
         ('http_read_header clears retry_after', HEADER, HEADER_NEW),
+        ('http_connect offset', OFFSET_CHECK, OFFSET_CHECK_NEW),
         ('http_open leaves the Retry-After', OPEN_FAIL, OPEN_FAIL_NEW),
         ('the helper of the read loop', READ_STREAM, READ_STREAM_NEW),
         ('parse_content_range keeps an unknown size', RANGE_STAR, RANGE_STAR_NEW),

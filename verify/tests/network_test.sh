@@ -31,6 +31,9 @@
 #     last chunk (with Accept-Ranges too, its resume refused), and the HLS
 #     and DASH demuxers count the segments they lose, against
 #     native/slow_http.py (one per mode);
+#   - segment_gone_test: a segment the server refuses is asked for a few
+#     times, then the reading stops before it until the client reads it again
+#     or skips it, against native/slow_http.py (one per mode);
 #   - hls_keepalive_test: an HLS playlist read through an AVIOContext of
 #     the caller, as mpv reads it, gets its segments on one connection with
 #     the default io_open (two when the next one is fetched ahead), and on
@@ -109,6 +112,7 @@ CASES=(
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
+  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-last hls-first hls-firstskip hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-init hls-initgone hls-fmp4-skip hls-eventlast hls-live dash-again dash-gone dash-back dash-skip dash-next dash-last dash-first dash-firstskip dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -467,9 +471,9 @@ read_errors_mode() {
   echo "$r" > "$log.rc"
 }
 
-run_read_errors() {
-  local d="$WORK/errors" m bg=()
-  compile read_errors_test || return
+# errors_fixtures <test>: the files of read_errors_test and segment_gone_test.
+errors_fixtures() {
+  local d="$WORK/errors"
   if [[ ! -f "$d/livef.m3u8" ]]; then
     rm -rf "$d"; mkdir -p "$d"
     {
@@ -494,11 +498,24 @@ run_read_errors() {
         -ac 2 -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod -hls_segment_type fmp4 \
         -hls_fmp4_init_filename linit.mp4 -hls_segment_filename "$d/lf%d.m4s" "$d/livef.m3u8"
     } > "$WORK/logs/errors_fixtures.log" 2>&1 || {
-      tail -5 "$WORK/logs/errors_fixtures.log"; echo "FAIL read_errors_test: no fixtures"
-      FAILED+=("read_errors_test (fixtures)"); return; }
+      tail -5 "$WORK/logs/errors_fixtures.log"; echo "FAIL $1: no fixtures"
+      FAILED+=("$1 (fixtures)"); return 1; }
   fi
+  # Segments that the playlist says are not there (EXT-X-GAP).
+  local g name of
+  for g in "gap hls 2" "gaptwo hls 1 2" "gapfirst hls 0" "gaplast hls 4" "gapaac a 2"; do
+    read -r name of g <<< "$g"
+    [[ -f "$d/$name.m3u8" ]] || awk -v list="$g" '
+      BEGIN { split(list, a, " "); for (i in a) gap[a[i]] }
+      /^#EXTINF/ { if (n++ in gap) print "#EXT-X-GAP" } { print }' "$d/$of.m3u8" > "$d/$name.m3u8"
+  done
   # A transcode under way: six segments so far, and no end.
   [[ -f "$d/event.m3u8" ]] || { sed -n '1,/^l5\.ts/p' "$d/live.m3u8" | sed 's/PLAYLIST-TYPE:VOD/PLAYLIST-TYPE:EVENT/' > "$d/event.m3u8"; }
+}
+
+run_read_errors() {
+  local m bg=()
+  compile read_errors_test && errors_fixtures read_errors_test || return
   # The live modes play for 12 s each and mostly wait: all at once. The
   # others two at a time, so those that measure a time are not delayed.
   local live=() n=0
@@ -513,6 +530,79 @@ run_read_errors() {
   for m in "$@"; do
     report "read_errors_test $m" "$(cat "$RUNS/read_errors_test-$m.log.rc" 2> /dev/null || echo 1)" \
       "$RUNS/read_errors_test-$m.log"
+  done
+}
+
+# segment_gone_opts <mode>: what slow_http.py refuses.
+segment_gone_opts() {
+  local seg="seg%s\.ts" n=2
+  case "$1" in
+    dash-*) seg="chunk%s\.m4s" n=3 ;;
+    hls-aac-*) seg="a%s\.aac" ;;
+    hls-fmp4-*) seg="f%s\.m4s" ;;
+  esac
+  # shellcheck disable=SC2059
+  local two; two="$(printf "$seg" "$n")"
+  case "$1" in
+    *-again) echo "deny=404:$two denytimes=2" ;;
+    hls-next) echo 'deny=404:seg[12]\.ts' ;;
+    dash-next) echo 'deny=404:chunk[23]\.m4s' ;;
+    hls-last) echo 'deny=404:seg4\.ts' ;;
+    dash-last) echo 'deny=404:chunk5\.m4s' ;;
+    hls-first|hls-firstskip) echo 'deny=404:seg0\.ts' ;;
+    dash-first|dash-firstskip) echo 'deny=404:chunk1\.m4s' ;;
+    hls-firsttwo) echo 'deny=404:seg[01]\.ts' ;;
+    dash-firsttwo) echo 'deny=404:chunk[12]\.m4s' ;;
+    hls-400) echo "deny=400:$two" ;;
+    hls-ahead) echo "deny=404:$two http11" ;;
+    *-403) echo "deny=403:$two" ;;
+    *-503) echo "deny=503:$two http11" ;;
+    *-429) echo "deny=429:$two http11" ;;
+    *-loop) echo "loop=${two/\\/}" ;;
+    *-html) echo "page=${two/\\/}" ;;
+    hls-htmlinit) echo 'page=finit.mp4' ;;
+    hls-label) echo 'html=seg.*' ;;
+    dash-label) echo 'html=.*m4s' ;;
+    hls-gaptwo) echo 'deny=404:seg[12]\.ts' ;;
+    hls-gapfirst) echo 'deny=404:seg0\.ts' ;;
+    hls-gaplast) echo 'deny=404:seg4\.ts' ;;
+    *-lost) echo "deny=404:$two denyup outagefrom=${two/\\/}" ;;
+    hls-init) echo 'deny=404:finit\.mp4 denytimes=2' ;;
+    dash-init) echo 'deny=404:init\.m4s denytimes=2' ;;
+    hls-initgone) echo 'deny=404:finit\.mp4' ;;
+    dash-initgone) echo 'deny=404:init\.m4s' ;;
+    hls-eventlast) echo 'deny=404:l5\.ts' ;;
+    hls-live) echo 'deny=404:l7\.ts live=live.m3u8' ;;
+    *) echo "deny=404:$two" ;;
+  esac
+}
+
+# segment_gone_mode <mode>: one mode against its own slow_http.py.
+segment_gone_mode() {
+  local log="$RUNS/segment_gone_test-$1.log" port srv r opts=()
+  read -r -a opts <<< "$(segment_gone_opts "$1")"
+  port="$(free_port)"
+  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" "$port" 10000000 "${opts[@]}" \
+    2> "$log.http" &
+  srv=$!; echo "$srv" >> "$PIDS"
+  wait_port "$port" || echo "slow_http.py did not start on port $port" >> "$log.http"
+  timeout 120 "$BIN/segment_gone_test" "$1" "$port" > "$log" 2>&1; r=$?
+  kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
+  echo "$r" > "$log.rc"
+}
+
+# The modes mostly wait: four at a time.
+run_segment_gone() {
+  local m bg=()
+  compile segment_gone_test && errors_fixtures segment_gone_test || return
+  for m in "$@"; do
+    segment_gone_mode "$m" & bg+=("$!")
+    if (( ${#bg[@]} == 4 )); then wait "${bg[@]}"; bg=(); fi
+  done
+  (( ${#bg[@]} )) && wait "${bg[@]}"
+  for m in "$@"; do
+    report "segment_gone_test $m" "$(cat "$RUNS/segment_gone_test-$m.log.rc" 2> /dev/null || echo 1)" \
+      "$RUNS/segment_gone_test-$m.log"
   done
 }
 
@@ -614,6 +704,7 @@ for c in "${CASES[@]}"; do
     open_errors_test) run_open_errors "${modes[@]}" ;;
     smb_client_test) run_smb "${modes[@]}" ;;
     read_errors_test) run_read_errors "${modes[@]}" ;;
+    segment_gone_test) run_segment_gone "${modes[@]}" ;;
     editlist_test) run_editlist "${modes[@]}" ;;
     seek_test) run_seek "${modes[@]}" ;;
     hls_keepalive_test) run_hls_keepalive "${modes[@]}" ;;
