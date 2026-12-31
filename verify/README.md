@@ -54,15 +54,17 @@ It builds a debug libmpv with AddressSanitizer against the system FFmpeg, runs t
 - A test of the `tsan` kind is built with ThreadSanitizer instead of AddressSanitizer and fails on a data race (`tap_tsan_test.c`). libmpv itself is not built with it.
 - `audiotrack_test` needs `jni.h` of the NDK in `ANDROID_NDK_HOME`.
 
+- `FFMPEG_PREFIX=<dir>` links libmpv with the patched FFmpeg that `network_test.sh` built (`<its work dir>/ffprefix`), and runs the tests that the system FFmpeg cannot run. It needs a work dir of its own. `checks.yml` runs it after the network tests.
+
 The kinds of test and how to add one are in [`doc/developing.md`](../doc/developing.md).
 
-## The audio session of iOS
+## The audio session of iOS and tvOS
 
 ```bash
-bash verify/tests/ios_session_test.sh <patched mpv source> <its build dir> <work dir>
+bash verify/tests/ios_session_test.sh <work dir> ios tvos
 ```
 
-It runs the two outputs of iOS in a simulator that is on, and checks when each of them activates and deactivates the audio session of the app. It needs a Mac with Xcode. A call that interrupts the sound and a route with more than two channels stay for a device.
+It runs the two outputs of iOS and tvOS in a simulator, and checks when each of them activates and deactivates the audio session of the app. It downloads the pinned sources and compiles the two outputs alone, in under a minute. It needs a Mac with Xcode and a simulator of each system; `checks.yml` runs it on every push. A call that interrupts the sound and a route with more than two channels stay for a device.
 
 ## The outputs
 
@@ -93,7 +95,7 @@ It builds libsmb2 and a minimal FFmpeg with AddressSanitizer and the network pat
 - the embedded CA roots;
 - an HTTP body cut short;
 - the HLS and DASH segments lost to errors;
-- the HLS and DASH segments a server refuses, with and without `mak_network_hold`: how many requests, how long, what is played, and that a cancel and a seek do not wait;
+- the HLS and DASH segments, playlists and manifests a server refuses, with and without `mak_network_hold`: how many requests, how long, what is played, and that a cancel and a seek do not wait;
 - the AAC priming of a fragmented MP4, skipped once and never cut at DASH segments.
 
 It needs cmake, ninja, the OpenSSL and libxml2 development files, the `ffmpeg` command, and impacket for the python in `SMB_PYTHON`. It takes about two minutes.

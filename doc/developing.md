@@ -61,8 +61,9 @@ the player of mpv_audio_kit builds its recovery on them:
   are held: data the demuxer cannot parse ends the file, and so does any
   error of a demuxer whose stream read well. A source is gone when the server
   no longer has what it was serving: the resume of a file gets a 400, 404 or
-  410, or a segment is refused again and again. `demuxer-read-skip` reads on
-  after such a segment, and is refused in any other state. When a refused
+  410, or a segment, or the list a server is still adding to, is refused again
+  and again. `demuxer-read-skip` reads on after such a segment, and is refused
+  in any other state. When a refused
   segment fails the open, the file is opened once more after `on_load_fail`,
   and that open may skip one. One retry runs at a time: `demuxer-read-retry`
   reads yes and refuses another until it ends. `demuxer-read-cause` and
@@ -80,7 +81,9 @@ the player of mpv_audio_kit builds its recovery on them:
   network ends the reading with the error instead of being skipped, when
   the option `mak_network_hold` of the demuxer is on: `network-hold` sets
   it. A segment the server refuses is asked for four times in 2.5 s, then
-  the reading ends before it (`AVERROR_MAK_SOURCE_GONE`). The rule is one for
+  the reading ends before it (`AVERROR_MAK_SOURCE_GONE`). A playlist or a
+  manifest that is loaded again follows the same steps, and ends with the 404
+  of a file, since it has no segment to skip. The rule is one for
   both demuxers, in `segment_skips/mak_segments.h`. Off, the segment is
   skipped and counted, as upstream skips it;
 - `patch_ffmpeg_open_errors.py`: a refused certificate, a name that does
@@ -91,10 +94,9 @@ the player of mpv_audio_kit builds its recovery on them:
 
 `network_hold_test`, `source_gone_test`, `open_error_test` and
 `read_error_test` cover them, against a local server that cuts, refuses or
-goes down. `source_gone_test` needs the FFmpeg of the build: `run.sh` skips
-it on another one, where `segment_gone_test` of `network_test.sh` covers the
-demuxers. A change to what
-one of them reports changes what the kit reads: raise the marker. A new
+goes down. Most of `source_gone_test` needs the FFmpeg of the build: `run.sh`
+runs it with `FFMPEG_PREFIX`, and `segment_gone_test` of `network_test.sh`
+covers the demuxers alone. A change to what one of them reports changes what the kit reads: raise the marker. A new
 field of END_FILE changes its layout, which `verify/struct_layout.py`
 measures for the release and the kit checks its FFI structs against.
 
@@ -165,7 +167,13 @@ updates its test there (for `patch_audiotrack.py`, the `FIXES` list of
 `audiotrack_patch_test.sh`).
 
 **Network tests**: `verify/tests/network_test.sh`, for the FFmpeg patches
-of HTTP, SMB, HLS and DASH.
+of HTTP, SMB, HLS and DASH. It leaves that FFmpeg in `<work dir>/ffprefix`,
+and with `FFMPEG_PREFIX=<work dir>/ffprefix` `run.sh` builds libmpv on it and
+runs the modes of its `PATCHED` table: the ones that need an FFmpeg patch, or
+a newer FFmpeg than the system's.
+
+**The outputs of iOS and tvOS**: `verify/tests/ios_session_test.sh`, in a
+simulator on a Mac.
 
 **After a refactor of the scripts**: `patch_identity_test.sh` checks that
 two revisions of `patches/` make the same trees, so no rebuild is needed.
@@ -246,8 +254,8 @@ in the TUI job of `checks.yml`.
 - `checks.yml` runs on a push to any branch but `release/` and `ci/`, and
   on every pull request, unless the commit changes only the documents:
   lint as warnings, `go vet` and `go test` of the TUI with the tests of
-  `verify/tests`, and the native tests with AddressSanitizer. It needs no
-  secret, so a pull request from a fork runs it too.
+  `verify/tests`, the native tests with AddressSanitizer, and the outputs of
+  iOS and tvOS in a simulator. It needs no secret, so a pull request from a fork runs it too.
 - Every workflow installs Ubuntu packages with `.github/ci/apt_install.sh`,
   which gives up on a slow mirror and tries again. `apt_install_test.sh`
   fails on a direct `apt-get`.

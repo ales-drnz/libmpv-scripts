@@ -1,8 +1,9 @@
 name: Checks
 
 # The checks that need no release binary: lint, the TUI with the tests of
-# verify/tests, and the native tests with AddressSanitizer, under valgrind
-# memcheck and with UndefinedBehaviorSanitizer. They run on a
+# verify/tests, the native tests with AddressSanitizer, under valgrind
+# memcheck and with UndefinedBehaviorSanitizer, and the audio session of the
+# iOS and tvOS outputs in a simulator. They run on a
 # push to any branch but release/ and ci/, on every pull request, and from
 # the workflows that call them: Build on a release branch, and Check
 # mpv_audio_kit for its '[native]' tag. A commit that changes only the
@@ -250,6 +251,29 @@ jobs:
             builds/native-patched/logs/
             builds/native-patched/runs/*.log
           if-no-files-found: ignore
+
+  # The outputs of iOS and tvOS in their simulators: when each one activates
+  # the audio session of the app (ios_session_test.sh). It compiles the two
+  # drivers alone, no library. One job for both systems: the two repositories
+  # share the few macOS runners there are. Build does not wait for it, the
+  # release gate does.
+  apple-session:
+    name: Audio session (iOS and tvOS simulators)
+    if: ${{ !inputs.only }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      # The one of the apple job of build.yml.
+      XCODE_VERSION: '26.6'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode
+        run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+      - name: The outputs in the iOS simulator
+        run: bash verify/tests/ios_session_test.sh builds/session ios
+      - name: The outputs in the tvOS simulator
+        if: ${{ !cancelled() }}
+        run: bash verify/tests/ios_session_test.sh builds/session tvos
 
   # The native tests again, under valgrind memcheck (MEMCHECK=1, no
   # sanitizer: a read of memory never written, which AddressSanitizer does
