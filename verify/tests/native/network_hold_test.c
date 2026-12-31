@@ -94,8 +94,13 @@
 //   gone      n.flac cut at 311000, and every request after the cut
 //             answered 404 (refuse=404 of slow_http.py): held at the cut
 //             (demuxer-read-cause network), then demuxer-read-retry gets
-//             the 404: the file is gone, the content, which no hold
-//             helps: END_FILE eof with mak_read_error 1, short.flac loads.
+//             the 404: the server no longer has what it was serving. Held
+//             again, demuxer-read-cause gone; demuxer-read-skip is refused,
+//             a file has no segments; after /up a retry plays it to its end.
+//   gone400   the same with 400, an expired signed URL for some servers.
+//   refused   the same with 416, which says nothing of the kind: the content,
+//             which no hold helps: END_FILE eof with mak_read_error 1,
+//             short.flac loads.
 //   blocked   the same with 403 (a signed URL that expired): held again
 //             after the retry, demuxer-read-cause blocked; after /up a
 //             retry plays it to its end.
@@ -402,7 +407,7 @@ static int closed_port(void)
 int main(int argc, char **argv)
 {
     static const char *modes[] = {"hold", "retry", "loop", "open", "prev", "content", "off",
-                                  "seekfail", "seekmp4", "live", "adopt", "gapless", "gone", "blocked",
+                                  "seekfail", "seekmp4", "live", "adopt", "gapless", "gone", "gone400", "refused", "blocked",
                                   "busy", "unhold", "prevblocked", "prevserver",
                                   "joined", "slowretry", "analysis", "demuxerr",
                                   "demuxerrhttp", "segments", "unresolved", NULL};
@@ -412,7 +417,7 @@ int main(int argc, char **argv)
         known |= !strcmp(mode, modes[n]);
     if (argc < 4 || !known) {
         fprintf(stderr, "usage: %s hold|retry|loop|open|prev|content|off|seekfail|seekmp4|live|adopt|"
-                "gapless|gone|blocked|busy|unhold|prevblocked|prevserver|joined|"
+                "gapless|gone|gone400|refused|blocked|busy|unhold|prevblocked|prevserver|joined|"
                 "slowretry|analysis|demuxerr|demuxerrhttp|segments|unresolved "
                 "<fixtures> <tmpdir>\n",
                 argv[0]);
@@ -423,7 +428,8 @@ int main(int argc, char **argv)
         m_content = !strcmp(mode, "content"), m_off = !strcmp(mode, "off"),
         m_prev = !strncmp(mode, "prev", 4), m_seekfail = !strcmp(mode, "seekfail"),
         m_live = !strcmp(mode, "live"), m_adopt = !strcmp(mode, "adopt"),
-        m_gapless = !strcmp(mode, "gapless"), m_gone = !strcmp(mode, "gone"),
+        m_gapless = !strcmp(mode, "gapless"), m_gone = !strncmp(mode, "gone", 4),
+        m_refused = !strcmp(mode, "refused"),
         m_blocked = !strcmp(mode, "blocked"), m_busy = !strcmp(mode, "busy"),
         m_unhold = !strcmp(mode, "unhold"), m_joined = !strcmp(mode, "joined"),
         m_slow = !strcmp(mode, "slowretry"), m_analysis = !strcmp(mode, "analysis"),
@@ -654,7 +660,7 @@ int main(int argc, char **argv)
         }
     }
 
-    if (m_gone || m_blocked || m_busy) {
+    if (m_gone || m_refused || m_blocked || m_busy) {
         mt_wait_until(20, s.held == 1, pump(h, 20, &s));
         mt_check(s.held == 1 && s.ends == 0, "n.flac held at the cut");
         mt_check(mt_str_is(h, "demuxer-read-cause", "network"),
@@ -662,18 +668,18 @@ int main(int argc, char **argv)
         r = mpv_set_property_string(h, "demuxer-read-retry", "yes");
         mt_check(r >= 0, "demuxer-read-retry accepted (%s)", mpv_error_string(r));
         pump(h, 500, &s);
-        if (m_gone) {
+        if (m_refused) {
             mt_wait_until(10, s.ends >= 1 && s.loaded >= 2, pump(h, 20, &s));
             mt_check(s.ends >= 1 && s.end[0].reason == MPV_END_FILE_REASON_EOF &&
                      s.end[0].mak_read_error == 1 && s.end[0].mak_position < 3.0,
-                     "the file gone ends at the cut: eof, mak_read_error 1 (%.3f)",
+                     "the file refused ends at the cut: eof, mak_read_error 1 (%.3f)",
                      s.ends ? s.end[0].mak_position : -1);
             mt_check(s.loaded >= 2, "short.flac follows (%d)", s.loaded);
         } else {
             mt_wait_until(10, flag_now(h, "network-held") == 1, pump(h, 20, &s));
             mt_check(flag_now(h, "network-held") == 1 && s.ends == 0, "held again (%d)",
                      s.ends);
-            const char *cause = m_blocked ? "blocked" : "server";
+            const char *cause = m_gone ? "gone" : m_blocked ? "blocked" : "server";
             char *got = mpv_get_property_string(h, "demuxer-read-cause");
             mt_check(got && !strcmp(got, cause), "demuxer-read-cause %s (%s)", cause,
                      got ? got : "unavailable");
@@ -685,6 +691,9 @@ int main(int argc, char **argv)
                      "demuxer-read-cause %s notified before network-held (%s)", cause,
                      s.cause_at_held);
             mpv_free(got);
+            if (m_gone)
+                mt_check(mpv_set_property_string(h, "demuxer-read-skip", "yes") < 0,
+                         "demuxer-read-skip refused for a file");
             double after = -1;
             mt_double(h, "demuxer-retry-after", &after);
             if (m_busy)

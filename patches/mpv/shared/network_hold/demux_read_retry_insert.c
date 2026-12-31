@@ -1,5 +1,5 @@
 
-/* MAK_NETWORK_HOLD_PATCH_V3 ─── tries the read again after a read error,
+/* MAK_NETWORK_HOLD_PATCH_V4 ─── tries the read again after a read error,
  * from the end of the cache, while the playback goes on from the cache or
  * waits for it: the low level demuxer seeks to the end of the cached
  * range, as a seek of the reader into that range does (execute_cache_seek),
@@ -11,34 +11,49 @@
  * stop on a read error, a seek is already queued, an attempt before it has
  * not given a packet or failed yet (mak_retrying), or the cached range has
  * no known end (nothing read yet, or no seekable cache): the client seeks
- * the player instead. */
-bool mak_demux_read_retry(struct demuxer *demuxer)
+ * the player instead.
+ *
+ * With skip the reading goes on after the segment of HLS or DASH whose
+ * refusal stopped it (MAK_READ_CAUSE_GONE), and it is refused in any other
+ * state. Then it works with nothing read yet too, going where the last seek
+ * went: that is what a file opened at a place has whose segment is missing. */
+bool mak_demux_read_retry(struct demuxer *demuxer, bool skip)
 {
     struct demux_internal *in = demuxer->in;
     mp_assert(demuxer == in->d_user);
 
     mp_mutex_lock(&in->lock);
     struct demux_cached_range *range = in->current_range;
+    bool has_end = range && range->seek_end != MP_NOPTS_VALUE;
     bool ok = in->mak_read_error && !in->seeking && !in->mak_retrying && range &&
-              range->mak_read_error && range->seek_end != MP_NOPTS_VALUE;
+              range->mak_read_error && (has_end || skip);
+    if (skip)
+        ok = ok && in->mak_read_cause == MAK_READ_CAUSE_GONE && in->d_thread->mak_nested;
     if (ok) {
-        in->seeking = true;
-        in->mak_retrying = in->mak_resume = true;
-        in->seek_flags = SEEK_HR;
-        in->seek_pts = range->seek_end - 1.0;
+        in->seeking = in->mak_retrying = true;
+        in->mak_resume = has_end;
+        in->mak_skip = skip;
+        if (has_end) {
+            in->seek_flags = SEEK_HR;
+            in->seek_pts = range->seek_end - 1.0;
+        } else if (!in->low_level_seeks) {
+            in->seek_flags = 0;
+            in->seek_pts = in->d_thread->start_time;
+        }
         for (int n = 0; n < in->num_streams; n++) {
             struct demux_stream *ds = in->streams[n]->ds;
-            ds->refreshing = ds->selected;
+            ds->refreshing = ds->selected && (has_end || ds->queue->tail);
         }
         in->reading = true;
-        MP_VERBOSE(in, "trying the read again from the end of the cache\n");
+        MP_VERBOSE(in, "trying the read again from the end of the cache%s\n",
+                   skip ? ", without the segment refused" : "");
         mp_cond_signal(&in->wakeup);
     }
     mp_mutex_unlock(&in->lock);
     return ok;
 }
 
-/* MAK_NETWORK_HOLD_PATCH_V3 ─── network-hold for this demuxer: a read error
+/* MAK_NETWORK_HOLD_PATCH_V4 ─── network-hold for this demuxer: a read error
  * short of the end waits (read_packet) instead of ending the file. Turned
  * off while it waits, the next read fails with the error at once (the
  * stream fails every read until a seek) and ends the file as without. */

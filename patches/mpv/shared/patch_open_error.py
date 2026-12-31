@@ -61,6 +61,10 @@ Fix
     FFmpeg does not have (AVERROR_PATCHWELCOME, AVERROR_BUG,
     AVERROR_DECODER_NOT_FOUND, AVERROR_STREAM_NOT_FOUND) is the content too.
 
+  - V6: redirects without end are the server (4), and a segment that the
+    server goes on refusing is the content (AVERROR_MAK_REDIRECTS and
+    AVERROR_MAK_SOURCE_GONE of patch_ffmpeg_open_errors.py V4).
+
 What does not change: the error and reason of END_FILE, the playlist
 advance (patch_network_hold.py holds it on a cause of the network when a
 client asks), the log.
@@ -97,7 +101,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 
-MARKER = 'MAK_OPEN_ERROR_PATCH_V5'
+MARKER = 'MAK_OPEN_ERROR_PATCH_V6'
 
 
 # ─── stream ────────────────────────────────────────────────────────────
@@ -185,6 +189,19 @@ PARAMS_RESULT_NEW = PARAMS_RESULT + (
     '    unsigned mak_open_retry_after;\n'
     '    // The error is of a demuxer that reads from the network by itself.\n'
     '    bool mak_open_nested;\n'
+)
+
+# The code of patch_ffmpeg_open_errors.py that the player and the demuxer look
+# for by name. Another FFmpeg never returns it.
+DEMUX_INCLUDE = '#include "stheader.h"\n'
+
+DEMUX_INCLUDE_NEW = DEMUX_INCLUDE + (
+    '\n'
+    '// ' + MARKER + ': a segment the server refuses for good (HLS, DASH).\n'
+    '#include <libavutil/error.h>\n'
+    '#ifndef AVERROR_MAK_SOURCE_GONE\n'
+    '#define AVERROR_MAK_SOURCE_GONE FFERRTAG(0xF8, \'G\', \'N\', \'E\')\n'
+    '#endif\n'
 )
 
 OPEN_URL_DOC = (
@@ -379,6 +396,7 @@ def apply(p):
     p.edits('stream/stream_lavf.c', [('open_f avio_open2', LAVF_OPEN, LAVF_OPEN_NEW)])
     p.edits('stream/stream_file.c', [('open_f open', FILE_OPEN, FILE_OPEN_NEW)])
     p.edits('demux/demux.h', [
+        ('includes', DEMUX_INCLUDE, DEMUX_INCLUDE_NEW),
         ('struct demuxer_params result', PARAMS_RESULT, PARAMS_RESULT_NEW),
     ])
     p.edits('demux/demux.c', [

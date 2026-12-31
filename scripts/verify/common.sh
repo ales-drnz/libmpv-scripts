@@ -55,8 +55,8 @@ EXPECTED_FORMATS=(
 #   read_error        : demuxer-read-error, demuxer-skipped-segments, mak-end-file-fields
 #   keep_open_park    : keep-open-parked
 #   network_hold      : network-hold, network-held, network-unresolved,
-#                       demuxer-read-retry, demuxer-read-cause,
-#                       demuxer-retry-after
+#                       demuxer-read-retry, demuxer-read-skip,
+#                       demuxer-read-cause, demuxer-retry-after
 #   track_reader      : mak-track-open, mak-track-measure, mak-track-growth
 #                       (commands)
 #   source_live      : source-live
@@ -76,7 +76,7 @@ MPV_PATCHED_PROPS=(
   demuxer-read-error demuxer-skipped-segments mak-end-file-fields
   keep-open-parked
   network-hold network-held network-unresolved demuxer-read-retry
-  demuxer-read-cause demuxer-retry-after
+  demuxer-read-skip demuxer-read-cause demuxer-retry-after
   source-live mak-track-open mak-track-measure mak-track-growth
 )
 

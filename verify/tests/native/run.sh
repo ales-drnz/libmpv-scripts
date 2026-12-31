@@ -269,8 +269,28 @@ CASES=(
   "lib network_hold_test readerror 2000000:40000:outage,nolength live"
   "lib network_hold_test readerror 2000000:40000:outage gapless"
   "lib network_hold_test readerror 2000000:311000:refuse=404 gone"
+  "lib network_hold_test readerror 2000000:311000:refuse=400 gone400"
+  "lib network_hold_test readerror 2000000:311000:refuse=416 refused"
   "lib network_hold_test readerror 2000000:311000:refuse=403 blocked"
   "lib network_hold_test readerror 2000000:311000:refuse=503,retryafter=9 busy"
+  "lib source_gone_test readerror 2000000::deny=404:seg2.ts,denytimes=1 once"
+  "lib source_gone_test readerror 2000000::deny=404:chunk3.m4s,denytimes=1 oncedash"
+  "lib source_gone_test readerror 2000000::deny=404:seg2.ts skip start seek stop quit off"
+  "lib source_gone_test readerror 2000000::deny=404:chunk3.m4s skipdash startdash seekdash stopdash quitdash offdash"
+  "lib source_gone_test readerror 2000000::deny=404:seg[23].ts next"
+  "lib source_gone_test readerror 2000000::deny=404:chunk[23].m4s nextdash"
+  "lib source_gone_test readerror 2000000::deny=404:seg0.ts first newurl"
+  "lib source_gone_test readerror 2000000::deny=404:chunk1.m4s firstdash newurldash"
+  "lib source_gone_test readerror 2000000::deny=404:seg.* dead"
+  "lib source_gone_test readerror 2000000::deny=404:chunk.* deaddash"
+  "lib source_gone_test readerror 2000000::outagefrom=seg2.ts,deny=400:seg2.ts,denyup back"
+  "lib source_gone_test readerror 2000000::outagefrom=chunk3.m4s,deny=400:chunk3.m4s,denyup backdash"
+  "lib source_gone_test readerror 2000000::deny=404:hls.m3u8 manifest"
+  "lib source_gone_test readerror 2000000::deny=404:d.mpd manifestdash"
+  "lib source_gone_test readerror 2000000 list"
+  "lib source_gone_test readerror 2000000:311000:refuse=401 login loginurl"
+  "lib source_gone_test readerror 2000000:311000:refuse=410 file410"
+  "lib source_gone_test readerror 2000000:311000:outage,deny=404:n.flac,denyup backfile"
   "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,s503=s503.flac,page=page.flac s429 s404 s401 s403 page s500 s503 corrupthttp nostreams unsupported"
 )
 # <test> <mode> <reason>: modes that fail on a defect of the patches still
@@ -306,6 +326,14 @@ fi
 # alimiter gives what it holds without latency=1 through a patch of the build
 # (patch_ffmpeg_alimiter_drain.py); the kit switches it off on that library.
 OPEN_DEFECTS+=("af_switch_test off the system FFmpeg lacks patch_ffmpeg_alimiter_drain.py")
+# Without the options and the codes of the build's FFmpeg (mak_network_hold, ...)
+# a refused segment is skipped as upstream does. segment_gone_test of
+# network_test.sh has the demuxers of the build.
+for m in once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash \
+         dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash \
+         login loginurl file410; do
+  OPEN_DEFECTS+=("source_gone_test $m the system FFmpeg lacks patch_ffmpeg_segment_skips.py and patch_ffmpeg_open_errors.py")
+done
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
 # valgrind cannot run at all. A check of a real-time pace is left out by

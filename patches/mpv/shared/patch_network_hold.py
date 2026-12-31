@@ -66,8 +66,8 @@ and so does every error with the flag off. That holds in the middle of a
 file too: a read error is held only for the network, a block or the
 server, with the table of the open (mak_open_cause), on the error of the
 read (patch_read_error.py keeps it, and patch_ffmpeg_http_read_errors.py V4
-keeps the HTTP status of the last resume). A 404 or data the demuxer could
-not parse ends the file. Two read-only properties tell the client what it
+keeps the HTTP status of the last resume). Data the demuxer could not parse
+ends the file. Two read-only properties tell the client what it
 waits for: demuxer-read-cause ("network", "server", "blocked", "content")
 and demuxer-retry-after (the seconds the Retry-After of the reply asked
 for).
@@ -100,6 +100,28 @@ server does not answer), an open that fails for the content counts as the
 network, so the entry is held. The name the client put in the playlist
 (resolve://1) is no URL, and every entry of the playlist failed at once.
 
+V4: the source is gone. A 404 in the middle of a file ended it, and so did a
+session that the server dropped while a player was paused. What was there and
+is refused now is no missing file:
+
+  - demuxer-read-cause has a fifth value, "gone": a file whose resume gets a
+    400, a 404 or a 410, and a segment of HLS or DASH refused again and again
+    (AVERROR_MAK_SOURCE_GONE, patch_ffmpeg_segment_skips.py V5). It is held as
+    the others are. A new URL gets past it, or demuxer-read-skip for a
+    segment. Any other 4xx ends the file as before.
+  - demuxer-read-skip (write yes) is demuxer-read-retry without the segment
+    that was refused. It works with nothing read yet too, as in a file opened
+    at that place. It is refused in any other state, and for a file without
+    segments.
+  - A file that could not open for a refused segment is opened once more after
+    the on_load_fail hook, also when the hook left the URL alone, and that
+    open may skip one segment. Refused again, it fails as the content.
+  - An HLS or DASH list whose requests fail is not tried as another format: a
+    server that refused the segments had their URLs taken for a playlist of
+    files, which replaced the entry in the playlist.
+  - A cause that changes while the entry is held is notified: a server that
+    is back without what it served.
+
 Needs read_error and open_error, which run before it.
 
 Files patched
@@ -107,17 +129,19 @@ Files patched
 
     player/core.h                 the flags, mak_network_held_set()
     player/command.c (seam)       network-hold, network-held,
-                                  network-unresolved,
-                                  demuxer-read-retry, demuxer-read-cause,
+                                  network-unresolved, demuxer-read-retry,
+                                  demuxer-read-skip, demuxer-read-cause,
                                   demuxer-retry-after (notified with the
                                   cache)
     player/playloop.c             network-held from the reader state
     player/loadfile.c             the flag at the open, the hold at the
-                                  open, network-unresolved, playlist-prev
+                                  open, network-unresolved, playlist-prev,
+                                  the open after on_load_fail
     demux/demux.h, demux.c        the wait on a read error and its
                                   cause, mak_demux_read_retry(),
                                   mak_demux_set_network_hold()
-    demux/demux_lavf.c            mak_network_hold of HLS and DASH
+    demux/demux_lavf.c            mak_network_hold and mak_may_skip of HLS
+                                  and DASH
 
 Usage: patch_network_hold.py <mpv source dir>
 """
@@ -131,7 +155,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_lib'))
 import anchor  # noqa: E402
 import property_seam as seam  # noqa: E402
 
-MARKER = 'MAK_NETWORK_HOLD_PATCH_V3'
+MARKER = 'MAK_NETWORK_HOLD_PATCH_V4'
 
 
 # ─── core.h ────────────────────────────────────────────────────────────
@@ -142,6 +166,7 @@ CORE_FIELD_NEW = (
     '    // ' + MARKER + ': network-hold, the client\'s choice; network-held,\n'
     '    // the current file waits at the end of what it read. Core thread.\n'
     '    bool mak_network_hold, mak_network_held;\n'
+    '    int mak_held_cause; // the demuxer-read-cause notified with it\n'
     '    // network-unresolved, for the open of the current file.\n'
     '    bool mak_unresolved;\n'
     + CORE_FIELD
@@ -152,13 +177,16 @@ CORE_OPEN = '    int open_url_flags;\n'
 CORE_OPEN_NEW = CORE_OPEN + (
     '    // ' + MARKER + ': network-hold for the demuxer being opened.\n'
     '    bool mak_open_hold;\n'
+    '    // Set for the one open that may skip a refused segment.\n'
+    '    bool mak_open_may_skip;\n'
 )
 
 CORE_PROTO = 'void mp_wait_events(struct MPContext *mpctx);\n'
 
 CORE_PROTO_NEW = CORE_PROTO + (
-    '// ' + MARKER + ': sets network-held and notifies a change.\n'
-    'void mak_network_held_set(struct MPContext *mpctx, bool held);\n'
+    '// ' + MARKER + ': sets network-held, for that demuxer-read-cause, and\n'
+    '// notifies a change of either.\n'
+    'void mak_network_held_set(struct MPContext *mpctx, bool held, int cause);\n'
 )
 
 
@@ -169,8 +197,9 @@ DEMUX_PROTO = (
 )
 
 DEMUX_PROTO_NEW = DEMUX_PROTO + (
-    '// ' + MARKER + ': tries the read again from the end of the cache.\n'
-    'bool mak_demux_read_retry(struct demuxer *demuxer);\n'
+    '// ' + MARKER + ': tries the read again from the end of the cache, or\n'
+    '// (skip) reads on after the segment whose refusal stopped it.\n'
+    'bool mak_demux_read_retry(struct demuxer *demuxer, bool skip);\n'
     '// ' + MARKER + ': a read error waits (hold) instead of ending the file.\n'
     'void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold);\n'
 )
@@ -189,6 +218,7 @@ READER_FIELD_NEW = (
     '    bool mak_retrying;\n'
     '    // The cause of that read error, as mak_open_cause of END_FILE: 1\n'
     '    // the network, 2 the content, 3 blocked, 4 the server; 0 for none.\n'
+    '    // And 5: the source is gone (MAK_READ_CAUSE_GONE).\n'
     '    int mak_read_cause;\n'
     '    // Positions that can be seeked to'
 )
@@ -201,7 +231,7 @@ DEMUX_FIELDS = (
 DEMUX_FIELDS_NEW = (
     '    unsigned mak_retry_after;\n'
     '    // ' + MARKER + ': the cause of the read error that set eof (as\n'
-    '    // mak_open_cause), 0 for none.\n'
+    '    // mak_open_cause, or MAK_READ_CAUSE_GONE), 0 for none.\n'
     '    int mak_read_cause;\n'
     '    // ' + MARKER + ': mak_hold, network-hold of the player; mak_stalled,\n'
     '    // the reading stopped on a read error and waits for a retry or a\n'
@@ -216,6 +246,8 @@ DEMUX_FIELDS_NEW = (
     '    // skipping what is there; the analysis feed has every packet up to it\n'
     '    // (mak_feed_whole).\n'
     '    bool mak_retrying, mak_resume, mak_feed_whole;\n'
+    '    // The next low level seek skips the segment that was refused.\n'
+    '    bool mak_skip;\n'
     '    double min_secs;\n'
 )
 
@@ -239,21 +271,25 @@ READ_EOF = (
 READ_EOF_NEW = (
     '        in->current_range->mak_read_error = in->mak_read_error;\n'
     '        /* ' + MARKER + ' ─── the cause of the read error, with the table\n'
-    '         * of an open that failed: a file gone (404), a bad format or a\n'
-    '         * cut packet the demuxer could not parse (INVALIDDATA) is the\n'
-    '         * content; a 401 or 403 (a signed URL that expired) is blocked; a\n'
+    '         * of an open that failed: a bad format or a cut packet the\n'
+    '         * demuxer could not parse (INVALIDDATA) is the content; a 401 or 403 (a signed URL that expired) is blocked; a\n'
     '         * 5xx is the server; the rest of a protocol is the network. The\n'
     '         * error of a demuxer whose stream did not fail is the content,\n'
-    '         * whatever its code, unless it reads the network by itself. */\n'
+    '         * whatever its code, unless it reads the network by itself.\n'
+    '         * Only here, and not at an open, something was there before: a\n'
+    '         * file whose resume gets a 404, a 410 or a 400, and a segment refused\n'
+    '         * again and again, are a source that is gone. */\n'
     '        in->mak_retrying = false;\n'
     '        in->mak_read_cause = 0;\n'
     '        if (in->mak_read_error) {\n'
     '            bool failed = demux->stream && demux->stream->mak_read_error;\n'
     '            bool net = failed ? !strcmp(demux->stream->info->name, "ffmpeg")\n'
     '                              : demux->mak_nested;\n'
+    '            int err = in->mak_read_err ? in->mak_read_err : AVERROR(EIO);\n'
+    '            bool gone = in->mak_hold && (!failed ? err == AVERROR_MAK_SOURCE_GONE :\n'
+    '                err == AVERROR_HTTP_NOT_FOUND || err == AVERROR_HTTP_BAD_REQUEST);\n'
     '            in->mak_read_cause = !net ? MAK_READ_CAUSE_CONTENT :\n'
-    '                mak_open_cause(in->mak_read_err ? in->mak_read_err : AVERROR(EIO),\n'
-    '                               true, false);\n'
+    '                gone ? MAK_READ_CAUSE_GONE : mak_open_cause(err, true, false);\n'
     '        }\n'
     '        /* ' + MARKER + ' ─── with network-hold a read error is no end:\n'
     '         * the streams are not marked at their end, so the decoder keeps\n'
@@ -325,6 +361,8 @@ SEEK_CALL = (
 
 SEEK_CALL_NEW = (
     '    in->d_thread->mak_hold = in->mak_hold; // ' + MARKER + '\n'
+    '    in->d_thread->mak_may_skip = in->mak_skip;\n'
+    '    in->mak_skip = false;\n'
     + SEEK_CALL
 )
 
@@ -336,6 +374,7 @@ DEMUXER_INIT = (
 DEMUXER_INIT_NEW = (
     '        .depth = params->depth,\n'
     '        .mak_hold = params->mak_hold, // ' + MARKER + '\n'
+    '        .mak_may_skip = params->mak_may_skip,\n'
     '    };\n'
 )
 
@@ -418,9 +457,26 @@ PROTOS = 'static void demuxer_sort_chapters(demuxer_t *demuxer);\n'
 
 PROTOS_NEW = PROTOS + (
     '// ' + MARKER + ': the cause of a read error (open_error, below).\n'
-    '#include <libavutil/error.h>\n'
     'static int mak_open_cause(int err, bool net, bool page);\n'
     '#define MAK_READ_CAUSE_CONTENT 2\n'
+    '#define MAK_READ_CAUSE_GONE 5\n'
+)
+
+# A demuxer that knew the format and failed on a request of its own: the
+# others would read its list of segments as something else (demux_playlist.c
+# takes an HLS one for a playlist of files).
+OPEN_LOOP = (
+    '                    log = NULL;\n'
+    '                    goto done;\n'
+    '                }\n'
+)
+
+OPEN_LOOP_NEW = OPEN_LOOP + (
+    '                // ' + MARKER + ': HLS or DASH that failed on a request, not\n'
+    '                // on what it read, is no other format.\n'
+    '                if (params->mak_hold && params->mak_open_nested &&\n'
+    '                    params->mak_open_error != AVERROR_INVALIDDATA)\n'
+    '                    goto done;\n'
 )
 
 DEMUX_FUNC = (
@@ -431,7 +487,9 @@ DEMUX_FUNC = (
 PARAMS_HOLD = '    bool allow_playlist_create;\n'
 
 PARAMS_HOLD_NEW = PARAMS_HOLD + (
-    '    bool mak_hold; // ' + MARKER + ': network-hold during the open\n'
+    '    // ' + MARKER + ': network-hold during the open; whether it may skip\n'
+    '    // one segment that the server refuses (HLS, DASH).\n'
+    '    bool mak_hold, mak_may_skip;\n'
 )
 
 DEMUXER_FIELD = '    int mak_read_err;\n} demuxer_t;\n'
@@ -440,8 +498,9 @@ DEMUXER_FIELD_NEW = (
     '    int mak_read_err;\n'
     '    // ' + MARKER + ': network-hold, set by demux.c before each read and\n'
     '    // seek. mak_nested: the demuxer reads from the network by itself, not\n'
-    '    // through its stream (HLS, DASH, RTSP).\n'
-    '    bool mak_hold, mak_nested;\n'
+    '    // through its stream (HLS, DASH, RTSP). mak_may_skip: the open, or\n'
+    '    // the seek, may skip one refused segment.\n'
+    '    bool mak_hold, mak_nested, mak_may_skip;\n'
     '} demuxer_t;\n'
 )
 
@@ -471,6 +530,14 @@ LAVF_OPEN_FUNC_NEW = (
     '                   AV_OPT_SEARCH_CHILDREN);\n'
     '}\n'
     '\n'
+    '// Whether they may skip a segment the server refuses, from here on.\n'
+    'static void mak_set_may_skip(struct demuxer *demuxer, bool may_skip)\n'
+    '{\n'
+    '    lavf_priv_t *priv = demuxer->priv;\n'
+    '    if (priv->mak_skips && demuxer->mak_may_skip)\n'
+    '        av_opt_set_int(priv->avfc, "mak_may_skip", may_skip, AV_OPT_SEARCH_CHILDREN);\n'
+    '}\n'
+    '\n'
     + LAVF_OPEN_FUNC
 )
 
@@ -483,9 +550,18 @@ LAVF_OPTS_NEW = (
     '    if (priv->format_hack.nested_network) {\n'
     '        priv->mak_hold_set = demuxer->mak_hold;\n'
     '        av_dict_set_int(&dopts, "mak_network_hold", priv->mak_hold_set, 0);\n'
+    '        av_dict_set_int(&dopts, "mak_may_skip", demuxer->mak_may_skip, 0);\n'
     '    }\n'
     '\n'
     + LAVF_OPTS
+)
+
+LAVF_OPENED = '    for (int i = 0; i < avfc->nb_chapters; i++) {\n'
+
+LAVF_OPENED_NEW = (
+    '    mak_set_may_skip(demuxer, false); // ' + MARKER + ': the open is over\n'
+    '\n'
+    + LAVF_OPENED
 )
 
 LAVF_READ = (
@@ -521,6 +597,25 @@ LAVF_SEEK_NEW = LAVF_SEEK + (
     '    mak_apply_hold(demuxer); // ' + MARKER + '\n'
 )
 
+LAVF_SEEK_CALL = '    int r = av_seek_frame(priv->avfc, seek_stream, seek_pts_av, avsflags);\n'
+
+LAVF_SEEK_CALL_NEW = (
+    '    mak_set_may_skip(demuxer, true); // ' + MARKER + '\n'
+    + LAVF_SEEK_CALL
+)
+
+LAVF_SEEK_FAILED = (
+    '    if (r < 0) {\n'
+    '        char buf[180];\n'
+    '        av_strerror(r, buf, sizeof(buf));\n'
+    '        MP_VERBOSE(demuxer, "Seek failed (%s)\\n", buf);\n'
+)
+
+LAVF_SEEK_FAILED_NEW = (
+    '    mak_set_may_skip(demuxer, false); // ' + MARKER + '\n'
+    + LAVF_SEEK_FAILED
+)
+
 
 # ─── playloop.c ────────────────────────────────────────────────────────
 
@@ -530,11 +625,16 @@ WAIT_EVENTS = (
 )
 
 WAIT_EVENTS_NEW = (
-    'void mak_network_held_set(struct MPContext *mpctx, bool held)\n'
+    'void mak_network_held_set(struct MPContext *mpctx, bool held, int cause)\n'
     '{\n'
-    '    if (mpctx->mak_network_held == held)\n'
+    '    if (!held)\n'
+    '        cause = 0;\n'
+    '    // The cause alone changes when an attempt fails for another one and\n'
+    '    // the wait goes on: a server that is back without what it served.\n'
+    '    if (mpctx->mak_network_held == held && mpctx->mak_held_cause == cause)\n'
     '        return;\n'
     '    mpctx->mak_network_held = held;\n'
+    '    mpctx->mak_held_cause = cause;\n'
     '    // Why it waits, notified with it: a client that decides at\n'
     '    // network-held has it, not with the next cache update.\n'
     '    mp_notify_property(mpctx, "demuxer-read-cause");\n'
@@ -553,7 +653,7 @@ RESET_STATE = (
 )
 
 RESET_STATE_NEW = (
-    '    mak_network_held_set(mpctx, false); // ' + MARKER + ': a seek, a file\n'
+    '    mak_network_held_set(mpctx, false, 0); // ' + MARKER + ': a seek, a file\n'
     + RESET_STATE
 )
 
@@ -562,7 +662,7 @@ CACHE_HELD = '    mpctx->demux_underrun |= s.underrun;\n'
 CACHE_HELD_NEW = (
     '    // ' + MARKER + ': the reading waits on a read error and the playback\n'
     '    // reached the end of what was read.\n'
-    '    mak_network_held_set(mpctx, s.mak_stalled && s.underrun);\n'
+    '    mak_network_held_set(mpctx, s.mak_stalled && s.underrun, s.mak_read_cause);\n'
     '\n'
     + CACHE_HELD
 )
@@ -583,6 +683,7 @@ OPEN_PARAMS = (
 
 OPEN_PARAMS_NEW = OPEN_PARAMS + (
     '        .mak_hold = mpctx->mak_open_hold, // ' + MARKER + '\n'
+    '        .mak_may_skip = mpctx->mak_open_may_skip,\n'
 )
 
 OPEN_DONE = (
@@ -606,12 +707,40 @@ ADOPT_NEW = ADOPT + (
 )
 
 OPEN_CAUSE = (
-    '        mpctx->mak_open_cause = mpctx->open_res_mak_cause; // MAK_OPEN_ERROR_PATCH_V5\n'
+    '        mpctx->mak_open_cause = mpctx->open_res_mak_cause; // MAK_OPEN_ERROR_PATCH_V6\n'
 )
 
 OPEN_CAUSE_NEW = OPEN_CAUSE + (
     '        if (mpctx->mak_unresolved && mpctx->mak_open_cause == 2) // ' + MARKER + '\n'
     '            mpctx->mak_open_cause = 1;\n'
+)
+
+# A server that refuses a segment while the file opens leaves nothing to hold.
+# The hook gives the client its chance of another URL; the one open after it,
+# of the same URL if nobody changed it, may do without one segment.
+LOAD_FAIL = (
+    '        process_hooks(mpctx, "on_load_fail");\n'
+    '        if (strcmp(mpctx->stream_open_filename, mpctx->filename) != 0 &&\n'
+    '            !mpctx->stop_play)\n'
+    '        {\n'
+    '            mpctx->error_playing = MPV_ERROR_LOADING_FAILED;\n'
+    '            open_demux_reentrant(mpctx);\n'
+    '        }\n'
+)
+
+LOAD_FAIL_NEW = (
+    '        // ' + MARKER + ': a segment was refused, not the file. Opened once\n'
+    '        // more in any case, and that open may skip one.\n'
+    '        bool mak_gone = mpctx->mak_open_error == AVERROR_MAK_SOURCE_GONE;\n'
+    '        process_hooks(mpctx, "on_load_fail");\n'
+    '        if ((mak_gone || strcmp(mpctx->stream_open_filename, mpctx->filename) != 0) &&\n'
+    '            !mpctx->stop_play)\n'
+    '        {\n'
+    '            mpctx->error_playing = MPV_ERROR_LOADING_FAILED;\n'
+    '            mpctx->mak_open_may_skip = mak_gone;\n'
+    '            open_demux_reentrant(mpctx);\n'
+    '            mpctx->mak_open_may_skip = false;\n'
+    '        }\n'
 )
 
 FILE_START = (
@@ -628,7 +757,7 @@ NEXT_ENTRY = (
 
 NEXT_ENTRY_NEW = (
     '        struct playlist_entry *new_entry = NULL;\n'
-    '        mak_network_held_set(mpctx, false);\n'
+    '        mak_network_held_set(mpctx, false, 0);\n'
     '        // ' + MARKER + ': a file that failed to open for the network, a\n'
     '        // block or the server (patch_open_error.py) is held: idle with\n'
     '        // the playlist kept and no current entry, as after stop\n'
@@ -680,6 +809,7 @@ COMMAND_TABLE = (
     '    {"network-held", mp_property_network_held},\n'
     '    {"network-unresolved", mp_property_network_unresolved},\n'
     '    {"demuxer-read-retry", mp_property_demuxer_read_retry},\n'
+    '    {"demuxer-read-skip", mp_property_demuxer_read_retry, .priv = (void *)1},\n'
     '    {"demuxer-read-cause", mp_property_demuxer_read_cause},\n'
     '    {"demuxer-retry-after", mp_property_demuxer_retry_after},\n'
 )
@@ -699,7 +829,7 @@ COMMAND_NOTIFY_NEW = (
 
 def apply(p):
     for rel, marker in (('player/loadfile.c', 'MAK_READ_ERROR_PATCH_V6'),
-                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V5')):
+                        ('player/loadfile.c', 'MAK_OPEN_ERROR_PATCH_V6')):
         if not p.marked(rel, marker):
             p.fail(f'{rel} has no {marker}: read_error and open_error run first')
             return
@@ -728,6 +858,7 @@ def apply(p):
         ('initiate_refresh_seek', REFRESH_SEEK, REFRESH_SEEK_NEW),
         ('execute_cache_seek', CACHE_SEEK, CACHE_SEEK_NEW),
         ('open_given_type duration', OPEN_LEN, OPEN_LEN_NEW),
+        ('demux_open loop', OPEN_LOOP, OPEN_LOOP_NEW),
         ('reader state', READER_STATE, READER_STATE_NEW),
         ('mak_demux_read_retry', DEMUX_FUNC,
          p.asset('network_hold/demux_read_retry_insert.c').lstrip('\n') + '\n' + DEMUX_FUNC),
@@ -739,6 +870,9 @@ def apply(p):
         ('demux_lavf_read_packet', LAVF_READ, LAVF_READ_NEW),
         ('demux_lavf_read_packet tries', LAVF_TRIES, LAVF_TRIES_NEW),
         ('demux_seek_lavf', LAVF_SEEK, LAVF_SEEK_NEW),
+        ('demux_open_lavf opened', LAVF_OPENED, LAVF_OPENED_NEW),
+        ('demux_seek_lavf seek', LAVF_SEEK_CALL, LAVF_SEEK_CALL_NEW),
+        ('demux_seek_lavf failed', LAVF_SEEK_FAILED, LAVF_SEEK_FAILED_NEW),
     ])
     p.edits('player/playloop.c', [
         ('helpers', WAIT_EVENTS, WAIT_EVENTS_NEW),
@@ -752,6 +886,7 @@ def apply(p):
         ('open_demux_reentrant adopt', ADOPT, ADOPT_NEW),
         ('open_demux_reentrant cause', OPEN_CAUSE, OPEN_CAUSE_NEW),
         ('play_current_file start', FILE_START, FILE_START_NEW),
+        ('play_current_file on_load_fail', LOAD_FAIL, LOAD_FAIL_NEW),
         ('play_current_file playlist-prev', PREV_CONTINUE, PREV_CONTINUE_NEW),
         ('mp_play_files next entry', NEXT_ENTRY, NEXT_ENTRY_NEW),
         ('mp_play_files completed', COMPLETED, COMPLETED_NEW),

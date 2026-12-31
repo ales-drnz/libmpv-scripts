@@ -1760,6 +1760,7 @@ list property-list: demuxer-rawvideo-w
 list property-list: demuxer-read-cause
 list property-list: demuxer-read-error
 list property-list: demuxer-read-retry
+list property-list: demuxer-read-skip
 list property-list: demuxer-readahead-secs
 list property-list: demuxer-retry-after
 list property-list: demuxer-seekable-cache

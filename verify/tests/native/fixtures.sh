@@ -111,6 +111,7 @@
 #               pink noise: its duration is an estimate, about 6 s for 4
 #   hls.m3u8    n.flac in AAC as HLS VOD, seg0.ts to seg3.ts of 1 s and
 #               seg4.ts of 23 ms
+#   d.mpd       n.flac in AAC as DASH, chunk1.m4s to chunk5.m4s of about 1 s
 #
 # Usage: bash verify/tests/native/fixtures.sh <dir>
 
@@ -454,6 +455,8 @@ d="$D/readerror"; mkdir -p "$d"
   -af "volume=enable='lt(t,1.5)':volume=0" -ac 2 -c:a libmp3lame -q:a 6 -write_xing 0 "$d/vbr.mp3"
 [[ -f "$d/hls.m3u8" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
+[[ -f "$d/d.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
+  -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' d.mpd)
 # fLaC, then 4000 bytes that are no FLAC (open_error_test corrupt).
 [[ -f "$d/corrupt.flac" ]] || python3 -I -c 'import sys
 x = 12345
