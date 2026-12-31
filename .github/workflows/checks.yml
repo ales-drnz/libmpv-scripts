@@ -150,6 +150,34 @@ jobs:
       - name: webOS NDK
         run: bash verify/tests/webos_ndk_test.sh
 
+  # The first of the two parts of the native tests with AddressSanitizer
+  # (SHARD of run.sh): Build's release waits for them, and they take 25
+  # minutes together. The next job has the second part, the struct layout and
+  # what runs on FFmpeg alone. A failure uploads native-1-test-logs.
+  native-first:
+    name: Native tests (ASan 1/2)
+    if: ${{ !inputs.only || inputs.only == 'native' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install meson, ninja, cmake, FFmpeg and OpenSSL
+        run: |
+          mapfile -t packages < .github/ci/native_packages.txt
+          bash .github/ci/apt_install.sh --no-install-recommends "${packages[@]}"
+      - name: Fewer mmap random bits for ASan
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: mpv patches
+        run: SHARD=1/2 JOBS=4 bash verify/tests/native/run.sh builds/native-tests
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-1-test-logs
+          path: |
+            builds/native-tests/logs/
+            builds/native-tests/runs/*.log
+          if-no-files-found: ignore
+
   # The native tests of the patches, with AddressSanitizer: a debug libmpv
   # with every mpv patch, built against Ubuntu's FFmpeg 6.1, runs the C and
   # white-box tests of verify/tests/native and the patch script tests of
@@ -160,7 +188,7 @@ jobs:
   # In the needs of Build's release, unlike tui. A failure uploads the logs as
   # native-test-logs.
   native:
-    name: Native tests (ASan)
+    name: Native tests (ASan 2/2)
     if: ${{ !inputs.only || inputs.only == 'native' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -178,7 +206,7 @@ jobs:
       - name: Fewer mmap random bits for ASan
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: mpv patches
-        run: JOBS=4 bash verify/tests/native/run.sh builds/native-tests
+        run: SHARD=2/2 JOBS=4 bash verify/tests/native/run.sh builds/native-tests
       # The layout of the client API structs a binding reads, from the
       # patched client.h of that tree, per data model of the release: Build's
       # release job puts it in manifest.json.
