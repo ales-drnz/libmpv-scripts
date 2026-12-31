@@ -113,6 +113,7 @@ Each runs alone, with no library built, and the TUI job of `checks.yml` runs the
 | `verify/tests/manifest_test.sh` | `write_manifest.sh` against the build records |
 | `verify/tests/release_branch_test.sh` | `LIBMPV_RELEASE` against the name of a release branch |
 | `verify/tests/release_gate_test.sh` | what a release needs green before it is published |
+| `verify/tests/lanes_test.sh` | how `run.sh` runs its modes several at a time (`native/lanes.sh`), on made-up tests |
 | `verify/tests/case_table_test.sh` | the table of the kit's cases by platform, and what it refuses |
 | `verify/tests/compare_release_test.sh` | what `compare/compare_release.py` calls a loss, on made-up dumps |
 | `verify/tests/struct_layout_test.sh` | `verify/struct_layout.py`. It needs clang |

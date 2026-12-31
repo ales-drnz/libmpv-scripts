@@ -121,6 +121,10 @@ The first run downloads mpv and FFmpeg and builds libmpv, a few minutes;
 and `DISABLED_PATCHES` are the ones it was made from, and builds it again
 when they are not. `DISABLED_PATCHES` builds without a patch, to see its
 test fail. `SHARD=2/4` runs one part in four, as the memcheck jobs do.
+`LANES=3` runs three modes at a time: most of them wait for playback. The
+tests that time something run after the others, one at a time, by the rule
+at the top of `native/lanes.sh`. What is printed keeps the order of the
+list, and each mode has its log in `<work dir>/runs`.
 `UBSAN=1` also builds libmpv and the tests with two checks of
 UndefinedBehaviorSanitizer, a signed integer overflow and a float out of
 the range of the integer it is cast to: either stops the test. A work dir

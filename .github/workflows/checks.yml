@@ -135,6 +135,8 @@ jobs:
         run: bash verify/tests/fetch_libs_test.sh
       - name: The parts of the native tests are the whole
         run: bash verify/tests/native_parts_test.sh
+      - name: The native tests in lanes
+        run: bash verify/tests/lanes_test.sh
       - name: Patch literals and the native tests of a change
         run: bash verify/tests/prepush_test.sh
       - name: One command for every check of a release

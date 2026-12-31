@@ -65,6 +65,9 @@
 # the ones named. Use a work dir of its own.
 # SHARD=2/4 runs the second of four parts: every fourth mode, from the
 # second. --list prints the modes a call would run, and builds nothing.
+# LANES=3 runs three modes at a time (1 by default), and after them, one at a
+# time, the ones of the tests that time something (lanes.sh). What is printed
+# keeps the order of CASES, and each mode its own log.
 # --reuse keeps the libmpv of the work dir while the patches and what builds
 # them are the ones it was made from, and builds it again when they are not.
 # The tests take about two minutes, most of it waiting on playback.
@@ -93,6 +96,8 @@ PART="${BASH_REMATCH[1]}" PARTS="${BASH_REMATCH[2]}" TURN=0
 my_turn() { (( TURN++ % PARTS == PART - 1 )); }
 CC="${CC:-gcc}"; export CC
 JOBS="${JOBS:-4}"
+LANES="${LANES:-1}"
+[[ "$LANES" =~ ^[1-9][0-9]?$ ]] || { echo "LANES is $LANES, not a number from 1" >&2; exit 1; }
 WANT_DISABLED="${DISABLED_PATCHES:-}"
 # Static libraries: meson asks for what they need too, and the inline assembly
 # of FFmpeg links into a shared library with -Bsymbolic alone. SDL2 has no part
@@ -141,6 +146,8 @@ fi
 source "$ROOT/scripts/shared/_helpers.sh"
 # shellcheck source=/dev/null
 source "$ROOT/scripts/shared/_versions.sh"
+# shellcheck source=lanes.sh
+source "$HERE/lanes.sh"
 # shellcheck source=/dev/null
 source "$ROOT/scripts/shared/_audio_only.sh"
 # Only what the caller asked for is left out, not a local Settings override.
@@ -564,34 +571,6 @@ if (( NEED_FX )); then
     tail -20 "$WORK/logs/fixtures.log"; die "the fixtures failed"; }
 fi
 
-PASSED=0 SKIPPED=0
-FAILED=()
-# report <label> <exit code> <log>
-report() {
-  local res
-  res="$(grep -m1 -E '^RESULT' "$3" || echo 'no RESULT')"
-  if (( $2 == 0 )); then
-    echo "ok   $1: $res"
-    PASSED=$((PASSED + 1))
-    return
-  fi
-  (( $2 == 124 )) && res="timed out, $res"
-  echo "FAIL $1: exit $2, $res"
-  grep -E '^FAIL|ERROR: (Address|Leak)Sanitizer|WARNING: ThreadSanitizer|^SUMMARY|Assertion|runtime error|^==[0-9]+== [A-Z]' "$3" | head -8 | sed 's/^/     /'
-  FAILED+=("$1")
-}
-skip() { echo "skip $1"; SKIPPED=$((SKIPPED + 1)); }
-
-free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
-wait_port() {
-  local i
-  for i in $(seq 50); do
-    (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null && return 0
-    sleep 0.1
-  done
-  return 1
-}
-
 TA=()
 compile() { # compile <kind> <test>: builds $BIN/<test>, 0 on success
   local kind="$1" t="$2" log="$RUNS/$2.cc.log"
@@ -660,38 +639,11 @@ compile() { # compile <kind> <test>: builds $BIN/<test>, 0 on success
   esac
 }
 
-# run_mode <test> <mode> <fixtures> <HTTP rate[:cut]>
-run_mode() {
-  local t="$1" m="$2" fx="$3" http="$4" tmp="$RUNS/$1-$2" srv="" port="" r
-  rm -rf "$tmp"; mkdir -p "$tmp"
-  if [[ "$http" != "-" ]]; then
-    port="$(free_port)"
-    local rate="${http%%:*}" cut="" opts=""
-    # These modes need a download that is still going on: under valgrind the
-    # player is slower, and so is the server, or it would be over first.
-    if [[ "$MEMCHECK" == 1 && ( "$t" == track_cache_test || "$t $m" == "network_hold_test joined" ) ]]; then
-      rate=$((rate / 10))
-    fi
-    [[ "$http" == *:* ]] && cut="${http#*:}"
-    if [[ "$cut" == *:* ]]; then opts="${cut#*:}"; cut="${cut%%:*}"; fi
-    # shellcheck disable=SC2086
-    python3 -B "$HERE/slow_http.py" "$FX/$fx" "$port" "$rate" $cut ${opts//,/ } 2> "$tmp.http.log" &
-    srv=$!
-    wait_port "$port" || echo "slow_http.py did not start on port $port" >> "$tmp.log"
-  fi
-  if [[ "$fx" == "-" ]]; then
-    timeout "$TIME" "${VG[@]}" "$BIN/$t" "$m" > "$tmp.log" 2>&1; r=$?
-  else
-    env ${port:+HTTP_PORT=$port} timeout "$TIME" "${VG[@]}" "$BIN/$t" "$m" "$FX/$fx" "$tmp" > "$tmp.log" 2>&1; r=$?
-  fi
-  if [[ -n "$srv" ]]; then kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null; fi
-  report "$t $m" "$r" "$tmp.log"
-}
-
 if (( NEED_BUILD )); then
   TA=("$BLD"/libmpv.so.*.p/ta_ta*.c.o)
 fi
-declare -A BUILT=()
+# Every test is compiled first, so that no compiler runs beside a mode.
+tests=() queue=()
 for c in "${CASES[@]}"; do
   read -r kind t fx http listed <<< "$c"
   picked "$t" || continue
@@ -705,44 +657,50 @@ for c in "${CASES[@]}"; do
     skip "$t: built with ThreadSanitizer, not run under valgrind"
     continue
   fi
-  if [[ -z "${BUILT[$t]:-}" ]]; then
-    if compile "$kind" "$t"; then
-      BUILT[$t]=1
-    else
-      echo "FAIL $t: does not compile"; sed 's/^/     /' "$RUNS/$t.cc.log" | head -20
-      FAILED+=("$t (compile)")
-      BUILT[$t]=0
-    fi
-  fi
-  [[ "${BUILT[$t]}" == 1 ]] || continue
+  [[ " ${tests[*]} " == *" $kind $t "* ]] || tests+=("$kind $t")
   for m in "${modes[@]}"; do
-    if why="$(left_out "$t" "$m")"; then
-      skip "$t $m: $why"
-    else
-      run_mode "$t" "$m" "$fx" "$http"
-    fi
+    if why="$(left_out "$t" "$m")"; then skip "$t $m: $why"; else queue+=("$t $m $fx $http"); fi
   done
 done
+declare -A BUILT=()
+tell_compile() { # <kind test> <exit code>
+  local t="${1#* }"
+  BUILT[$t]=1
+  (( $2 == 0 )) && return
+  BUILT[$t]=0
+  echo "FAIL $t: does not compile"; sed 's/^/     /' "$RUNS/$t.cc.log" | head -20
+  FAILED+=("$t (compile)")
+}
+in_lanes "$JOBS" compile tell_compile "${tests[@]}"
+modes=()
+for m in "${queue[@]}"; do [[ "${BUILT[${m%% *}]}" == 1 ]] && modes+=("$m"); done
+run_modes "${modes[@]}"
 
-for p in "${PATCH_TESTS[@]}"; do
-  read -r t args <<< "$p"
-  picked "$t" || continue
-  my_turn || continue
-  if [[ "$MEMCHECK" == 1 ]]; then skip "$t: a test of the patch scripts, nothing for valgrind"; continue; fi
-  args="${args//\{mpv\}/$WORK/mpv}"; args="${args//\{ffmpeg\}/$WORK/ffmpeg}"
-  args="${args//\{src\}/$SRC}"; args="${args//\{build\}/$BLD}"
-  # shellcheck disable=SC2086
-  timeout 600 bash "$ROOT/verify/tests/patches/$t.sh" $args "$RUNS/$t" > "$RUNS/$t.log" 2>&1
-  r=$?
-  if (( r == 0 )); then
-    echo "ok   $t: $(tail -1 "$RUNS/$t.log")"
+run_patch_test() { # <test> <arguments...>
+  local t="$1"; shift
+  timeout 600 bash "$ROOT/verify/tests/patches/$t.sh" "$@" "$RUNS/$t" > "$RUNS/$t.log" 2>&1
+}
+tell_patch_test() { # <test arguments> <exit code> <seconds>
+  local t="${1%% *}"
+  if (( $2 == 0 )); then
+    echo "ok   $t: $(tail -1 "$RUNS/$t.log") ($3 s)"
     PASSED=$((PASSED + 1))
   else
-    echo "FAIL $t: exit $r, $(tail -1 "$RUNS/$t.log")"
+    echo "FAIL $t: exit $2, $(tail -1 "$RUNS/$t.log")"
     grep -E '^FAIL' "$RUNS/$t.log" | head -8 | sed 's/^/     /'
     FAILED+=("$t")
   fi
+}
+queue=()
+for p in "${PATCH_TESTS[@]}"; do
+  t="${p%% *}"
+  picked "$t" || continue
+  my_turn || continue
+  if [[ "$MEMCHECK" == 1 ]]; then skip "$t: a test of the patch scripts, nothing for valgrind"; continue; fi
+  p="${p//\{mpv\}/$WORK/mpv}"; p="${p//\{ffmpeg\}/$WORK/ffmpeg}"
+  p="${p//\{src\}/$SRC}"; queue+=("${p//\{build\}/$BLD}")
 done
+in_lanes "$LANES" run_patch_test tell_patch_test "${queue[@]}"
 
 echo "$PASSED passed, ${#FAILED[@]} failed, $SKIPPED skipped"
 if (( ${#FAILED[@]} )); then

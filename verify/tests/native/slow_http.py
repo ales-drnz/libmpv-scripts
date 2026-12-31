@@ -8,6 +8,7 @@ Minimal HTTP file server with Range support and a byte rate limit, for the
 native tests that read a file over HTTP. Logs one line per GET to stderr.
 
 Usage: slow_http.py <dir> <port> <bytes per second> [cut] [option ...]
+On port 0 it takes a free one, and prints it once it listens.
 
 With cut, the first response that reaches byte offset cut of the file stops
 there and closes the connection, and a request to resume from cut gets 503
@@ -437,4 +438,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 if 'http11' in OPTS:
     H.protocol_version = 'HTTP/1.1'
-http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
+server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H)
+if not PORT:
+    print(server.server_port, flush=True)
+server.serve_forever()
