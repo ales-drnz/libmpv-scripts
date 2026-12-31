@@ -327,36 +327,42 @@ jobs:
           - name: memcheck 1/6
             env: MEMCHECK=1
             shard: 1/6
+            lanes: 2
             logs: memcheck-1
             extra: valgrind libc6-dbg
             timeout: 50
           - name: memcheck 2/6
             env: MEMCHECK=1
             shard: 2/6
+            lanes: 2
             logs: memcheck-2
             extra: valgrind libc6-dbg
             timeout: 50
           - name: memcheck 3/6
             env: MEMCHECK=1
             shard: 3/6
+            lanes: 2
             logs: memcheck-3
             extra: valgrind libc6-dbg
             timeout: 50
           - name: memcheck 4/6
             env: MEMCHECK=1
             shard: 4/6
+            lanes: 2
             logs: memcheck-4
             extra: valgrind libc6-dbg
             timeout: 50
           - name: memcheck 5/6
             env: MEMCHECK=1
             shard: 5/6
+            lanes: 2
             logs: memcheck-5
             extra: valgrind libc6-dbg
             timeout: 50
           - name: memcheck 6/6
             env: MEMCHECK=1
             shard: 6/6
+            lanes: 2
             logs: memcheck-6
             extra: valgrind libc6-dbg
             timeout: 50
