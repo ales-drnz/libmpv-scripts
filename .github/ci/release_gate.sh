@@ -72,9 +72,11 @@ waits() { echo "$*" >&2; running=1; }
 # answer, which release.sh of the kit reads.
 counted=()
 verdict() {
-  local what="$1" of="$2" run="$3" line state at url head note=''
-  line="$(gh api "repos/$of/actions/runs/$run" --jq '"\(.conclusion // .status) \(.created_at) \(.head_sha)"')"
-  read -r state at head <<<"$line"
+  local what="$1" of="$2" run="$3" line state at age url head note=''
+  # The age in seconds comes from jq: date -d is GNU's alone.
+  line="$(gh api "repos/$of/actions/runs/$run" \
+    --jq '"\(.conclusion // .status) \(.created_at) \(now - (.created_at | fromdateiso8601) | floor) \(.head_sha)"')"
+  read -r state at age head <<<"$line"
   url="https://github.com/$of/actions/runs/$run"
   counted+=("$of $run")
   [[ "${4:-}" ]] && head="$4"
@@ -84,7 +86,7 @@ verdict() {
     queued | in_progress | waiting | pending | requested) waits "$what still runs ($state): $url"; return ;;
     *) lacks "$what is not green ($state): $url"; return ;;
   esac
-  if (( $(date -d "$at" +%s) < $(date +%s) - max_days * 86400 )); then
+  if ((age > max_days * 86400)); then
     lacks "$what is of ${at%T*}, more than $max_days days ago: run it again. $url"
     return
   fi
