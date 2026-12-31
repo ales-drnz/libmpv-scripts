@@ -103,6 +103,8 @@ source "$ROOT/scripts/shared/_helpers.sh"
 source "$ROOT/scripts/shared/_versions.sh"
 # shellcheck source=/dev/null
 source "$ROOT/scripts/shared/_audio_only.sh"
+# shellcheck source=native/lanes.sh
+source "$HERE/native/lanes.sh"
 # Only what the caller asked for is left out, not a local Settings override.
 DISABLED_PATCHES="$WANT_DISABLED"
 
@@ -253,7 +255,12 @@ report() {
   FAILED+=("$1")
 }
 
+# For openssl s_server alone, which starts while nothing else does: a port
+# that is free now may not be a moment later. Our own servers take port 0 and
+# say which one they got (served_port of native/lanes.sh).
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# A port that nobody listens on, nor gets by asking for a free one.
+CLOSED=1
 # wait_line <log> <text>: up to 20 s for a server to print it.
 wait_line() {
   local i
@@ -332,7 +339,7 @@ run_tls() {
 }
 
 run_open_errors() {
-  local t="$RUNS/open" port closed http srv hsrv m r
+  local t="$RUNS/open" port http srv hsrv m r
   compile open_errors_test -Wl,--wrap=connect \
     -I"$BLD" -I"$SRC" -I"$SRC/libavformat" || return
   mkdir -p "$t"
@@ -342,18 +349,17 @@ run_open_errors() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
     -subj /CN=other -keyout "$t/other_key.pem" -out "$t/other.pem" >> "$t/req.log" 2>&1 || {
     echo "FAIL open_errors_test: no test certificates"; FAILED+=("open_errors_test"); return; }
-  port="$(free_port)" closed="$(free_port)"
+  port="$(free_port)"
   openssl s_server -accept "127.0.0.1:$port" -cert "$t/cert.pem" -key "$t/key.pem" -www \
     > "$t/server.log" 2>&1 &
   srv=$!; echo "$srv" >> "$PIDS"
   wait_port "$port" || echo "openssl s_server did not start on port $port" >> "$t/server.log"
-  http="$(free_port)"
-  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$t" "$http" 10000000 s408=s408 s425=s425 \
-    2> "$t/http.log" &
+  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$t" 0 10000000 s408=s408 s425=s425 \
+    > "$t/http.port" 2> "$t/http.log" &
   hsrv=$!; echo "$hsrv" >> "$PIDS"
-  wait_port "$http" || echo "slow_http.py did not start on port $http" >> "$t/http.log"
+  http="$(served_port "$t/http.port" "$hsrv")" || echo "slow_http.py did not start" >> "$t/http.log"
   for m in "$@"; do
-    timeout 120 "$BIN/open_errors_test" "$m" "$port" "$closed" "$t/other.pem" "$t/cert.pem" "$http" \
+    timeout 120 "$BIN/open_errors_test" "$m" "$port" "$CLOSED" "$t/other.pem" "$t/cert.pem" "$http" \
       > "$RUNS/open_errors_test-$m.log" 2>&1; r=$?
     report "open_errors_test $m" "$r" "$RUNS/open_errors_test-$m.log"
   done
@@ -379,7 +385,7 @@ smb_mode() {
   case "$mode" in
     open) url="smb2://127.0.0.1:$port/SHARE/a@b.wav" ;;
     missing) url="smb2://u:p@127.0.0.1:$port/SHARE/missing.wav" ;;
-    refused) url="smb2://u:p@127.0.0.1:$(free_port)/SHARE/long.wav" ;;
+    refused) url="smb2://u:p@127.0.0.1:$CLOSED/SHARE/long.wav" ;;
     dir) url="smb2://u:p@127.0.0.1:$port/SHARE/" ;;
     sum) file="$SHARE/long.wav" ;;
     slow-open)
@@ -466,11 +472,10 @@ read_errors_mode() {
     dash-cut|dash-hold) opts=(cutfile=chunk3.m4s) ;;
     dash-outage) opts=(outagefrom=chunk3.m4s) ;;
   esac
-  port="$(free_port)"
-  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" "$port" 10000000 "${opts[@]}" \
-    2> "$log.http" &
+  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" 0 10000000 "${opts[@]}" \
+    > "$log.port" 2> "$log.http" &
   srv=$!; echo "$srv" >> "$PIDS"
-  wait_port "$port" || echo "slow_http.py did not start on port $port" >> "$log.http"
+  port="$(served_port "$log.port" "$srv")" || echo "slow_http.py did not start" >> "$log.http"
   timeout 120 "$BIN/read_errors_test" "$m" "$port" "$WORK/errors/data.bin" > "$log" 2>&1; r=$?
   kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
   # A live chunked stream is read with one request: no reconnect starts it
@@ -618,11 +623,10 @@ segment_gone_opts() {
 segment_gone_mode() {
   local log="$RUNS/segment_gone_test-$1.log" port srv r opts=()
   read -r -a opts <<< "$(segment_gone_opts "$1")"
-  port="$(free_port)"
-  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" "$port" 10000000 "${opts[@]}" \
-    2> "$log.http" &
+  python3 -I "$ROOT/verify/tests/native/slow_http.py" "$WORK/errors" 0 10000000 "${opts[@]}" \
+    > "$log.port" 2> "$log.http" &
   srv=$!; echo "$srv" >> "$PIDS"
-  wait_port "$port" || echo "slow_http.py did not start on port $port" >> "$log.http"
+  port="$(served_port "$log.port" "$srv")" || echo "slow_http.py did not start" >> "$log.http"
   timeout 120 "$BIN/segment_gone_test" "$1" "$port" > "$log" 2>&1; r=$?
   kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
   echo "$r" > "$log.rc"
@@ -689,10 +693,9 @@ run_seek() {
 # fetched ahead (custom-pb-multiple), or on one each (custom-io).
 hls_keepalive_mode() {
   local m="$1" log="$RUNS/hls_keepalive_test-$1.log" port srv r n conns
-  port="$(free_port)"
-  python3 -I "$HERE/keepalive_http.py" "$WORK/keepalive" "$port" 2> "$log.http" &
+  python3 -I "$HERE/keepalive_http.py" "$WORK/keepalive" 0 > "$log.port" 2> "$log.http" &
   srv=$!; echo "$srv" >> "$PIDS"
-  wait_port "$port" || echo "keepalive_http.py did not start on port $port" >> "$log.http"
+  port="$(served_port "$log.port" "$srv")" || echo "keepalive_http.py did not start" >> "$log.http"
   timeout 120 "$BIN/hls_keepalive_test" "$m" "$port" > "$log" 2>&1; r=$?
   kill "$srv" 2> /dev/null; wait "$srv" 2> /dev/null
   n="$(grep -c '^GET /seg[0-9]*\.ts ' "$log.http")"

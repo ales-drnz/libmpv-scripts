@@ -12,6 +12,7 @@ line per GET to stderr, with the number of its connection:
     GET <path> conn=<n>
 
 Usage: keepalive_http.py <dir> <port>
+On port 0 it takes a free one, and prints it once it listens.
 """
 import http.server
 import itertools
@@ -49,4 +50,7 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 
 
-http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
+server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H)
+if not PORT:
+    print(server.server_port, flush=True)
+server.serve_forever()
