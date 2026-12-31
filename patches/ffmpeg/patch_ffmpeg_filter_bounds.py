@@ -47,6 +47,17 @@ V3 adds one (libmpv-r34):
   - af_arnndn.c: the last block of a stream comes short, as above, and the
     filter read a whole block of it. The missing samples are silence.
 
+V4 adds two (libmpv-r38):
+
+  - af_biquads.c: a filter that starts with a frequency of 0, or above half
+    the sample rate, is bypassed and allocates nothing. The next command
+    cleared the bypass even when it left the frequency out of range, and
+    the next frame read a NULL cache. It now stays bypassed until its
+    values are valid, and then starts as a new filter does.
+  - af_dynaudnorm.c: a curve set by a command on a filter without one, and
+    that does not parse, left the text without its expression, and the next
+    frame evaluated NULL.
+
 Fixes of earlier versions of this patch that are upstream are no longer
 here. From FFmpeg 8.1.3: the range checks of af_aecho.c are written so
 that NaN fails them, and af_pan.c refuses an input channel id from
@@ -71,7 +82,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '_lib'))
 import anchor  # noqa: E402
 
 
-MARKER = 'MAK_FILTER_BOUNDS_V3'
+MARKER = 'MAK_FILTER_BOUNDS_V4'
 
 
 EDITS = {
@@ -190,7 +201,32 @@ EDITS = {
         '            !isfinite(width) || !isfinite(gain))\n'
         '            return AVERROR(EINVAL);\n',
     )],
+    'libavfilter/af_biquads.c': [(
+        '    s->bypass = (((w0 > M_PI || w0 <= 0.) && reset) || (s->width <= 0.)) && (s->filter_type != biquad);\n'
+        '    if (s->bypass) {\n'
+        '        av_log(ctx, AV_LOG_WARNING, "Invalid frequency and/or width!\\n");\n'
+        '        return 0;\n'
+        '    }\n',
+        '    /* ' + MARKER + ': a bypassed filter may have no cache yet. A\n'
+        '     * command leaves it bypassed while its values are out of range,\n'
+        '     * and prepares everything once they are not. */\n'
+        '    const int was_bypassed = s->bypass;\n'
+        '    s->bypass = (((w0 > M_PI || w0 <= 0.) && (reset || was_bypassed)) || (s->width <= 0.)) && (s->filter_type != biquad);\n'
+        '    if (s->bypass) {\n'
+        '        av_log(ctx, AV_LOG_WARNING, "Invalid frequency and/or width!\\n");\n'
+        '        return 0;\n'
+        '    }\n'
+        '    if (was_bypassed)\n'
+        '        reset = 1;\n',
+    )],
     'libavfilter/af_dynaudnorm.c': [(
+        '    if (s->expr_str) {\n'
+        '        double var_values[VAR_VARS_NB];\n',
+        '    /* ' + MARKER + ': a command that does not parse leaves the\n'
+        '     * text without an expression. */\n'
+        '    if (s->expr) {\n'
+        '        double var_values[VAR_VARS_NB];\n',
+    ), (
         '    if (s->expr_str) {\n'
         '        ret = av_expr_parse(&s->expr, s->expr_str, var_names, NULL, NULL,\n'
         '                            NULL, NULL, 0, ctx);\n'

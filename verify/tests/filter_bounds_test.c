@@ -90,7 +90,18 @@ static const struct testcase cases[] = {
     {"arnndn-short-last-block", "graph", "[in]atrim=end_sample=95900,arnndn=m=arnndn.rnnn[out]", FINITE},
     // The delay line starts empty, not with what the memory held.
     {"vibrato-start", "vibrato", "", SILENT_START},
+    // A biquad filter that starts bypassed, for a frequency out of range,
+    // and takes commands: still out of range, valid, and with block_size.
+    {"equalizer-zero-frequency-command", "equalizer", "", CMDS_OK, "gain", {"1", "2", "3"}},
+    {"equalizer-high-frequency-command", "equalizer", "frequency=30000", CMDS_OK, "gain", {"1", "2"}},
+    {"lowpass-high-frequency-command", "lowpass", "frequency=30000", CMDS_OK, "mix", {"0.5", "0.6"}},
+    {"equalizer-frequency-recovers", "equalizer", "frequency=30000:gain=6", CMDS_OK, "frequency", {"31000", "1000"}},
+    {"equalizer-block-recovers", "equalizer", "frequency=30000:gain=6:b=512", CMDS_OK, "frequency", {"1000"}},
+    // The first curve of the filter, set by a command, does not parse.
+    {"dynaudnorm-first-curve-command", "dynaudnorm", "", CMD_REFUSED, "curve", {"("}},
     // Values that must keep working.
+    {"equalizer-valid-command", "equalizer", "frequency=1000", CMDS_OK, "gain", {"1", "2"}},
+    {"equalizer-leaves-range-command", "equalizer", "frequency=1000", CMD_REFUSED, "frequency", {"30000"}},
     {"compand-valid", "compand", "attacks=0.3|0.3:decays=0.8|0.8:points=-90/-90|-70/-70|-30/-9|0/-3", FINITE},
     {"aiir-valid", "aiir", "zeros=0.5+0i 0.5-0i:poles=0.2+0.1i 0.2-0.1i", FINITE},
     {"aeval-valid", "aeval", "exprs=val(0)*0.5|val(5)*0.5:c=same", FINITE},
