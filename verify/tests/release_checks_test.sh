@@ -82,6 +82,9 @@ follow "a red of the machine runs again" 0 "is red for the machine (redroid)" --
 expect "once" 1 "$(calls 'run rerun')"
 expect "and is in the register" "900 machine redroid" "$(cut -f1-3 "$dir/mak-release/reds.tsv" | tr '\t' ' ')"
 
+begin 'red("check-mpv-audio-kit.yml", MACHINE, "Compare Android 13", ["success"]); s["old_gh"] = True'
+follow "a gh that does not know the flag reads the log too" 0 "is red for the machine (redroid)" --ref wip/x
+
 begin 'red("check-mpv-audio-kit.yml", MACHINE, "Compare Android 13", ["failure", "failure"])'
 follow "a machine that always fails is no accident" 3 "failed 2 times for the machine (redroid)" --ref wip/x
 expect "after one more try" 1 "$(calls 'run rerun')"
@@ -102,6 +105,12 @@ begin 'red("ci.yml", "echo Android did not stay up in three starts\n##[error]exi
 follow "a line that is no error is nobody's word" 1 "is red" --ref wip/x
 begin 'red("ci.yml", "")'
 follow "a red without a log is ours" 1 "is red" --ref wip/x
+
+begin 'red("ci.yml", MACHINE); s["no_logs"] = "HTTP 404"'
+follow "a log that is not there is not an empty one" 1 "Its log could not be read (gh: HTTP 404)" --ref wip/x
+expect "and nothing is saved as its log" 0 "$(find "$dir/mak-release" -name 'red-*.log' | wc -l | tr -d ' ')"
+begin 'red("ci.yml", MACHINE); s["no_logs"] = "HTTP 502"'
+RELEASE_PATIENCE=0.2 follow "a log that does not come now is asked for again" 4 "the log of job 900: gh: HTTP 502" --ref wip/x
 
 begin 'red("ci.yml", ""); s["on_launch"]["ci.yml"] = ["cancelled"]; s["launch_jobs"]["ci.yml"][0].update(conclusion="cancelled", said="The job has exceeded the maximum execution time of 1h30m0s")'
 follow "a job that hung until its time limit is a red" 1 "--explain 900" --ref wip/x

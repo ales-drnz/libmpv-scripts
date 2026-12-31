@@ -96,11 +96,20 @@ def api(path):
 
 
 def log_of(repo, job):
-    """The log of a job, empty when there is none: a red without a log is
-    nobody's until it is read."""
-    done = subprocess.run(['gh', 'api', '--allow-escape-sequences', f'repos/{repo}/actions/jobs/{job}/logs'],
-                          text=True, capture_output=True, errors='replace')
-    return done.stdout if done.returncode == 0 else ''
+    """The log of a job, and what GitHub said when there is none to read: a
+    red without a log is nobody's until it is read."""
+    # The older gh, 2.92.0 for one, has no such flag, and leaves the escapes.
+    for flag in (['--allow-escape-sequences'], []):
+        done = subprocess.run(['gh', 'api', *flag, f'repos/{repo}/actions/jobs/{job}/logs'],
+                              text=True, capture_output=True, errors='replace')
+        if 'unknown flag' not in done.stderr:
+            break
+    if done.returncode == 0:
+        return done.stdout, ''
+    said = done.stderr.strip()
+    if not re.search(r'HTTP 4\d\d', said):
+        raise Down(f'the log of job {job}: {said}')
+    return '', said
 
 
 def classify(log):
@@ -265,19 +274,21 @@ class Release:
             if job['name'] == 'Summary' and len(red) > 1:
                 register(job['id'], 'machine', 'red for the other jobs of its run', where)
                 continue
-            log = log_of(repo, job['id'])
+            log, unread = log_of(repo, job['id'])
             cause = classify(log)
             if cause:
                 register(job['id'], 'machine', cause, where)
                 say(f"{name}: {job['name']} is red for the machine ({cause})")
                 continue
             kept = self.dir / f"red-{job['id']}.log"
-            kept.write_text(log)
+            if not unread:
+                kept.write_text(log)
             said = re.findall(r'##\[error\].*|FAIL .*|.*\[E\].*', log)[:8]
             leave(1, '\n'.join([
                 f"{name}: {job['name']} is red, https://github.com/{repo}/actions/runs/{run}/job/{job['id']}",
                 *(f'  {line}' for line in said),
-                f'Its log is {kept}. The other runs go on. Once it is understood:',
+                f'Its log could not be read ({unread}).' if unread else f'Its log is {kept}.',
+                'The other runs go on. Once it is understood:',
                 f"  .github/ci/release_checks.py --explain {job['id']} \"<why>\""]))
         return red
 

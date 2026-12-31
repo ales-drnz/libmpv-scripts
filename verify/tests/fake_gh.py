@@ -14,6 +14,8 @@ The state holds:
   jobs       [{id, run, name, conclusion, run_attempt, log, said}]: said is
              the annotation of the job
   no_jobs    [run]: the list of its jobs does not come
+  no_logs    'HTTP 404' or 'HTTP 502': no log comes, with that answer
+  old_gh     true for a gh without --allow-escape-sequences, as 2.92.0
   on_launch  {workflow: [conclusion, ...]}: what each run started by hand
              comes to, null for one that never ends
   on_rerun   {'*': [{job: conclusion}, ...]}: what each new attempt gives
@@ -98,6 +100,8 @@ def answer(url):
         return {'id': job['id'], 'name': job['name'], 'conclusion': job['conclusion'],
                 'run_id': job['run'], 'run_attempt': job['run_attempt']}
     if m := re.fullmatch(r'actions/jobs/(\d+)/logs', rest):
+        if state.get('no_logs'):
+            fail(f"gh: {state['no_logs']}")
         return next(j.get('log', '') for j in state['jobs'] if j['id'] == int(m[1]))
     if m := re.fullmatch(r'git/trees/(\w+)', rest):
         tree = state['trees'].get(m[1]) or fail('gh: Not Found (HTTP 404)')
@@ -126,6 +130,8 @@ def option(name, default=None):
 
 if state.get('down'):
     fail('error connecting to api.github.com')
+if state.get('old_gh') and '--allow-escape-sequences' in args:
+    fail('unknown flag: --allow-escape-sequences\n\nUsage:  gh api <endpoint> [flags]')
 if args[0] == 'api':
     url = next(a for i, a in enumerate(args[1:], 1)
                if not a.startswith('-') and args[i - 1] not in ('--jq', '-H'))
