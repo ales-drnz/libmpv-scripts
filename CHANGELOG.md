@@ -1,7 +1,7 @@
-## [0.7.0] - 30-12-2026
+## [0.7.0] - 31-12-2026
 
 **Added**
-- `mak-track-open` and the other commands of the reader work on what the player downloads, with exact samples: files on the network, HLS, DASH and streams that cannot seek. A stream is never asked for twice.
+- `mak-track-open` and the other commands of the reader give exact samples of what the player downloads, HLS, DASH and streams that cannot seek included.
 - The entry that comes next is read in the same way while it is opened ahead.
 - The command `mak-track-growth` tells how many samples can be read without waiting, and whether more come.
 
@@ -16,7 +16,7 @@
 - With `exact=no`, a read in an M4A joined from several files is in its place.
 - With `exact=yes`, a read in an MP4 with MP3, FLAC or ALAC whose times are a little off is in its place.
 - An M4A no longer starts 1024 samples late.
-- An HLS playlist of type `EVENT` that has no end yet starts at its first segment, where it started at the third from the end when it was opened ahead.
+- An HLS playlist of type `EVENT` that has no end yet starts at its first segment also when it is opened ahead.
 
 ## [0.6.1] - 28-12-2026
 
