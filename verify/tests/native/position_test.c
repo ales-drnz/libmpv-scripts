@@ -65,25 +65,26 @@ static void follow(mpv_handle *h, double a, double b, int turns)
     printf("     first read of a turn %.3f\n", first[0]);
 }
 
+// Where time-pos last moved to, and when.
+static double last = NAN, moved;
+
 // Follows time-pos for [secs]: how far it goes back, or past what the fastest
 // speed allows since it last moved (the player updates it every 0.05 s).
 static double jump(mpv_handle *h, double secs, double fastest)
 {
-    // Kept from one call to the next: the move before may be of the last one.
-    static double last = NAN, t;
     double t0 = mt_now(), worst = 0;
     if (isnan(last)) {
         last = pos(h);
-        t = t0;
+        moved = t0;
     }
     while (mt_now() - t0 < secs) {
         usleep(3000);
         double p = pos(h), now = mt_now();
         if (p == last)
             continue;
-        worst = fmax(worst, fmax(last - p, p - last - (now - t) * fastest));
+        worst = fmax(worst, fmax(last - p, p - last - (now - moved) * fastest));
         last = p;
-        t = now;
+        moved = now;
     }
     return worst;
 }
@@ -147,9 +148,10 @@ int main(int argc, char **argv)
         }
         far = fmax(far, jump(h, 1, 2));
         mt_check(!paced || far < 0.06, "dragged to 2 it jumps by %.3f s", far);
-        double from = pos(h), t0 = mt_now();
-        jump(h, 1, 2);
-        double pace = (pos(h) - from) / (mt_now() - t0);
+        // From a move to a move, not from the middle of a step.
+        double from = last, t0 = moved;
+        jump(h, 3, 2);
+        double pace = (last - from) / (moved - t0);
         mt_check(!paced || fabs(pace - 2) < 0.1, "then it goes at %.2f", pace);
     } else if (IS("abloop")) {
         mpv_set_property_string(h, "ab-loop-a", "1");
