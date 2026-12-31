@@ -97,7 +97,7 @@ static int mak_segment_retry(int hold, int err)
     return !hold || mak_segment_held(err, 1) != MAK_SEGMENT_REFUSED;
 }
 
-/* Whether what opened in place of a segment is a web page, of a login or of a
+/* Whether what opened in place of a segment or a playlist is a web page, of a login or of a
  * captive portal: the type and the text both say so, since some servers call
  * good audio text/html. The text stays to be read. */
 static int mak_segment_page(AVIOContext *pb)
@@ -172,11 +172,12 @@ static int mak_ask_again(int *asked, AVIOInterruptCB *cb)
     return 0;
 }
 
-/* The list itself failed to load again with *err, asked for *asked times
- * before. It is a file, and has the code of one that is gone, for any refusal;
- * nothing in it can be skipped. Returns 1 to ask again, 0 to end with *err. */
-static int mak_list_failed(void *log, MAKSegments *m, int *asked, int *err,
-                           AVIOInterruptCB *cb)
+/* What the segments cannot do without failed to open with *err, asked for
+ * *asked times before: the list as it loads again, the init section of a live
+ * one. Any refusal has the code of a file that is gone, since there is nothing
+ * to skip. Returns 1 to ask again, 0 to end with *err. */
+static int mak_needed_failed(void *log, const char *what, MAKSegments *m, int *asked,
+                             int *err, AVIOInterruptCB *cb)
 {
     int again;
 
@@ -190,8 +191,8 @@ static int mak_list_failed(void *log, MAKSegments *m, int *asked, int *err,
         *err = AVERROR_EXIT;
         return 0;
     }
-    av_log(log, AV_LOG_WARNING, "The list is refused, the source is gone: %s\n",
-           av_err2str(*err));
+    av_log(log, AV_LOG_WARNING, "The %s is refused, the source is gone: %s\n",
+           what, av_err2str(*err));
     m->error = *err = AVERROR_HTTP_NOT_FOUND;
     m->told  = 0;
     return 0;

@@ -116,6 +116,7 @@
 #               under way; event.b.m3u8 all of them, and its end
 #   dyn.mpd     the first three fragments of d.mpd in a dynamic manifest;
 #               dyn.b.mpd all of them (it stays open)
+#   livef.m3u8  40 s of the same as HLS in fragmented MP4, for a live playlist
 #
 # Usage: bash verify/tests/native/fixtures.sh <dir>
 
@@ -461,6 +462,9 @@ d="$D/readerror"; mkdir -p "$d"
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
 [[ -f "$d/d.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
   -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' d.mpd)
+[[ -f "$d/livef.m3u8" ]] || ff -stream_loop 9 -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 \
+  -hls_playlist_type vod -hls_segment_type fmp4 -hls_fmp4_init_filename linit.mp4 \
+  -hls_segment_filename "$d/lf%d.m4s" "$d/livef.m3u8"
 [[ -f "$d/event.b.m3u8" ]] || {
   sed 's/PLAYLIST-TYPE:VOD/PLAYLIST-TYPE:EVENT/' "$d/hls.m3u8" > "$d/event.b.m3u8"
   sed '/^seg2/q' "$d/event.b.m3u8" > "$d/event.m3u8"

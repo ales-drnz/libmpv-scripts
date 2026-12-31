@@ -304,6 +304,9 @@ CASES=(
   "lib source_gone_test readerror 2000000 list"
   "lib source_gone_test readerror 2000000::restarted,deny=404:event.m3u8,denyafter=1 growing"
   "lib source_gone_test readerror 2000000::restarted,deny=503:event.m3u8,denyafter=1 growing503"
+  "lib source_gone_test readerror 2000000::restarted,deny=page:event.m3u8,denyafter=1 growingpage"
+  "lib source_gone_test readerror 2000000::restarted,deny=page:dyn.mpd,denyafter=3 growingpagedash"
+  "lib source_gone_test readerror 2000000::live=livef.m3u8,deny=404:linit.mp4,denyafter=3 liveinit"
   "lib source_gone_test readerror 2000000::restarted,deny=404:dyn.mpd,denyafter=3 growingdash"
   "lib source_gone_test readerror 2000000:311000:refuse=401 login loginurl"
   "lib source_gone_test readerror 2000000:311000:refuse=410 file410"
@@ -329,7 +332,7 @@ fi
 PATCHED=(
   # A refused segment or list: patch_ffmpeg_segment_skips.py and
   # patch_ffmpeg_open_errors.py.
-  "source_gone_test once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 login loginurl file410 +manifest +manifestdash +list +backfile"
+  "source_gone_test once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
   # alimiter gives what it holds without latency=1:
   # patch_ffmpeg_alimiter_drain.py.
   "af_switch_test off"

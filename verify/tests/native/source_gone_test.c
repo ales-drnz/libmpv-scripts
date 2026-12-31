@@ -47,6 +47,9 @@
 //   growing503 the same when the server only fails: held, server. What was in
 //             the list at the open is not the whole file, so its last second
 //             is no end.
+//   growingpage the same with a web page in its place: held, blocked.
+//   liveinit  the init section of a live list, refused: held, gone, no skip,
+//             and it plays on once that is back.
 //   login, loginurl  n.flac cut, then 401 to every resume, without and with
 //             a user and password in the URL: held, demuxer-read-cause
 //             blocked, not the network.
@@ -199,7 +202,8 @@ int main(int argc, char **argv)
         *suffix = 0;
 #define M(name) (!strcmp(mode, name))
     const char *file = M("login") || M("loginurl") || M("file410") || M("backfile") ? "n.flac"
-                     : M("growing") || M("growing503") ? (dash ? "dyn.mpd" : "event.m3u8")
+                     : M("liveinit") ? "livef.m3u8"
+                     : !strncmp(mode, "growing", 7) ? (dash ? "dyn.mpd" : "event.m3u8")
                      : dash ? "d.mpd" : "hls.m3u8";
     // The refused segment (the third one), and the first one.
     const char *seg = dash ? "chunk3.m4s" : "seg2.ts", *first = dash ? "chunk1.m4s" : "seg0.ts";
@@ -343,8 +347,17 @@ int main(int argc, char **argv)
         mt_check(s.end[0].reason == MPV_END_FILE_REASON_ERROR && s.end[0].mak_open_cause == 2,
                  "END_FILE error, the content (%d)", s.end[0].mak_open_cause);
         mt_check(asked(file) == 1, "asked for once (%d)", asked(file));
-    } else if (M("growing") || M("growing503")) {
-        check_held(M("growing") ? "gone" : "server");
+    } else if (M("liveinit")) {
+        double at = -1, then = -1;
+        check_held("gone");
+        mt_double(h, "time-pos", &at);
+        mt_check(again("demuxer-read-skip") < 0, "no skip for an init section");
+        get("/up");
+        mt_check(again("demuxer-read-retry") >= 0, "the retry is accepted");
+        mt_wait_until(20, mt_double(h, "time-pos", &then) >= 0 && then > at + 2, pump(20));
+        mt_check(then > at + 2 && !s.ends, "it plays on (%.3f, then %.3f)", at, then);
+    } else if (!strncmp(mode, "growing", 7)) {
+        check_held(M("growing") ? "gone" : M("growingpage") ? "blocked" : "server");
         double at = -1, then = -1;
         // A dynamic manifest is asked for before each fragment.
         double listed = dash ? 0.8 : 2.8;

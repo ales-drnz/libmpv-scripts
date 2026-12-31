@@ -93,7 +93,7 @@ with Content-Length 0 (a download cut short for good). The options:
                   denytimes=<n> only the first n requests for each, with
                   denyafter=<n> only the ones after the first n, with denyup
                   only once /up was asked for (a server that comes back
-                  without the session)
+                  without the session). The code page is that of page=
   http11          the connections are kept open (HTTP/1.1)
 
   key             a file is served to a request whose header X-Key is its
@@ -141,6 +141,12 @@ TYPES = {'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.opus': 'audio/ogg', '.m3
 cut_done = False
 outage_over = False
 class H(http.server.BaseHTTPRequestHandler):
+    def send_page(self):
+        body = b'<!DOCTYPE html><html><body>Sign in to the network</body></html>\n'
+        sys.stderr.write(f'GET {self.path} page\n')
+        self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body))); self.end_headers()
+        self.wfile.write(body)
     def do_GET(self):
         global cut_done, outage_over, live_start, refuse_once
         name = os.path.basename(self.path)
@@ -168,6 +174,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         if DENY and ('denyup' in OPTS) == outage_over and re.fullmatch(DENY[2], name) and \
                 int(OPTS.get('denyafter', 0)) < counts[name] <= int(OPTS.get('denytimes', 1 << 30)):
+            if DENY[0] == 'page':
+                self.send_page()
+                return
             sys.stderr.write(f'GET {self.path} {DENY[0]}\n')
             self.send_response(int(DENY[0])); self.send_header('Content-Length', '0'); self.end_headers()
             return
@@ -211,11 +220,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Length', '0'); self.end_headers()
             return
         if name == OPTS.get('page'):
-            body = b'<!DOCTYPE html><html><body>Sign in to the network</body></html>\n'
-            sys.stderr.write(f'GET {self.path} page\n')
-            self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.send_header('Content-Length', str(len(body))); self.end_headers()
-            self.wfile.write(body)
+            self.send_page()
             return
         p = os.path.join(ROOT, name)
         if 'restarted' in OPTS and name in asked and os.path.isfile('.b'.join(os.path.splitext(p))):

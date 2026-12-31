@@ -110,7 +110,12 @@ chose so, or when it was never there. Nothing here holds with the option off.
     there, as at the end of the playlist, and the DASH demuxer read on from the
     manifest it had, or asked for it 100 times and ended. The exported option
     mak_growing of HLS says that the duration at the open is not the one of
-    the whole file.
+    the whole file. The init section of a live list follows the same rule. A
+    web page in place of the list counts as a 403; a manifest that a server
+    calls text/html is still read.
+
+Left as upstream: the DASH demuxer does not see a dynamic manifest turn
+static. It asks for fragments past the end, about a hundred, and fails.
 
 The rule is one for both demuxers, in libavformat/mak_segments.h
 (segment_skips/mak_segments.h), which this patch adds.
@@ -296,6 +301,27 @@ HLS_RELOAD = '            if ((ret = parse_playlist(c, v->url, v, NULL)) < 0) {\
 
 HLS_RELOAD_NEW = '            if ((ret = mak_reload(v, c)) < 0) { /* ' + MARKER + ' */\n'
 
+# At the first line, where nothing of the playlist was replaced yet. The page is
+# left where it is, with its connection.
+HLS_PAGE = (
+    '    ff_get_chomp_line(in, line, sizeof(line));\n'
+    '    if (strcmp(line, "#EXTM3U")) {\n'
+)
+
+HLS_PAGE_NEW = (
+    '    /* ' + MARKER + ': a web page is no playlist. Blocked, as with a 403. */\n'
+    '    if (pls && c->mak_network_hold && mak_segment_page(in)) {\n'
+    '        if (in == c->playlist_pb) {\n'
+    '            c->playlist_pb = NULL;\n'
+    '            close_in = 1;\n'
+    '        }\n'
+    '        ret = AVERROR_HTTP_FORBIDDEN;\n'
+    '        goto fail;\n'
+    '    }\n'
+    '\n'
+    + HLS_PAGE
+)
+
 # The playlist too is asked for once more on a new connection.
 HLS_LIST_KEEPALIVE = (
     '        ret = open_url_keepalive(c->ctx, &c->playlist_pb, url, NULL);\n'
@@ -319,8 +345,7 @@ HLS_INIT_NEW = (
     '            goto restart;\n'
     '        ret = update_init_section(v, seg);\n'
     '        if (ret) {\n'
-    '            int again = mak_refused(v, c, &ret);\n'
-    '            if (again > 0)\n'
+    '            if (mak_init_refused(v, c, &ret) > 0)\n'
     '                goto restart;\n'
     '            mak_hold(v, c, &ret, 1); /* ' + MARKER + ' */\n'
     '            return ret;\n'
@@ -557,6 +582,29 @@ DASH_OPENED = '        v->n_open_failures = 0;\n'
 
 DASH_OPENED_NEW = DASH_OPENED + '        v->mak.asked = 0; /* ' + MARKER + ' */\n'
 
+# A manifest begins with the same character, and some servers call it text/html:
+# only one that does not parse is a page.
+DASH_PAGE = '    av_bprint_init(&buf, 0, INT_MAX); // xmlReadMemory uses integer bufsize\n'
+
+DASH_PAGE_NEW = (
+    '    /* ' + MARKER + ' */\n'
+    '    int mak_page = close_in && c->mak_network_hold && mak_segment_page(in);\n'
+    '\n'
+    + DASH_PAGE
+)
+
+DASH_PAGE_END = (
+    '    av_bprint_finalize(&buf, NULL);\n'
+    '    if (close_in) {\n'
+)
+
+DASH_PAGE_END_NEW = (
+    '    /* ' + MARKER + ': a web page is no manifest. Blocked, as with a 403. */\n'
+    '    if (ret == AVERROR_INVALIDDATA && mak_page)\n'
+    '        ret = AVERROR_HTTP_FORBIDDEN;\n'
+    + DASH_PAGE_END
+)
+
 DASH_CONTEXT = '} DASHContext;\n'
 
 DASH_CONTEXT_NEW = (
@@ -701,7 +749,7 @@ DASH_INIT = (
 DASH_INIT_NEW = (
     '        ret = update_init_section(v);\n'
     '        if (ret) {\n'
-    '            if (mak_refused(v, c, &ret) > 0) /* ' + MARKER + ' */\n'
+    '            if (mak_init_refused(v, c, &ret) > 0) /* ' + MARKER + ' */\n'
     '                goto restart;\n'
     '            mak_hold(v, c, &ret, 1); /* ' + MARKER + ' */\n'
     '            goto end;\n'
@@ -836,6 +884,7 @@ def apply(p):
         ('reload of a playlist failed', HLS_RELOAD, HLS_RELOAD_NEW),
         ('request for a playlist', HLS_LIST_KEEPALIVE, HLS_LIST_KEEPALIVE_NEW),
         ('start of read_data_continuous', HLS_READ_START, HLS_READ_START_NEW),
+        ('playlist opened', HLS_PAGE, HLS_PAGE_NEW),
         ('init section failed', HLS_INIT, HLS_INIT_NEW),
         ('segment opened', HLS_OPENED, HLS_OPENED_NEW),
         ('request on the open connection', HLS_KEEPALIVE, HLS_KEEPALIVE_NEW),
@@ -876,6 +925,8 @@ def apply(p):
         ('manifest of a list of fragments', DASH_REFRESH, DASH_REFRESH_NEW),
         ('manifest loaded again', DASH_CAN_REFRESH, DASH_CAN_REFRESH_NEW),
         ('start of read_data', DASH_READ_START, DASH_READ_START_NEW),
+        ('manifest opened', DASH_PAGE, DASH_PAGE_NEW),
+        ('manifest read', DASH_PAGE_END, DASH_PAGE_END_NEW),
         ('init section failed', DASH_INIT, DASH_INIT_NEW),
         ('recheck_discard_flags', DASH_RECHECK, DASH_RECHECK_NEW),
         ('dash_read_packet', DASH_READ_PACKET, errors + DASH_READ_PACKET),

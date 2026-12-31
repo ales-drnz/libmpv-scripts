@@ -69,6 +69,15 @@ static int mak_refused(struct playlist *v, HLSContext *c, int *err)
     return ret;
 }
 
+/* The same for its init section. */
+static int mak_init_refused(struct playlist *v, HLSContext *c, int *err)
+{
+    if (!c->mak_network_hold || !mak_live(v))
+        return mak_refused(v, c, err);
+    return mak_needed_failed(v->parent, "init section", &v->mak, &v->mak.asked, err,
+                             c->interrupt_callback);
+}
+
 /* Loads the playlist again. */
 static int mak_reload(struct playlist *v, HLSContext *c)
 {
@@ -77,7 +86,7 @@ static int mak_reload(struct playlist *v, HLSContext *c)
     do {
         ret = parse_playlist(c, v->url, v, NULL);
     } while (ret < 0 && c->mak_network_hold &&
-             mak_list_failed(v->parent, &v->mak, &asked, &ret, c->interrupt_callback));
+             mak_needed_failed(v->parent, "playlist", &v->mak, &asked, &ret, c->interrupt_callback));
     return ret;
 }
 

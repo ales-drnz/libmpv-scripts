@@ -114,7 +114,7 @@ CASES=(
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
-  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-last hls-first hls-firstskip hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-init hls-initgone hls-fmp4-skip hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-livelist hls-listgrown dash-again dash-gone dash-back dash-skip dash-next dash-last dash-first dash-firstskip dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503"
+  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-last hls-first hls-firstskip hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-init hls-initgone hls-fmp4-skip hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-listhtml hls-liveinit hls-livelist hls-listgrown dash-again dash-gone dash-back dash-skip dash-next dash-last dash-first dash-firstskip dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503 dash-listhtml dash-listlabel dash-liveinit"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -593,10 +593,15 @@ segment_gone_opts() {
     hls-listgone) echo 'deny=400:event\.m3u8 denyafter=1 http11' ;;
     hls-list503) echo 'deny=503:event\.m3u8 denyafter=1 http11' ;;
     hls-listback|hls-listskip) echo 'restarted deny=410:event\.m3u8 denyafter=1' ;;
+    hls-listhtml) echo 'restarted deny=page:event\.m3u8 denyafter=1 http11' ;;
+    hls-liveinit) echo 'live=livef.m3u8 deny=404:linit\.mp4 denyafter=3' ;;
     hls-livelist) echo 'live=live.m3u8 outageat=4 outagefor=4 outagecode=404 outageonly=.m3u8' ;;
     hls-listgrown) echo 'live=live.m3u8 event outageat=4 outagefor=4 outagecode=404 outageonly=.m3u8' ;;
     dash-list) echo 'restarted deny=404:dyn\.mpd denyafter=3 denytimes=5' ;;
     dash-list503) echo 'deny=503:dyn\.mpd denyafter=3' ;;
+    dash-listhtml) echo 'restarted deny=page:dyn\.mpd denyafter=3' ;;
+    dash-liveinit) echo 'deny=404:init\.m4s' ;;
+    dash-listlabel) echo 'restarted html=.*mpd' ;;
     dash-list*) echo 'restarted deny=404:dyn\.mpd denyafter=3' ;;
     *) echo "deny=404:$two" ;;
   esac

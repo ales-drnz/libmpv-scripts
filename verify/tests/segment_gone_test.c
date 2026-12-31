@@ -53,7 +53,12 @@
 //               as a segment, but with the code of a file that is gone (404),
 //               and with nothing to skip. -list refused twice, -listgone for
 //               good (over one connection), -listback until the client asks
-//               again, -listskip mak_may_skip set, -list503 no refusal
+//               again, -listskip mak_may_skip set, -list503 no refusal,
+//               -listhtml a web page in its place (the error of a 403), once
+//               the client asks again too; dash-listlabel a good manifest that
+//               the server calls text/html
+//   hls-liveinit  the init section of a live list, which its segments cannot
+//               do without: as the list; dash-liveinit the same at the open
 //   hls-livelist  the same with a live list, which goes on once it is back
 //   hls-listgrown an EVENT playlist that got longer than it was at the open:
 //               the seek that reads on from there is no seek past the end
@@ -127,6 +132,7 @@ static const struct mode {
     {"hls-listback", "event.m3u8", HOLD, "ru", 2, AVERROR_HTTP_NOT_FOUND, AVERROR_EOF, 0, 345, "event.m3u8", 10, 6},
     {"hls-listskip", "event.m3u8", HOLD, "s", 2, AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_NOT_FOUND, 0, 258, "event.m3u8", 9, 6},
     {"hls-list503", "event.m3u8", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 258, "event.m3u8", 2, 1},
+    {"hls-listhtml", "event.m3u8", HOLD, "ru", 2, AVERROR_HTTP_FORBIDDEN, AVERROR_EOF, 0, 345, "event.m3u8", 4, 1},
     {"dash-again", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "chunk3.m4s", 3, 1.5},
     {"dash-gone", "d.mpd", HOLD, "r", 2, GONE, GONE, 0, 86, "chunk3.m4s", 8, 5},
     {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
@@ -150,6 +156,9 @@ static const struct mode {
     {"dash-listgone", "dyn.mpd", HOLD, "", 1, AVERROR_HTTP_NOT_FOUND, AVERROR_HTTP_NOT_FOUND, 0, 86, "dyn.mpd", 11, 5},
     {"dash-listback", "dyn.mpd", HOLD | NO_END, "u", 1, AVERROR_HTTP_NOT_FOUND, AVERROR_EOF, 0, 170, "dyn.mpd", 13, 5},
     {"dash-list503", "dyn.mpd", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 86, "dyn.mpd", 5, 0},
+    {"dash-listhtml", "dyn.mpd", HOLD | NO_END, "u", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_EOF, 0, 170, "dyn.mpd", 7, 0},
+    {"dash-liveinit", "dyn.mpd", HOLD, "", 0, 0, AVERROR_HTTP_NOT_FOUND, -1, 0, "init.m4s", 4, 2.5},
+    {"dash-listlabel", "dyn.mpd", HOLD | NO_END, "", 0, 0, AVERROR_EOF, 0, 170, "dyn.mpd", 5, 0},
     {0},
 };
 
@@ -312,15 +321,15 @@ static void live(void)
     avformat_close_input(&fc);
 }
 
-// A live list refused for 4 s, from the fourth on: it stops there, and goes on
-// from where it was once the list is back.
-static void livelist(int seek)
+// A live list, or its init section, refused for a while: it stops there, and
+// goes on from where it was once that is back.
+static void livelist(const char *list, int seek)
 {
     AVFormatContext *fc = NULL;
     AVDictionary *opts = NULL;
     char url[128];
     int stops = 0, other = 0;
-    snprintf(url, sizeof url, "http://127.0.0.1:%s/live.m3u8", port);
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, list);
     av_dict_set(&opts, "mak_network_hold", "1", 0);
     int r = avformat_open_input(&fc, url, NULL, &opts);
     av_dict_free(&opts);
@@ -336,8 +345,10 @@ static void livelist(int seek)
                 after = at;
         } else {
             other += r != AVERROR_HTTP_NOT_FOUND;
-            if (!stops++)
+            if (!stops++) {
                 before = at;
+                ask("up");
+            }
             if (seek && avformat_seek_file(fc, -1, INT64_MIN, (before - 1) * 1000000, INT64_MAX, 0) < 0)
                 other++;
         }
@@ -364,9 +375,11 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "hls-live")) {
         live();
     } else if (!strcmp(argv[1], "hls-livelist")) {
-        livelist(0);
+        livelist("live.m3u8", 0);
     } else if (!strcmp(argv[1], "hls-listgrown")) {
-        livelist(1);
+        livelist("live.m3u8", 1);
+    } else if (!strcmp(argv[1], "hls-liveinit")) {
+        livelist("livef.m3u8", 0);
     } else if (!m->name) {
         fprintf(stderr, "no mode %s\n", argv[1]);
         return 2;

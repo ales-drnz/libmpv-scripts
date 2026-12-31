@@ -82,8 +82,9 @@ the player of mpv_audio_kit builds its recovery on them:
   the option `mak_network_hold` of the demuxer is on: `network-hold` sets
   it. A segment the server refuses is asked for four times in 2.5 s, then
   the reading ends before it (`AVERROR_MAK_SOURCE_GONE`). A playlist or a
-  manifest that is loaded again follows the same steps, and ends with the 404
-  of a file, since it has no segment to skip. The rule is one for
+  manifest that is loaded again, and the init section of a live list, follow
+  the same steps, and end with the 404 of a file, since there is nothing to
+  skip. The rule is one for
   both demuxers, in `segment_skips/mak_segments.h`. Off, the segment is
   skipped and counted, as upstream skips it;
 - `patch_ffmpeg_open_errors.py`: a refused certificate, a name that does
