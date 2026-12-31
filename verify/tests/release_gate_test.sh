@@ -77,6 +77,12 @@ def tried():
     """The round, with the files of its two platforms."""
     table(); on(A); cases(2, 'linux-x64'); cases(4, 'tizen-x86_64', C2='skip')
 run(77, SCRIPTS, 'build.yml', S, event='push')
+def libs(days):
+    """When the Build made its libraries."""
+    s['artifacts'] = [a for a in s['artifacts'] if a['name'] != 'libmpv-release']
+    s['artifacts'].append({'id': 7000, 'repo': SCRIPTS, 'run': 77, 'name': 'libmpv-release', 'created_at': ago(days), 'content': ''})
+libs(60)
+job(700, 77, 'Verify', 'success')
 run(78, SCRIPTS, 'checks.yml', S, event='push')
 exec(sys.argv[1])
 json.dump(s, open(sys.argv[2], 'w'))
@@ -134,7 +140,16 @@ gate "GitHub does not answer" 1 "error connecting" 'on(A); s["down"] = True'
 gate "the Build is red" 1 "Build 77 is not green (failure)" 'on(A); s["runs"][0]["conclusion"] = "failure"'
 gate "the Build still runs" 3 "Build 77 still runs (in_progress)" 'on(A); s["runs"][0].update(status="in_progress", conclusion=None)'
 gate "a Build of last month with checks of this week" 0 "Build 77: green" 'on(A); s["runs"][0]["created_at"] = ago(30)'
-gate "a red of the Build that a second attempt hid" 1 "Red before, not explained: Web, attempt 1 of https://github.com/ales-drnz/libmpv-scripts/actions/runs/77/job/907" 'on(A); s["runs"][0]["run_attempt"] = 2; job(907, 77, "Web"); job(908, 77, "Web", "success", attempt=2)'
+gate "a Build whose verification was skipped" 1 "Verify of Build 77 is not green (skipped)" 'on(A); s["jobs"][0]["conclusion"] = "skipped"'
+gate "a Build without a verification" 1 "Verify of Build 77 is not green (missing)" 'on(A); s["jobs"] = []'
+gate "a verification that still runs, with every check green" 3 "Build 77 still runs (in_progress)" 'on(A); s["runs"][0].update(status="in_progress", conclusion=None); s["jobs"][0]["conclusion"] = None'
+gate "a verification that is red, with every check green" 1 "Build 77 is not green (failure)" 'on(A); s["runs"][0]["conclusion"] = s["jobs"][0]["conclusion"] = "failure"'
+gate "a check older than the libraries, made again since" 1 "Complete check of Build 77 on the kit at aaaaaaaa started before the libraries of Build 77" 'on(A); drop(1); check(1, A, days=2); libs(1)'
+gate "a CI older than the libraries" 1 "Complete CI of the kit on Build 77 started before the libraries of Build 77" 'on(A); drop(2); ci(2, A, days=2); libs(1)'
+gate "tvOS older than the libraries" 1 "tvos.yml of the kit at aaaaaaaa on Build 77 started before the libraries of Build 77" 'on(A); drop(3); system(3, "tvos", A, days=2); libs(1)'
+gate "Checks older than the libraries, which it does not use" 0 "Checks at eeeeeeee: green" 'on(A); drop(78); run(78, SCRIPTS, "checks.yml", S, days=2, event="push"); libs(1)'
+gate "a Build without its libraries" 1 "Build 77 has no libmpv-release" 'on(A); drop(77); run(77, SCRIPTS, "build.yml", S, event="push")'
+gate "a red of the Build that a second attempt hid" 1 "Red before, not explained: Web, attempt 1 of https://github.com/ales-drnz/libmpv-scripts/actions/runs/77/job/907" 'on(A); s["runs"][0]["run_attempt"] = 2; job(907, 77, "Web"); job(908, 77, "Web", "success", attempt=2); job(701, 77, "Verify", "success", attempt=2)'
 gate "a red job of the Build that does not fail it" 1 "not explained: Web (Firefox)" 'on(A); job(909, 77, "Web (Firefox)")'
 
 # ── The complete check ──

@@ -3,7 +3,10 @@
 # Build and that commit of mpv_audio_kit may be published together. They may
 # when:
 #
-#   - the Build is green, its verification included;
+#   - the Build is green, its Verify job by name: the checks may start before
+#     it ends;
+#   - every run on the libraries of the Build started after they were made: a
+#     Build that runs again as a whole makes others under the same number;
 #   - the newest complete run of Check mpv_audio_kit on that Build is green:
 #     the kit's tests on macOS and Windows, the app builds, the iOS
 #     simulator and the Android emulators, on a Build started by a push to
@@ -113,7 +116,26 @@ line="$(gh api "repos/$repo/actions/runs/$build" --jq '"\(.conclusion // .status
 read -r state source_sha <<<"$line"
 counted+=("$repo $build")
 url="https://github.com/$repo/actions/runs/$build"
-! over "Build $build" "$state" "$url" || echo "Build $build: green, $url"
+if over "Build $build" "$state" "$url"; then
+  verified="$(gh api "repos/$repo/actions/runs/$build/jobs?filter=latest&per_page=100" \
+    --jq '[.jobs[] | select(.name == "Verify") | .conclusion] | last // "missing"')"
+  if [[ "$verified" == success ]]; then
+    echo "Build $build: green, $url"
+  else
+    lacks "Verify of Build $build is not green ($verified): $url"
+  fi
+fi
+libs_at="$(gh api "repos/$repo/actions/runs/$build/artifacts?name=libmpv-release&per_page=100" \
+  --jq '[.artifacts[] | select(.name == "libmpv-release" and (.expired | not)) | .created_at] | max // empty')"
+[[ -n "$libs_at" ]] || lacks "Build $build has no libmpv-release: $url"
+
+# on_libs <what> <repository> <run id>: refuses a run on older libraries.
+on_libs() {
+  local made
+  made="$(gh api "repos/$2/actions/runs/$3" --jq .created_at)"
+  [[ ! "$made" < "$libs_at" ]] ||
+    lacks "$1 started before the libraries of Build $build were made ($libs_at): run it again. https://github.com/$2/actions/runs/$3"
+}
 
 content="$(kit_content "$kit")"
 same() { [[ "$1" == "$kit" || "$(kit_content "$1")" == "$content" ]]; }
@@ -163,6 +185,7 @@ else
     lacks "$check ran on Flutter $found_flutter, and the kit pins $flutter: run it without the flutter input. https://github.com/$repo/actions/runs/$found"
   else
     verdict "$check" "$repo" "$found" "$found_kit"
+    on_libs "$check" "$repo" "$found"
   fi
 fi
 
@@ -192,8 +215,12 @@ else
 fi
 if [[ ${#complete[@]} -eq 0 ]]; then
   lacks "No complete CI of the kit on the content of ${kit:0:8} with the libraries of Build $build: gh workflow run ci.yml -R $kit_repo --ref <branch at that commit> -f libmpv_scripts_run=$build"
-elif [[ "${complete[0]}" != "$own" ]]; then
-  verdict "Complete CI of the kit on Build $build" "$kit_repo" "${complete[0]}"
+else
+  what="Complete CI of the kit on Build $build"
+  on_libs "$what" "$kit_repo" "${complete[0]}"
+fi
+if [[ ${#complete[@]} -gt 0 && "${complete[0]}" != "$own" ]]; then
+  verdict "$what" "$kit_repo" "${complete[0]}"
   if [[ -n "$own" ]]; then
     here="$(lock_of "$own")" there="$(lock_of "${complete[0]}")"
     [[ -n "$here" && "$here" == "$there" ]] ||
@@ -215,7 +242,9 @@ for workflow in tvos tizen-emulator webos-headless ohos-emulator; do
   if [[ -z "$first" ]]; then
     lacks "$workflow.yml of the kit never ran at ${kit:0:8} on Build $build: gh workflow run $workflow.yml -R $kit_repo --ref <branch at that commit> -f libmpv_scripts_run=$build"
   else
-    verdict "$workflow.yml of the kit at ${kit:0:8} on Build $build" "$kit_repo" "$first"
+    what="$workflow.yml of the kit at ${kit:0:8} on Build $build"
+    verdict "$what" "$kit_repo" "$first"
+    on_libs "$what" "$kit_repo" "$first"
   fi
 done
 
