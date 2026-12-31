@@ -156,8 +156,10 @@ class Server:
     def pactl(self, *arguments, check=True):
         run = subprocess.run(["pactl", *arguments], env=self.env, text=True,
                              capture_output=True, timeout=10)
-        if check and run.returncode:
-            raise Failed(f"pactl {' '.join(arguments)}: {run.stderr.strip()}")
+        if run.returncode:
+            if check:
+                raise Failed(f"pactl {' '.join(arguments)}: {run.stderr.strip()}")
+            return None
         return run.stdout.strip()
 
     def sink(self, name, default=False):
@@ -167,7 +169,9 @@ class Server:
         return sink
 
     def default(self, sink):
-        self.pactl("set-default-sink", sink.name)
+        # WirePlumber keeps the default, and can start after the server answers.
+        self._wait(lambda: self.pactl("set-default-sink", sink.name, check=False)
+                   is not None, "the default sink")
 
     def unplug(self, sink):
         self.pactl("unload-module", sink.module)
