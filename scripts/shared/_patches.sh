@@ -65,6 +65,11 @@ apply_ffmpeg_patches() {
   # without one instead of asserting. Defect fix, not user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_hls_keepalive.py" "$ffmpeg_dir"
 
+  # A seek in an HLS stream of MPEG-TS with AAC goes to its target instead of
+  # the start of the segment, and the packets after it have their timestamps.
+  # Defect fix, not user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_hls_seek.py" "$ffmpeg_dir"
+
   # libsmb2 patch (toggleable): copies libavformat/libsmb2.c and edits
   # configure, Makefile and protocols.c. Idempotent, and every platform
   # extracts a fresh FFmpeg tree, so it runs on every build. When the user

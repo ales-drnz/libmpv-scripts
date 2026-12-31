@@ -2,9 +2,10 @@
 // All rights reserved.
 // Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
-// The seeks of an MP3 and a FLAC (patch_ffmpeg_quick_seek.py), and the
-// length of an MP3 with tags at its end (patch_ffmpeg_mp3_tail_tags.py), on the
-// patched FFmpeg of network_test.sh and the files of seek_fixtures.py. The
+// The seeks of an MP3 and a FLAC (patch_ffmpeg_quick_seek.py) and of an HLS
+// stream (patch_ffmpeg_hls_seek.py), and the length of an MP3 with tags at its
+// end (patch_ffmpeg_mp3_tail_tags.py), on the patched FFmpeg of
+// network_test.sh and the files of seek_fixtures.py. The
 // packets of the whole file, read from its start, say which timestamp each
 // place has. Then every target gets a demuxer of its own, as a seek right
 // after the open: the first packets after it must be those of the whole
@@ -19,6 +20,9 @@
 //   place    a file damaged in the middle: after the damage a packet has the
 //            timestamp of its place in the track, not of its count.
 //   counted  the same file with mak_frame_seek off: as same.
+//   list     an HLS playlist: the first packet after a seek is the one at
+//            the target, and it and the next ones have the timestamps and
+//            the data they have in the whole stream.
 // Usage: seek_test <mode> <file>
 
 #include <inttypes.h>
@@ -98,6 +102,39 @@ static int by_pos(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+// The mode list, on one demuxer: a seek of the player keeps it too.
+static int seek_list(const char *path)
+{
+    AVFormatContext *fmt = NULL;
+    AVPacket *pkt = av_packet_alloc();
+    struct packet whole[2048], p;
+    int count = 0, fails = 0;
+    if (avformat_open_input(&fmt, path, NULL, NULL) < 0 || avformat_find_stream_info(fmt, NULL) < 0 ||
+        av_seek_frame(fmt, 0, fmt->streams[0]->start_time, AVSEEK_FLAG_BACKWARD) < 0) {
+        printf("RESULT FAIL: %s does not open\n", path);
+        return 1;
+    }
+    while (count < 2048 && next_packet(fmt, pkt, &p))
+        whole[count++] = p;
+    for (int t = 0; t < count; t += 3) {
+        // Just after the packet before, and right at this one.
+        int64_t ts = t % 2 ? whole[t - 1].pts + 1 : whole[t].pts;
+        int ret = av_seek_frame(fmt, 0, ts, AVSEEK_FLAG_BACKWARD), n = t;
+        while (ret >= 0 && n < count && n < t + 20 && next_packet(fmt, pkt, &p) && p.pts == whole[n].pts &&
+               p.sum == whole[n].sum)
+            n++;
+        if (n < count && n < t + 20) {
+            printf("FAIL the seek to packet %d: pts %"PRId64" in place of %"PRId64" after %d\n", t, p.pts,
+                   whole[n].pts, n - t);
+            fails++;
+        }
+    }
+    printf("RESULT %s: %d packets, %d failures\n", fails || count < 100 ? "FAIL" : "PASS", count, fails);
+    avformat_close_input(&fmt);
+    av_packet_free(&pkt);
+    return fails || count < 100;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3)
@@ -106,6 +143,8 @@ int main(int argc, char **argv)
     int tail = !strcmp(mode, "tail");
     int quick = tail || !strcmp(mode, "quick"), place = !strcmp(mode, "place");
     av_log_set_level(AV_LOG_QUIET);
+    if (!strcmp(mode, "list"))
+        return seek_list(argv[2]);
 
     struct source src = {0};
     AVPacket *pkt = av_packet_alloc();

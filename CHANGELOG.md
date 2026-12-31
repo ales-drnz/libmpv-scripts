@@ -20,6 +20,7 @@
 - An MP3 with a large tag at its end no longer shows a longer duration.
 - With `network-hold`, an HLS stream of type `EVENT` no longer ends when the server stops answering near the end of what it had listed at the start.
 - An HLS stream whose segments are refused no longer fills the playlist with its segments.
+- A seek in an HLS stream of MPEG-TS with AAC goes to its target instead of the start of the segment.
 - A web page that a server sends in place of a segment, a playlist or a manifest no longer ends the track in silence: the entry waits, as with a 403.
 - A 401 while a file is read again is reported as `blocked`, and the login in the URL is sent.
 - A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.

@@ -11,8 +11,8 @@
 # http and libsmb2 protocols, the aac, wav, hls, mpegts, dash (libxml2), mov, mp3
 # and flac demuxers, the aac and flac decoders and alimiter, with patch_ffmpeg_libsmb2.py,
 # patch_ffmpeg_embed_cacert.py, patch_ffmpeg_advanced_editlist.py,
-# patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py and
-# patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py,
+# patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py,
+# patch_ffmpeg_hls_seek.py, patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py,
 # patch_ffmpeg_open_errors.py and patch_ffmpeg_alimiter_drain.py applied.
 # native/run.sh links libmpv with it too (FFMPEG_PREFIX=<work dir>/ffprefix),
 # for the tests of the player that need these patches.
@@ -48,7 +48,9 @@
 #   - seek_test: a seek in an MP3 of constant bit rate and in a FLAC with a
 #     seek table reads little, and the packets after it have the timestamps
 #     of the whole file, in those and in the files of seek_fixtures.py that
-#     lie about themselves (patch_ffmpeg_quick_seek.py).
+#     lie about themselves (patch_ffmpeg_quick_seek.py), and a seek in an
+#     HLS stream of MPEG-TS or fMP4 starts at the target
+#     (patch_ffmpeg_hls_seek.py).
 # A mode passes when its process exits 0: it printed RESULT PASS and
 # AddressSanitizer and LeakSanitizer found nothing. open-hang and pause-read
 # wait about 35 s each and run in the background meanwhile. The logs stay
@@ -110,7 +112,7 @@ CASES=(
   "tls_roots_test verify"
   "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
-  "seek_test cbr.mp3=quick cbr_48000.mp3=quick cbr_22050.mp3=quick id3.mp3=quick ape.mp3=tail ape_id3v1.mp3=tail ape_vbr.mp3=length cut.mp3 vbr.mp3 no_info.mp3 false_info.mp3 false_info_other.mp3 concat_same.mp3 concat_other.mp3 concat_short.mp3 junk.mp3 free.mp3 damaged.mp3=place damaged.mp3=counted table.flac=quick table_placeholders.flac=quick table_cut.flac no_table.flac table_samples.flac table_places.flac table_order.flac table_start.flac table_empty.flac"
+  "seek_test cbr.mp3=quick cbr_48000.mp3=quick cbr_22050.mp3=quick id3.mp3=quick ape.mp3=tail ape_id3v1.mp3=tail ape_vbr.mp3=length cut.mp3 vbr.mp3 no_info.mp3 false_info.mp3 false_info_other.mp3 concat_same.mp3 concat_other.mp3 concat_short.mp3 junk.mp3 free.mp3 damaged.mp3=place damaged.mp3=counted table.flac=quick table_placeholders.flac=quick table_cut.flac no_table.flac table_samples.flac table_places.flac table_order.flac table_start.flac table_empty.flac hls.m3u8=list f.m3u8=list"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
@@ -203,6 +205,7 @@ fi
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_embed_cacert.py" "$SRC" &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_quick_seek.py" "$SRC" &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_mp3_tail_tags.py" "$SRC" &&
+  python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_hls_seek.py" "$SRC" &&
   if patch_on tls_extra_ca; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_tls_extra_ca.py" "$SRC"
   fi &&
@@ -477,7 +480,8 @@ read_errors_mode() {
   echo "$r" > "$log.rc"
 }
 
-# errors_fixtures <test>: the files of read_errors_test and segment_gone_test.
+# errors_fixtures <test>: the files of read_errors_test and segment_gone_test,
+# and the playlists of seek_test.
 errors_fixtures() {
   local d="$WORK/errors"
   if [[ ! -f "$d/livef.m3u8" ]]; then
@@ -660,8 +664,8 @@ run_editlist() {
 }
 
 run_seek() {
-  local d="$WORK/seek" m mode log r
-  compile seek_test || return
+  local d="$WORK/seek" m mode f log r
+  compile seek_test && errors_fixtures seek_test || return
   if [[ ! -f "$d/table_cut.flac" ]]; then
     rm -rf "$d"; mkdir -p "$d"
     python3 -I "$HERE/seek_fixtures.py" "$d" > "$WORK/logs/seek_fixtures.log" 2>&1 || {
@@ -670,8 +674,9 @@ run_seek() {
   fi
   for m in "$@"; do
     mode=same; [[ "$m" == *=* ]] && mode="${m#*=}"
+    f="$d/${m%=*}"; [[ "$mode" == list ]] && f="$WORK/errors/${m%=*}"
     log="$RUNS/seek_test-$m.log"
-    timeout 300 "$BIN/seek_test" "$mode" "$d/${m%=*}" > "$log" 2>&1; r=$?
+    timeout 300 "$BIN/seek_test" "$mode" "$f" > "$log" 2>&1; r=$?
     report "seek_test $m" "$r" "$log"
   done
 }
