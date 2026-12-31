@@ -11,6 +11,10 @@
 //   abloop    an A-B loop never reads before A, while the output still plays
 //             the end of the pass before (patch_entry_tail.py)
 //   loopfile  the same for a file with a start time that repeats whole
+//   speed, speedpitch
+//             the position goes on from where it is when the speed changes,
+//             with and without the pitch kept: what the output holds was
+//             made at the speed before (patch_position_speed.py)
 #include <math.h>
 
 #include "playback_test.h"
@@ -61,6 +65,29 @@ static void follow(mpv_handle *h, double a, double b, int turns)
     printf("     first read of a turn %.3f\n", first[0]);
 }
 
+// Follows time-pos for [secs]: how far it goes back, or past what the fastest
+// speed allows since it last moved (the player updates it every 0.05 s).
+static double jump(mpv_handle *h, double secs, double fastest)
+{
+    // Kept from one call to the next: the move before may be of the last one.
+    static double last = NAN, t;
+    double t0 = mt_now(), worst = 0;
+    if (isnan(last)) {
+        last = pos(h);
+        t = t0;
+    }
+    while (mt_now() - t0 < secs) {
+        usleep(3000);
+        double p = pos(h), now = mt_now();
+        if (p == last)
+            continue;
+        worst = fmax(worst, fmax(last - p, p - last - (now - t) * fastest));
+        last = p;
+        t = now;
+    }
+    return worst;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -69,7 +96,8 @@ int main(int argc, char **argv)
 #define IS(m) (!strcmp(mode, m))
     char file[4096];
     snprintf(file, sizeof file, "%s/%s", argv[2],
-             IS("loopfile") ? "g_a.flac" : "g_full.flac");
+             IS("loopfile") ? "g_a.flac"
+             : !strncmp(mode, "speed", 5) ? "sine60.flac" : "g_full.flac");
     mpv_handle *h = pb_create();
     if (IS("loopfile"))
         mpv_set_option_string(h, "loop-file", "inf");
@@ -98,6 +126,30 @@ int main(int argc, char **argv)
         mt_check(low >= 0.995, "nothing before the target is read, down to %.3f", low);
         if (mt_real_time("half a second of audio takes half a second"))
             mt_check(took > 0.4 && took < 0.9, "0.5 s took %.2f s", took);
+    } else if (!strncmp(mode, "speed", 5)) {
+        if (IS("speedpitch"))
+            mpv_set_property_string(h, "audio-pitch-correction", "no");
+        const char *speeds[] = {"2", "1", "1.5", "0.5", "1"};
+        for (int i = 0; i < 5; i++) {
+            jump(h, 0.6, 2);
+            mpv_set_property_string(h, "speed", speeds[i]);
+            double far = jump(h, 1, 2);
+            mt_check(far < 0.06, "to %s it jumps by %.3f s", speeds[i], far);
+        }
+        // A slider that is dragged.
+        double far = 0;
+        for (int i = 0; i <= 20; i++) {
+            char to[16];
+            snprintf(to, sizeof to, "%.2f", 1 + i / 20.0);
+            mpv_set_property_string(h, "speed", to);
+            far = fmax(far, jump(h, 0.03, 2));
+        }
+        far = fmax(far, jump(h, 1, 2));
+        mt_check(far < 0.06, "dragged to 2 it jumps by %.3f s", far);
+        double from = pos(h), t0 = mt_now();
+        jump(h, 1, 2);
+        double pace = (pos(h) - from) / (mt_now() - t0);
+        mt_check(fabs(pace - 2) < 0.1, "then it goes at %.2f", pace);
     } else if (IS("abloop")) {
         mpv_set_property_string(h, "ab-loop-a", "1");
         mpv_set_property_string(h, "ab-loop-b", "2");

@@ -100,6 +100,7 @@ SHARED = [
     'patch_track_reader.py',
     'patch_loudness_scan.py', 'patch_filter_label_tap.py',
     'patch_chain_eof.py', 'patch_gapless_tail.py', 'patch_end_wakeup.py',
+    'patch_position_speed.py',
     'patch_keep_open_park.py', 'patch_entry_tail.py',
     'patch_lavfi_eof_passthrough.py',
     'patch_hotplug_core_thread.py', 'patch_playlist_prev_dos_path.py',

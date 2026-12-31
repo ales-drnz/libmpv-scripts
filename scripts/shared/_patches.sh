@@ -270,6 +270,9 @@ apply_mpv_patches_common() {
   # end_wakeup: a range cut with end or length before the output's queue is
   # full starts at once, instead of at the player's next event.
   _mpv_patch end_wakeup         patch_end_wakeup.py         "$mpv_dir"
+  # position_speed: the position stays where it is when the speed changes,
+  # while the output plays what was made at the speed before.
+  _mpv_patch position_speed     patch_position_speed.py     "$mpv_dir"
   # keep_open_park: keep-open-parked tells the park of keep-open from a
   # pause of the client in the tail, which pauses at once instead of
   # draining the output first.
