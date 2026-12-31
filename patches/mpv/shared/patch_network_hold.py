@@ -126,6 +126,9 @@ is refused now is no missing file:
     that stopped answering while it converted a track ended the entry.
   - A cause that changes while the entry is held is notified: a server that
     is back without what it served.
+  - A retry of a stream whose times go back (EXT-X-DISCONTINUITY) finds the
+    end of what it had by the packets themselves. mpv goes by the times or the
+    positions, gave up there, and played seconds of sound again.
 
 Needs read_error and open_error, which run before it.
 
@@ -636,6 +639,33 @@ LAVF_SEEK_FAILED_NEW = (
 )
 
 
+REFRESH_PACKET = 'static void add_packet_locked(struct sh_stream *stream, demux_packet_t *dp)\n{\n'
+
+REFRESH_FAILED = (
+    '        } else {\n'
+    '            ds->refreshing = false; // should not happen\n'
+    '            MP_WARN(in, "stream %d: demux refreshing failed\\n", ds->index);\n'
+    '        }\n'
+    '        drop = true;\n'
+)
+
+# The times of a stream made of several (EXT-X-DISCONTINUITY) go back, so
+# correct_dts is false, and its packets have no position.
+REFRESH_FAILED_NEW = (
+    '        } else if (in->mak_hold) { // ' + MARKER + '\n'
+    '            const struct demux_packet *had = mak_find_packet(queue, dp);\n'
+    '            ds->refreshing = had && had != queue->tail;\n'
+    '            again = had;\n'
+    + REFRESH_FAILED.replace('drop = true', 'drop = again')
+)
+
+REFRESH_START = '    if (!drop && ds->refreshing) {\n'
+
+REFRESH_START_NEW = REFRESH_START + (
+    '        bool again = true; // ' + MARKER + ': the queue has it already\n'
+)
+
+
 # ─── playloop.c ────────────────────────────────────────────────────────
 
 WAIT_EVENTS = (
@@ -871,6 +901,10 @@ def apply(p):
         ('read_packet call', READ_CALL, READ_CALL_NEW),
         ('read_packet read error', READ_EOF, READ_EOF_NEW),
         ('execute_seek', SEEK_CLEAR, SEEK_CLEAR_NEW),
+        ('add_packet_locked', REFRESH_PACKET,
+         p.asset('network_hold/demux_find_packet_insert.c').lstrip('\n') + '\n' + REFRESH_PACKET),
+        ('add_packet_locked refresh', REFRESH_START, REFRESH_START_NEW),
+        ('add_packet_locked refresh failed', REFRESH_FAILED, REFRESH_FAILED_NEW),
         ('execute_seek call', SEEK_CALL, SEEK_CALL_NEW),
         ('demux_open demuxer', DEMUXER_INIT, DEMUXER_INIT_NEW),
         ('queue_seek', QUEUE_SEEK, QUEUE_SEEK_NEW),

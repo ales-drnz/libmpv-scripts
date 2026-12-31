@@ -20,6 +20,11 @@
 //   near      the second and the fourth refused: the skip of the fourth, whose
 //             seek starts before the second, asks for neither again.
 //             segment_gone_test has it for DASH too.
+//   samples   start=1.5 and the fourth refused (the third for
+//             DASH), a retry and then the skip, to a
+//             file: every sample once and in order, but for that segment.
+//   jump      the same for jump.m3u8, whose timestamps go back half way, with
+//             the segment before its last one refused.
 //   start     skip on a file opened at the refused place (start=2.3), where
 //             nothing was read yet: the skip reads on from there.
 //   first     the first segment refused while the file opens, on_load_fail
@@ -60,6 +65,7 @@
 // The FFmpeg of the host has neither the options nor the codes, so run.sh
 // runs most of it with FFMPEG_PREFIX alone.
 #include <arpa/inet.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -132,6 +138,33 @@ static void pump(int ms)
     }
 }
 
+// The sound written to path (16 bit stereo at 44.1 kHz, ao=pcm) lasts that long,
+// within two AAC frames, and no part of it is there twice: it is noise.
+static void check_samples(const char *path, double seconds)
+{
+    enum { FRAME = 1024, PART = 16 };
+    FILE *f = fopen(path, "rb");
+    uint32_t *pcm = malloc(20 * 44100 * sizeof *pcm);
+    int64_t len = 0, twice = 0;
+    if (f && fseek(f, 44, SEEK_SET) == 0)
+        len = fread(pcm, sizeof *pcm, 20 * 44100, f);
+    if (f)
+        fclose(f);
+    for (int64_t n = 0; n + PART <= len; n += FRAME) {
+        for (int64_t k = n + 1; k + PART <= len; k++) {
+            if (pcm[k] == pcm[n] && !memcmp(pcm + k, pcm + n, PART * sizeof *pcm)) {
+                if (!twice++)
+                    printf("what plays at %.3f plays again at %.3f\n", n / 44100.0, k / 44100.0);
+                break;
+            }
+        }
+    }
+    free(pcm);
+    mt_check(!twice, "nothing plays twice (%lld frames do)", (long long)twice);
+    mt_check(fabs(len / 44100.0 - seconds) < 2 * FRAME / 44100.0, "%.3f s of sound (%.3f)",
+             seconds, len / 44100.0);
+}
+
 // The body of the reply to GET path, as a number.
 static int get(const char *path)
 {
@@ -197,7 +230,7 @@ int main(int argc, char **argv)
 {
     if (argc < 4 || !(port = getenv("HTTP_PORT")))
         return 2;
-    char mode[32], url[1100], local[1100], other[128];
+    char mode[32], url[1100], local[1100], other[128], pcm[1100];
     snprintf(mode, sizeof mode, "%s", argv[1]);
     char *suffix = strstr(mode, "dash");
     int dash = suffix != NULL;
@@ -206,6 +239,7 @@ int main(int argc, char **argv)
 #define M(name) (!strcmp(mode, name))
     const char *file = M("login") || M("loginurl") || M("file410") || M("backfile") ? "n.flac"
                      : M("liveinit") ? "livef.m3u8"
+                     : M("jump") ? "jump.m3u8"
                      : !strncmp(mode, "growing", 7) ? (dash ? "dyn.mpd" : "event.m3u8")
                      : dash ? "d.mpd" : "hls.m3u8";
     // The refused segment (the third one), and the first one.
@@ -218,6 +252,13 @@ int main(int argc, char **argv)
     mpv_set_option_string(h, "stream-lavf-o", "reconnect=0");
     if (M("start"))
         mpv_set_option_string(h, "start", "2.3");
+    if (M("samples") || M("jump")) {
+        snprintf(pcm, sizeof pcm, "%s/out.wav", argv[3]);
+        mpv_set_option_string(h, "ao", "pcm");
+        mpv_set_option_string(h, "ao-pcm-file", pcm);
+        mpv_set_option_string(h, "audio-format", "s16");
+        mpv_set_option_string(h, "start", M("jump") ? "0" : "1.5");
+    }
     if (mpv_initialize(h) < 0)
         return 1;
     mt_check(mpv_set_property_string(h, "network-hold", M("off") ? "no" : "yes") >= 0,
@@ -245,7 +286,8 @@ int main(int argc, char **argv)
     }
 
     mt_cmd(h, "loadfile", url, NULL, NULL);
-    mt_cmd(h, "loadfile", local, "append", NULL);
+    if (!M("samples") && !M("jump"))
+        mt_cmd(h, "loadfile", local, "append", NULL);
 
     if (M("once")) {
         check_end(0);
@@ -295,6 +337,20 @@ int main(int argc, char **argv)
         check_end(2);
         mt_check(asked(second) == 4 && asked(fourth) == 4, "each asked for four times (%d, %d)",
                  asked(second), asked(fourth));
+    } else if (M("samples") || M("jump")) {
+        seg = M("jump") ? "jump2.ts" : dash ? "chunk3.m4s" : "seg3.ts";
+        check_held("gone");
+        mt_check(again("demuxer-read-retry") >= 0, "the retry is accepted");
+        mt_wait_until(10, asked(seg) >= 8, pump(50));
+        pump(500);
+        check_held("gone");
+        mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
+        mt_wait_until(20, s.ends, pump(20));
+        mt_check(s.ends && !s.end[0].mak_read_error && s.end[0].mak_skipped_segments == 1,
+                 "to the end, 1 segment skipped (%lld)", (long long)s.end[0].mak_skipped_segments);
+        mpv_terminate_destroy(h); // which writes the rest of the file
+        check_samples(pcm, M("jump") ? 6.0 : 1.5);
+        return mt_result();
     } else if (M("first")) {
         check_end(1);
         mt_check(s.fails == 1, "one failed open (%d)", s.fails);

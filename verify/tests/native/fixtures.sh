@@ -112,6 +112,9 @@
 #   hls.m3u8    n.flac in AAC as HLS VOD, seg0.ts to seg3.ts of 1 s and
 #               seg4.ts of 23 ms
 #   d.mpd       n.flac in AAC as DASH, chunk1.m4s to chunk5.m4s of about 1 s
+#   jump.m3u8   the first three segments of hls.m3u8, then after an
+#               EXT-X-DISCONTINUITY jump0.ts to jump3.ts of 1 s, another
+#               noise whose timestamps start again
 #   event.m3u8  the first three segments of hls.m3u8 as an EVENT playlist
 #               under way; event.b.m3u8 all of them, and its end
 #   dyn.mpd     the first three fragments of d.mpd in a dynamic manifest;
@@ -462,6 +465,14 @@ d="$D/readerror"; mkdir -p "$d"
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
 [[ -f "$d/d.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
   -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' d.mpd)
+[[ -f "$d/jump.m3u8" ]] || {
+  ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=3.99:seed=2" -ac 2 \
+    -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
+    -hls_segment_filename "$d/jump%d.ts" "$d/jumped.m3u8"
+  { sed '/^seg2/q' "$d/hls.m3u8"; echo '#EXT-X-DISCONTINUITY'
+    sed -n '/^#EXTINF/,$p' "$d/jumped.m3u8"; } > "$d/jump.m3u8"
+  rm "$d/jumped.m3u8"
+}
 [[ -f "$d/livef.m3u8" ]] || ff -stream_loop 9 -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 \
   -hls_playlist_type vod -hls_segment_type fmp4 -hls_fmp4_init_filename linit.mp4 \
   -hls_segment_filename "$d/lf%d.m4s" "$d/livef.m3u8"
