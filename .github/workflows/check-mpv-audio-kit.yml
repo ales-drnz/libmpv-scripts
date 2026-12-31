@@ -208,7 +208,7 @@ jobs:
           files=$(bash scripts/ci/platform_tests.sh)
           [ -n "$files" ] || { echo "::error::platform_tests.sh named no file"; exit 1; }
           echo "$(echo "$files" | wc -l) files"
-          echo "$files" | xargs flutter test -j 1 -r expanded 2>&1 | tee ../test.log
+          echo "$files" | xargs flutter test -j 1 -r expanded --file-reporter json:../suite.json 2>&1 | tee ../test.log
       - name: Summary
         if: always()
         run: |
@@ -223,6 +223,17 @@ jobs:
           path: |
             test*.log
             failures-*.txt
+      - name: The tests that skipped
+        if: ${{ !cancelled() && hashFiles('kit/test/expected_skips.tsv') != '' }}
+        env:
+          MAK_BUILD: ${{ env.LIBS_RUN }}
+        run: python3 kit/scripts/ci/skips_report.py macos-arm64 check-macos suite.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('kit/test/expected_skips.tsv') != '' }}
+        with:
+          name: skips-check-macos
+          path: skips-check-macos.json
+          if-no-files-found: error
 
   # The whole suite in one run: it finds what one file leaves to the next.
   # Summary splits its log by file, and fails on an assertion of the C
@@ -260,7 +271,7 @@ jobs:
         working-directory: kit
         run: |
           flutter pub get > /dev/null
-          flutter test -j 1 -r expanded 2>&1 | tee ../whole.log | tail -3
+          flutter test -j 1 -r expanded --file-reporter json:../whole.json 2>&1 | tee ../whole.log | tail -3
       - name: Summary
         if: always()
         run: |
@@ -296,6 +307,17 @@ jobs:
             whole.log
             failures-whole.txt
             logs/
+      - name: The tests that skipped
+        if: ${{ !cancelled() && hashFiles('kit/test/expected_skips.tsv') != '' }}
+        env:
+          MAK_BUILD: ${{ env.LIBS_RUN }}
+        run: python3 kit/scripts/ci/skips_report.py windows-x64 check-windows whole.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('kit/test/expected_skips.tsv') != '' }}
+        with:
+          name: skips-check-windows
+          path: skips-check-windows.json
+          if-no-files-found: error
 
   build:
     needs: plan
@@ -456,12 +478,21 @@ jobs:
         timeout-minutes: 130
         env:
           MAK_PART: ${{ matrix.part }}/3
+          MAK_BUILD: ${{ env.LIBS_RUN }}
         run: bash ../kit/scripts/ci/ios_simulator.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ios-integration-${{ matrix.part }}-${{ env.LIBS_RUN }}
           path: logs
+      # From the part that runs cases_test.dart: without a file the release
+      # gate says that ios-sim is missing.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('logs/cases-ios-sim.json') != '' }}
+        with:
+          name: cases-ios-sim
+          path: logs/cases-ios-sim.json
+          if-no-files-found: error
 
   # '[underrun diag]' runs only this job: the null
   # audio output on this host, with a plain file as the control, live PCM
@@ -666,6 +697,7 @@ jobs:
         run: |
           bash kit/scripts/ci/fetch_libs.sh "$LIBS_RUN" libmpv-release bin "$GITHUB_REPOSITORY"
           echo "MAK_LIBMPV_RELEASE=$(jq -r .release bin/manifest.json)" >> "$GITHUB_ENV"
+          echo "MAK_BUILD=$LIBS_RUN" >> "$GITHUB_ENV"
       - name: Point the build hook of test_app at them
         run: |
           printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: ../../bin\n' >> kit/test_app/pubspec.yaml
@@ -790,6 +822,12 @@ jobs:
         with:
           name: android-emu-${{ matrix.api }}${{ matrix.target == 'android-tv' && '-tv' || matrix.target == 'android-wear' && '-wear' || '' }}
           path: kit/test_app/emu-logs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('kit/test/case_platforms.tsv') != '' }}
+        with:
+          name: cases-android-${{ matrix.target == 'android-tv' && 'tv' || matrix.target == 'android-wear' && 'wear' || format('api{0}', matrix.api) }}
+          path: kit/test_app/cases-android-*.json
+          if-no-files-found: error
 
   # The libraries of the Build beside the last published release, each on its
   # own CPU and system: what they list, every option, every fixture and
