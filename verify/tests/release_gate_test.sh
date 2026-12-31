@@ -117,6 +117,13 @@ gate "a tree too large to list" 1 "No complete check" 'on(D); ci(20, A, full=Fal
 gate "a commit without the list" 1 "No complete check" 'on(D); ci(20, A, full=False); trees[D] = {k: v for k, v in trees[D].items() if "not-tested" not in k}'
 gate "GitHub does not answer" 1 "error connecting" 'on(A); s["down"] = True'
 
+# ── The Build ──
+gate "the Build is red" 1 "Build 77 is not green (failure)" 'on(A); s["runs"][0]["conclusion"] = "failure"'
+gate "the Build still runs" 3 "Build 77 still runs (in_progress)" 'on(A); s["runs"][0].update(status="in_progress", conclusion=None)'
+gate "a Build of last month with checks of this week" 0 "Build 77: green" 'on(A); s["runs"][0]["created_at"] = ago(30)'
+gate "a red of the Build that a second attempt hid" 1 "Red before, not explained: Web, attempt 1 of https://github.com/ales-drnz/libmpv-scripts/actions/runs/77/job/907" 'on(A); s["runs"][0]["run_attempt"] = 2; job(907, 77, "Web"); job(908, 77, "Web", "success", attempt=2)'
+gate "a red job of the Build that does not fail it" 1 "not explained: Web (Firefox)" 'on(A); job(909, 77, "Web (Firefox)")'
+
 # ── The complete check ──
 gate "no check at all" 1 "No complete check of Build 77" 'on(A); drop(1)'
 gate "a check that does not say its commit" 1 "run 1, kit unknown" 'on(A); drop(1); check(1, "")'
@@ -165,6 +172,7 @@ gate "a red of an older run on the same content" 1 "not explained: Test (macOS 1
 gate "the analysis on the Flutter of the day" 0 "green" 'on(A); job(902, 2, "Analyze (Flutter latest)")'
 printf '900\ttest\ta slow machine, 0 of 1350 when repeated\n' > "$RELEASE_REDS"
 gate "a red that is explained" 0 "explained: Test (Windows), attempt 1 of run 2: test: a slow machine" 'on(A); job(900, 2, "Test (Windows)")'
+gate "a red of the Build that is explained" 0 "explained: Linux outputs, attempt 1 of run 77" 'on(A); job(900, 77, "Linux outputs")'
 gate "the explanation of another job" 1 "not explained: Test (Web)" 'on(A); job(90, 2, "Test (Web)")'
 settle
 

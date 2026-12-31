@@ -330,14 +330,14 @@ everything but the pin of the libraries is ready by then.
    reason with `--explain <job> "<why>"`. It never runs a test again.
 
    `release_gate.sh <Build run id> <kit commit>` has the last word. It asks
-   for the newest complete check (`[full check]`), the kit's CI, its tvOS,
+   for the Build itself, green, for the newest complete check (`[full check]`), the kit's CI, its tvOS,
    Tizen, webOS and OpenHarmony workflows, all on the libraries of that
    Build, and for `checks.yml` on the commit of the Build. A run counts for
    every commit of the kit with the same content, the files of its
    `.github/not-tested.txt` left out, and for a week. The CI on the commit
    itself must be green too: for documents and images it takes some
    minutes. An older green run does not cover a newer red one, and a red
-   of an earlier attempt needs its reason in the register.
+   of an earlier attempt, of the Build too, needs its reason in the register.
 
    A check with a file that never started on the simulator or on an
    emulator does not count: the Summary job lists it under "Never started".

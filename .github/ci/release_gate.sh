@@ -3,6 +3,7 @@
 # Build and that commit of mpv_audio_kit may be published together. They may
 # when:
 #
+#   - the Build is green, its verification included;
 #   - the newest complete run of Check mpv_audio_kit on that Build is green:
 #     the kit's tests on macOS and Windows, the app builds, the iOS
 #     simulator and the Android emulators, on a Build started by a push to
@@ -19,10 +20,11 @@
 #   - Checks is green here on the commit of the Build: the Build itself runs
 #     the native tests with AddressSanitizer alone, not under memcheck nor
 #     with UndefinedBehaviorSanitizer;
-#   - every red of those runs, an earlier attempt or an older run on the same
-#     content, a partial check of that Build and the repeated tests
-#     (repeat.yml) among them, is explained in the register of reds: release_checks.py writes
-#     it. libmpv-r30 and the kit 0.9.5 went out with a defect that a test had
+#   - every red of those runs, the Build among them, is explained in the
+#     register of reds, which release_checks.py writes: the ones of an
+#     earlier attempt, of an older run on the same content, of a partial
+#     check of that Build and of the repeated tests (repeat.yml) too.
+#     libmpv-r30 and the kit 0.9.5 went out with a defect that a test had
 #     shown and a second try had hidden.
 #
 # A run counts for every commit of the kit with the same content, the files
@@ -67,6 +69,15 @@ lacks() { echo "$*" >&2; missing=1; }
 # The same for a run that has not ended: it may still turn green.
 waits() { echo "$*" >&2; running=1; }
 
+# over <what> <state> <url>: whether that run ended green; says it when not.
+over() {
+  case "$2" in
+    success) ;;
+    queued | in_progress | waiting | pending | requested) waits "$1 still runs ($2): $3"; return 1 ;;
+    *) lacks "$1 is not green ($2): $3"; return 1 ;;
+  esac
+}
+
 # verdict <what> <repository> <run id>: says whether that run counts, and
 # puts it with the ones whose reds are looked at. One line for each kind of
 # answer, which release.sh of the kit reads.
@@ -81,17 +92,22 @@ verdict() {
   counted+=("$of $run")
   [[ "${4:-}" ]] && head="$4"
   [[ "$of" == "$kit_repo" || "${4:-}" ]] && [[ "$head" != "$kit" ]] && note=" (run at ${head:0:8}, the same content)"
-  case "$state" in
-    success) ;;
-    queued | in_progress | waiting | pending | requested) waits "$what still runs ($state): $url"; return ;;
-    *) lacks "$what is not green ($state): $url"; return ;;
-  esac
+  over "$what" "$state" "$url" || return 0
   if ((age > max_days * 86400)); then
     lacks "$what is of ${at%T*}, more than $max_days days ago: run it again. $url"
     return
   fi
   echo "$what: green$note, $url"
 }
+
+# ── The Build ───────────────────────────────────────────────────────────────
+
+# Of any age: what must be recent are the checks on its libraries.
+line="$(gh api "repos/$repo/actions/runs/$build" --jq '"\(.conclusion // .status) \(.head_sha)"')"
+read -r state source_sha <<<"$line"
+counted+=("$repo $build")
+url="https://github.com/$repo/actions/runs/$build"
+! over "Build $build" "$state" "$url" || echo "Build $build: green, $url"
 
 content="$(kit_content "$kit")"
 same() { [[ "$1" == "$kit" || "$(kit_content "$1")" == "$content" ]]; }
@@ -199,7 +215,6 @@ done
 
 # ── The checks of this repository ──────────────────────────────────────────
 
-source_sha="$(gh api "repos/$repo/actions/runs/$build" --jq .head_sha)"
 checks="$(gh api "repos/$repo/actions/workflows/checks.yml/runs?head_sha=$source_sha&per_page=100" \
   --jq "[.workflow_runs[] | $by_us] | sort_by(.id) | last // empty | .id")"
 if [[ -z "$checks" ]]; then
