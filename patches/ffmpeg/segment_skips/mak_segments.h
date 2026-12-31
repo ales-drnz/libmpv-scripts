@@ -35,9 +35,11 @@ typedef struct MAKSegments {
     /* The number of the segment that a server answered with an error when it
      * was asked for ahead of its turn, 0 for none. */
     int64_t ahead;
-    /* The number of the segment whose refusal stopped the reading, and the
-     * last one skipped; bit n of skips is the segment n before that one. */
-    int64_t refused, skipped;
+    /* The number of the segment that stopped the reading, and of the furthest
+     * one that did, up to which a seek that reads on finds what was read. */
+    int64_t stopped, reached;
+    /* The last one skipped; bit n of skips is the segment n before that one. */
+    int64_t skipped;
     uint64_t skips;
 } MAKSegments;
 
@@ -135,13 +137,13 @@ static int mak_segment_hold(MAKSegments *m, int fixed, int64_t seq, int *err, in
     if (what == MAK_SEGMENT_CONTENT || (what == MAK_SEGMENT_REFUSED && (open || !fixed)))
         return 0;
     if (what == MAK_SEGMENT_REFUSED) {
-        *err       = AVERROR_MAK_SOURCE_GONE;
-        m->refused = seq;
+        *err = AVERROR_MAK_SOURCE_GONE;
     } else if (*err == AVERROR_EOF) {
         *err = AVERROR(ECONNRESET);
     }
-    m->error = *err;
-    m->told  = 0;
+    m->error   = *err;
+    m->stopped = seq;
+    m->told    = 0;
     return 1;
 }
 
@@ -223,7 +225,8 @@ static int mak_segment_skips(const MAKSegments *m, int64_t seq)
  * with *err. A refused one is asked for again (mak_ask_again()); then the
  * source is gone, and the reading stops there. It goes on past the segment only
  * when that is the last of several (last): the count of a manifest is often
- * rounded up; or when the client let this open skip one (*may_skip).
+ * rounded up; or when the client let this open skip one (*may_skip). Behind
+ * what was read nothing is lost: it goes on at the first refusal.
  * Returns 1 to open the segment *seq (the same or the next one), -1 to end
  * with *err, 0 when it was not refused. */
 static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
@@ -233,6 +236,11 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
 
     if (mak_segment_class(*err, 1) != MAK_SEGMENT_REFUSED)
         return 0;
+    if (*seq < m->reached) {
+        m->asked = 0;
+        mak_segment_add(m, (*seq)++);
+        return 1;
+    }
     if ((again = mak_ask_again(&m->asked, cb))) {
         if (again < 0)
             *err = AVERROR_EXIT;
@@ -248,7 +256,7 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
     }
     av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, the source is gone: %s\n",
            *seq, av_err2str(*err));
-    m->refused = *seq;
+    m->stopped = *seq;
     m->error   = *err = AVERROR_MAK_SOURCE_GONE;
     m->told    = 0;
     return -1;
@@ -273,13 +281,14 @@ static void mak_segment_reset(MAKSegments *m, int read_on, int *may_skip, int64_
 {
     if (!read_on)
         m->skips = 0;
+    m->reached = read_on ? FFMAX(m->reached, m->stopped) : 0;
     if (*may_skip && m->error == AVERROR_MAK_SOURCE_GONE) {
-        mak_segment_add(m, m->refused);
+        mak_segment_add(m, m->stopped);
         *may_skip = 0;
         (*skipped)++;
     }
     m->error = m->told = m->asked = 0;
-    m->ahead = 0;
+    m->ahead = m->stopped = 0;
 }
 
 #endif /* AVFORMAT_MAK_SEGMENTS_H */

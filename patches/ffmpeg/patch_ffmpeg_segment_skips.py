@@ -88,7 +88,8 @@ chose so, or when it was never there. Nothing here holds with the option off.
     reading ends before it with AVERROR_MAK_SOURCE_GONE. A seek asks again;
     with the option mak_may_skip set, it is skipped and counted. A seek with
     mak_read_on, which reads on from where the reading stopped, passes over
-    what was skipped with no request; any other asks for it again. Set for the
+    what was skipped with no request, and over what is refused behind the
+    place it reached at the first refusal; any other asks for all. Set for the
     open, mak_may_skip skips one segment refused there. The last of several in
     a finished list is skipped with no question: the count of a manifest is
     often rounded up. A live list goes on past it, as before.
@@ -833,11 +834,13 @@ DASH_READ_SEEK_NEW = (
     ' * when its fragment did not open, and still opens again. */\n'
     'static int mak_seek(AVFormatContext *s, struct representation *pls, int64_t seek_pos_msec, int flags)\n'
     '{\n'
+    '    DASHContext *c = s->priv_data;\n'
     '    int dry_run = !pls->ctx && !pls->mak.error;\n'
     '\n'
     '    if (pls->mak.error)\n'
     '        mak_forget_error(pls);\n'
-    '    pls->mak.asked = 0;\n'
+    '    else\n'
+    '        mak_segment_reset(&pls->mak, c->mak_read_on, &c->mak_may_skip, &c->skipped_segments);\n'
     '    return dash_seek(s, pls, seek_pos_msec, flags, dry_run);\n'
     '}\n'
     '\n'
