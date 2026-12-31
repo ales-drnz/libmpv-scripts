@@ -24,7 +24,8 @@
 #     its test/case_platforms.tsv names the platforms and expected_skips.tsv
 #     the skips, and each platform leaves a cases-<platform> artifact in the
 #     runs above. case_table.py prints the table and says what it refuses. A
-#     commit of the kit without case_platforms.tsv has no table;
+#     commit of the kit without case_platforms.tsv has no table, and one that
+#     requires less than main of the kit is refused;
 #   - every red of those runs, the Build among them, is explained in the
 #     register of reds, which release_checks.py writes: the ones of an
 #     earlier attempt, of an older run on the same content, of a partial
@@ -230,11 +231,11 @@ fi
 
 # ── The cases of the kit by platform ───────────────────────────────────────
 
-# kit_list <name>: a list of test/ in the kit at that commit, in $tmp. 1 when
-# the commit does not have it; no answer ends the gate.
+# kit_list <name> <commit or branch> <file>: a list of test/ in the kit. 1
+# and an empty file when it does not have it; no answer ends the gate.
 kit_list() {
-  gh api "repos/$kit_repo/contents/test/$1?ref=$kit" -H 'Accept: application/vnd.github.raw' > "$tmp/$1" 2> "$tmp/said" && return
-  grep -q 'HTTP 404' "$tmp/said" && return 1
+  gh api "repos/$kit_repo/contents/test/$1?ref=$2" -H 'Accept: application/vnd.github.raw' > "$3" 2> "$tmp/said" && return
+  grep -q 'HTTP 404' "$tmp/said" && { : > "$3"; return 1; }
   cat "$tmp/said" >&2
   exit 1
 }
@@ -257,9 +258,20 @@ cases_of() {
   done <<<"$list"
 }
 
-if ! kit_list case_platforms.tsv; then
+required_in() { awk -F '[ ]*\t[ ]*' '!/^#/ && $2 == "required" { print $1 }' "$1" | sort; }
+
+has_platforms=1
+kit_list case_platforms.tsv "$kit" "$tmp/case_platforms.tsv" || has_platforms=0
+# What main requires stays required: a platform leaves the list, or goes on
+# trial, in a commit of its own on main, not in the one to release.
+kit_list case_platforms.tsv main "$tmp/main_platforms.tsv" || true
+while read -r platform; do
+  [[ -z "$platform" ]] || lacks "$platform is required on main of the kit, and not at ${kit:0:8}: test/case_platforms.tsv."
+done < <(comm -23 <(required_in "$tmp/main_platforms.tsv") <(required_in "$tmp/case_platforms.tsv"))
+
+if ((!has_platforms)); then
   echo "The kit at ${kit:0:8} has no test/case_platforms.tsv: no table of its cases."
-elif ! kit_list expected_skips.tsv; then
+elif ! kit_list expected_skips.tsv "$kit" "$tmp/expected_skips.tsv"; then
   lacks "The kit at ${kit:0:8} has test/case_platforms.tsv and no test/expected_skips.tsv."
 else
   mkdir "$tmp/cases"

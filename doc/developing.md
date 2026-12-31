@@ -344,7 +344,8 @@ everything but the pin of the libraries is ready by then.
    of its cases in one of those runs. The gate prints them as a table, and
    refuses a case that failed or never ended, a skip that
    `test/expected_skips.tsv` does not name, one it names that ran, and a
-   required platform with no results.
+   required platform with no results. A platform that `main` of the kit
+   requires cannot be on trial, or gone, in the commit to publish.
 
    A check with a file that never started on the simulator or on an
    emulator does not count: the Summary job lists it under "Never started".

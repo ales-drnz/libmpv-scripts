@@ -66,7 +66,7 @@ def on(commit):
 def table(platforms='linux-x64\trequired\tours\ntizen-x86_64\trequired\tours\n', skips='tizen-x86_64\tC2\t*\tno such thing\n', on=(A, D)):
     """The lists of the kit, before the round: they are part of the content."""
     for commit in on:
-        trees[commit]['test/case_platforms.tsv'] = platforms
+        trees.setdefault(commit, {})['test/case_platforms.tsv'] = platforms
         if skips is not None: trees[commit]['test/expected_skips.tsv'] = skips
 def cases(run, platform, repo=KIT, at=0, kit=A, build='77', body=None, **results):
     said = {'C1': 'pass', 'C2': 'pass', **results}
@@ -186,6 +186,12 @@ gate "the newest attempt of a run" 0 "linux-x64     ok  ok" 'tried(); cases(2, "
 gate "a file of another Build" 1 "cases-linux-x64.json of run 2 does not count: it is of Build 78" 'table(); on(A); cases(2, "linux-x64", build="78"); cases(4, "tizen-x86_64", C2="skip")'
 gate "a file of other code" 1 "does not count: it is of the kit at bbbbbbbb" 'table(); on(A); cases(2, "linux-x64", kit=B); cases(4, "tizen-x86_64", C2="skip")'
 gate "a file that is no JSON" 1 "cases-linux-x64.json of run 2 does not count" 'table(); on(A); cases(2, "linux-x64", body="{"); cases(4, "tizen-x86_64", C2="skip")'
+gate "main has the same list" 0 "tizen-x86_64  ok  -" 'tried(); trees["main"] = trees[A]'
+gate "a platform that main requires, on trial here" 1 "tizen-x86_64 is required on main of the kit, and not at aaaaaaaa" 'table(platforms="linux-x64\trequired\tours\ntizen-x86_64\ttrial\tslow\n"); on(A); cases(2, "linux-x64"); cases(4, "tizen-x86_64", C2="skip"); table(on=["main"])'
+gate "a platform that main requires, gone here" 1 "tizen-x86_64 is required on main of the kit, and not at aaaaaaaa" 'table(platforms="linux-x64\trequired\tours\n", skips=""); on(A); cases(2, "linux-x64"); table(on=["main"])'
+gate "the list of main, gone here" 1 "linux-x64 is required on main of the kit, and not at aaaaaaaa" 'on(A); table(on=["main"])'
+gate "a trial of main, gone here" 0 "linux-x64  ok  ok" 'table(platforms="linux-x64\trequired\tours\n", skips=""); on(A); cases(2, "linux-x64"); table(on=["main"], platforms="linux-x64\trequired\tours\nweb-safari\ttrial\tnew\n")'
+gate "a list of main that does not come" 1 "Bad Gateway" 'tried(); s["no_file"] = "test/case_platforms.tsv@main"'
 gate "platforms without the list of skips" 1 "no test/expected_skips.tsv" 'table(skips=None); on(A)'
 
 # ── The reds on the way ──
