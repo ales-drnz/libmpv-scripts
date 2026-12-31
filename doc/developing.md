@@ -339,6 +339,12 @@ everything but the pin of the libraries is ready by then.
    minutes. An older green run does not cover a newer red one, and a red
    of an earlier attempt, of the Build too, needs its reason in the register.
 
+   Every platform of the kit's `test/case_platforms.tsv` leaves the results
+   of its cases in one of those runs. The gate prints them as a table, and
+   refuses a case that failed or never ended, a skip that
+   `test/expected_skips.tsv` does not name, one it names that ran, and a
+   required platform with no results.
+
    A check with a file that never started on the simulator or on an
    emulator does not count: the Summary job lists it under "Never started".
    Run the whole check again, since there is no red job to run alone. A

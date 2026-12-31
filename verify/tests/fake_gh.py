@@ -14,6 +14,7 @@ The state holds:
   jobs       [{id, run, name, conclusion, run_attempt, log, said}]: said is
              the annotation of the job
   no_jobs    [run]: the list of its jobs does not come
+  no_file    a path of the kit that does not come
   no_logs    'HTTP 404' or 'HTTP 502': no log comes, with that answer
   old_gh     true for a gh without --allow-escape-sequences, as 2.92.0
   on_launch  {workflow: [conclusion, ...]}: what each run started by hand
@@ -109,6 +110,8 @@ def answer(url):
             {'mode': '100644', 'type': 'blob', 'path': p,
              'sha': hashlib.sha1(c.encode()).hexdigest()} for p, c in tree.items()]}
     if m := re.fullmatch(r'contents/(.+)', rest):
+        if m[1] == state.get('no_file'):
+            fail('gh: Bad Gateway (HTTP 502)')
         tree = state['trees'].get(query['ref'], {})
         if m[1] not in tree:
             print('{"message":"Not Found"}')

@@ -20,6 +20,11 @@
 #   - Checks is green here on the commit of the Build: the Build itself runs
 #     the native tests with AddressSanitizer alone, not under memcheck nor
 #     with UndefinedBehaviorSanitizer;
+#   - every case of the kit did on every platform what the kit says it does:
+#     its test/case_platforms.tsv names the platforms and expected_skips.tsv
+#     the skips, and each platform leaves a cases-<platform> artifact in the
+#     runs above. case_table.py prints the table and says what it refuses. A
+#     commit of the kit without case_platforms.tsv has no table;
 #   - every red of those runs, the Build among them, is explained in the
 #     register of reds, which release_checks.py writes: the ones of an
 #     earlier attempt, of an older run on the same content, of a partial
@@ -221,6 +226,50 @@ if [[ -z "$checks" ]]; then
   lacks "Checks never ran at ${source_sha:0:8}, the commit of Build $build: push it to a wip/ branch, or gh workflow run checks.yml -R $repo --ref <branch at that commit>"
 else
   verdict "Checks at ${source_sha:0:8}" "$repo" "$checks"
+fi
+
+# ── The cases of the kit by platform ───────────────────────────────────────
+
+# kit_list <name>: a list of test/ in the kit at that commit, in $tmp. 1 when
+# the commit does not have it; no answer ends the gate.
+kit_list() {
+  gh api "repos/$kit_repo/contents/test/$1?ref=$kit" -H 'Accept: application/vnd.github.raw' > "$tmp/$1" 2> "$tmp/said" && return
+  grep -q 'HTTP 404' "$tmp/said" && return 1
+  cat "$tmp/said" >&2
+  exit 1
+}
+
+# The cases-<platform>.json of a run that counts, for case_table.py, and in
+# kits the commits with this content they are of. The newest of a name comes
+# last: a job that ran again leaves another.
+cases_of() {
+  local of="$1" run="$2" list id name of_kit
+  list="$(gh api --paginate "repos/$of/actions/runs/$run/artifacts?per_page=100" \
+    --jq '.artifacts[] | select(.expired | not) | select(.name | startswith("cases-"))
+          | "\(.created_at) \(.id) \(.name)"' | sort)"
+  mkdir "$tmp/cases/$run"
+  while read -r _ id name; do
+    [[ -n "$id" ]] || continue
+    gh api "repos/$of/actions/artifacts/$id/zip" > "$tmp/cases.zip"
+    unzip -p "$tmp/cases.zip" "$name.json" > "$tmp/cases/$run/$name.json" || true
+    of_kit="$(jq -r .kit "$tmp/cases/$run/$name.json" 2> /dev/null || true)"
+    if [[ "$of_kit" =~ ^[0-9a-f]{40}$ ]] && same "$of_kit"; then kits+=("$of_kit"); fi
+  done <<<"$list"
+}
+
+if ! kit_list case_platforms.tsv; then
+  echo "The kit at ${kit:0:8} has no test/case_platforms.tsv: no table of its cases."
+elif ! kit_list expected_skips.tsv; then
+  lacks "The kit at ${kit:0:8} has test/case_platforms.tsv and no test/expected_skips.tsv."
+else
+  mkdir "$tmp/cases"
+  kits=("$kit")
+  while read -r of run; do cases_of "$of" "$run"; done < <(printf '%s\n' "${counted[@]}" | sort -u)
+  got=0
+  python3 -B "$(dirname "${BASH_SOURCE[0]}")/case_table.py" "$tmp/case_platforms.tsv" "$tmp/expected_skips.tsv" \
+    "$tmp/cases" "$build" "${kits[@]}" || got=$?
+  # 3: files of platforms alone, which a run that goes on may still leave.
+  if ((got == 3 && running)); then :; elif ((got)); then missing=1; fi
 fi
 
 # ── The reds on the way ────────────────────────────────────────────────────

@@ -63,6 +63,19 @@ def on(commit):
     """The whole round, on that commit."""
     check(1, commit); ci(2, commit)
     for n, name in enumerate(('tvos', 'tizen-emulator', 'webos-headless', 'ohos-emulator')): system(3 + n, name, commit)
+def table(platforms='linux-x64\trequired\tours\ntizen-x86_64\trequired\tours\n', skips='tizen-x86_64\tC2\t*\tno such thing\n', on=(A, D)):
+    """The lists of the kit, before the round: they are part of the content."""
+    for commit in on:
+        trees[commit]['test/case_platforms.tsv'] = platforms
+        if skips is not None: trees[commit]['test/expected_skips.tsv'] = skips
+def cases(run, platform, repo=KIT, at=0, kit=A, build='77', body=None, **results):
+    said = {'C1': 'pass', 'C2': 'pass', **results}
+    artifact(repo, run, f'cases-{platform}', json.dumps({'format': 1, 'platform': platform, 'libmpv': 'r35', 'kit': kit, 'build': build,
+        'announced': list(said), 'cases': [{'id': id, 'name': id, 'result': result, 'why': 'why', 'ms': 1} for id, result in said.items()]})
+        if body is None else body, at)
+def tried():
+    """The round, with the files of its two platforms."""
+    table(); on(A); cases(2, 'linux-x64'); cases(4, 'tizen-x86_64', C2='skip')
 run(77, SCRIPTS, 'build.yml', S, event='push')
 run(78, SCRIPTS, 'checks.yml', S, event='push')
 exec(sys.argv[1])
@@ -158,6 +171,22 @@ gate "Checks still runs" 3 "Checks at eeeeeeee still runs" 'on(A); drop(78); run
 
 gate "Checks started by hand" 0 "Checks at eeeeeeee: green" 'on(A); drop(78); run(78, SCRIPTS, "checks.yml", S)'
 gate "a red Checks started by hand after a green one" 1 "Checks at eeeeeeee is not green (failure)" 'on(A); run(79, SCRIPTS, "checks.yml", S, "failure")'
+
+# ── The cases of the kit by platform ──
+gate "a kit without the list of platforms" 0 "no test/case_platforms.tsv: no table of its cases" 'on(A)'
+gate "GitHub does not give the list of platforms" 1 "Bad Gateway" 'on(A); s["no_file"] = "test/case_platforms.tsv"'
+gate "every case on every platform" 0 "tizen-x86_64  ok  -" 'tried()'
+gate "the files of a round on other documents" 0 "tizen-x86_64  ok  -" 'table(); on(D); ci(20, A, full=False); cases(2, "linux-x64", kit=D); cases(4, "tizen-x86_64", kit=D, C2="skip")'
+gate "a file of the check here" 0 "macos-arm64   ok  ok" 'table("macos-arm64\trequired\tours\ntizen-x86_64\trequired\tours\n"); on(A); cases(4, "tizen-x86_64", C2="skip"); cases(1, "macos-arm64", SCRIPTS)'
+gate "a case that failed in a green run" 1 "linux-x64: C1, C1: failed, why" 'table(); on(A); cases(2, "linux-x64", C1="fail"); cases(4, "tizen-x86_64", C2="skip")'
+gate "a required platform without a file" 1 "linux-x64: no cases-linux-x64.json" 'table(); on(A); cases(4, "tizen-x86_64", C2="skip")'
+gate "a platform whose run has not ended" 3 "tizen-x86_64: no cases-tizen-x86_64.json" 'table(); on(A); drop(4); system(4, "tizen-emulator", A, None); cases(2, "linux-x64")'
+gate "the file of a run that does not count" 1 "linux-x64: no cases-linux-x64.json" 'table(); on(A); drop(2); ci(11, D); ci(12, A); cases(11, "linux-x64", kit=D); cases(4, "tizen-x86_64", C2="skip")'
+gate "the newest attempt of a run" 0 "linux-x64     ok  ok" 'tried(); cases(2, "linux-x64", at=20); cases(2, "linux-x64", at=10, C1="fail")'
+gate "a file of another Build" 1 "cases-linux-x64.json of run 2 does not count: it is of Build 78" 'table(); on(A); cases(2, "linux-x64", build="78"); cases(4, "tizen-x86_64", C2="skip")'
+gate "a file of other code" 1 "does not count: it is of the kit at bbbbbbbb" 'table(); on(A); cases(2, "linux-x64", kit=B); cases(4, "tizen-x86_64", C2="skip")'
+gate "a file that is no JSON" 1 "cases-linux-x64.json of run 2 does not count" 'table(); on(A); cases(2, "linux-x64", body="{"); cases(4, "tizen-x86_64", C2="skip")'
+gate "platforms without the list of skips" 1 "no test/expected_skips.tsv" 'table(skips=None); on(A)'
 
 # ── The reds on the way ──
 gate "the jobs of a run do not come" 1 "Bad Gateway" 'on(A); s["no_jobs"] = [2]'

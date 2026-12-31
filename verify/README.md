@@ -113,6 +113,7 @@ Each runs alone, with no library built, and the TUI job of `checks.yml` runs the
 | `verify/tests/manifest_test.sh` | `write_manifest.sh` against the build records |
 | `verify/tests/release_branch_test.sh` | `LIBMPV_RELEASE` against the name of a release branch |
 | `verify/tests/release_gate_test.sh` | what a release needs green before it is published |
+| `verify/tests/case_table_test.sh` | the table of the kit's cases by platform, and what it refuses |
 | `verify/tests/compare_release_test.sh` | what `compare/compare_release.py` calls a loss, on made-up dumps |
 | `verify/tests/struct_layout_test.sh` | `verify/struct_layout.py`. It needs clang |
 | `verify/tests/patches/anchor_engine_test.py` | the anchor engine of the patch scripts, the rule of the versioned markers included |

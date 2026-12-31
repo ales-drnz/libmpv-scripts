@@ -125,6 +125,8 @@ jobs:
         run: bash verify/tests/compare_release_test.sh
       - name: Release gate and the kit commit of a check
         run: bash verify/tests/release_gate_test.sh
+      - name: Cases of the kit by platform
+        run: bash verify/tests/case_table_test.sh
       - name: apt-get with a bound, in every workflow
         run: bash verify/tests/apt_install_test.sh
       - name: Android in a container
