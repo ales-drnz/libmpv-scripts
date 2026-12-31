@@ -153,10 +153,8 @@ jobs:
   # verify/tests/patches (run.sh); then, each on a minimal FFmpeg 9.0.3, the
   # filter bounds check, the sweep of every filter of the release over the
   # effect corners of mpv_audio_kit (kit_af_corners.tsv, written by the
-  # kit's tool/asan/af_corners.sh) and over the graphs of graph_corners.tsv,
-  # and the SMB and TLS checks against impacket's server
-  # with the read errors of http, HLS and DASH (network_test.sh). In the
-  # needs of Build's release, unlike tui. A failure uploads the logs as
+  # kit's tool/asan/af_corners.sh) and over the graphs of graph_corners.tsv.
+  # In the needs of Build's release, unlike tui. A failure uploads the logs as
   # native-test-logs.
   native:
     name: Native tests (ASan)
@@ -200,13 +198,6 @@ jobs:
           cat verify/tests/kit_af_corners.tsv verify/tests/graph_corners.tsv > builds/sweep.tsv
           CC=gcc FFMPEG_TOOLCHAIN=gcc-asan JOBS=4 SWEEP_TIMEOUT=20 \
             bash verify/tests/filter_bounds_test.sh --sweep builds/sweep.tsv builds/filter-sweep
-      # impacket is the SMB server of the test, pinned, in a venv of its own.
-      - name: FFmpeg SMB, TLS and read errors
-        if: ${{ !cancelled() }}
-        run: |
-          python3 -m venv builds/impacket
-          builds/impacket/bin/pip install --quiet impacket==0.13.1
-          SMB_PYTHON="$PWD/builds/impacket/bin/python" JOBS=4 bash verify/tests/network_test.sh builds/network
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -218,8 +209,46 @@ jobs:
             builds/filter-bounds/*.err
             builds/filter-sweep/*.log
             builds/filter-sweep/sweep/*.err
+          if-no-files-found: ignore
+
+  # The network side, with AddressSanitizer, on a minimal FFmpeg 9.0.3 with the
+  # patches of the build: the SMB and TLS checks against impacket's server and
+  # the read errors of http, HLS and DASH (network_test.sh), then the native
+  # tests of the player that Ubuntu's FFmpeg cannot run (PATCHED of run.sh), on
+  # a libmpv linked with that same FFmpeg. In the needs of Build's release, as
+  # native. A failure uploads the logs as network-test-logs.
+  network:
+    name: Native tests (patched FFmpeg)
+    if: ${{ !inputs.only || inputs.only == 'native' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install meson, ninja, cmake, FFmpeg and OpenSSL
+        run: |
+          mapfile -t packages < .github/ci/native_packages.txt
+          bash .github/ci/apt_install.sh --no-install-recommends "${packages[@]}" python3-venv
+      - name: Fewer mmap random bits for ASan
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      # impacket is the SMB server of the test, pinned, in a venv of its own.
+      - name: FFmpeg SMB, TLS and read errors
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv builds/impacket
+          builds/impacket/bin/pip install --quiet impacket==0.13.1
+          SMB_PYTHON="$PWD/builds/impacket/bin/python" JOBS=4 bash verify/tests/network_test.sh builds/network
+      - name: The player on that FFmpeg
+        if: ${{ !cancelled() }}
+        run: FFMPEG_PREFIX="$PWD/builds/network/ffprefix" JOBS=4 bash verify/tests/native/run.sh builds/native-patched
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: network-test-logs
+          path: |
             builds/network/logs/
             builds/network/runs/*.log*
+            builds/native-patched/logs/
+            builds/native-patched/runs/*.log
           if-no-files-found: ignore
 
   # The native tests again, under valgrind memcheck (MEMCHECK=1, no

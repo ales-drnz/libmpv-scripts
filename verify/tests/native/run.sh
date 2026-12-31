@@ -59,6 +59,10 @@
 # COVERAGE=1 also builds libmpv with gcov (-Db_coverage=true): each test
 # adds its counts to the .gcda files of the build dir, which gcov reads after
 # the run (verify/tests/coverage.sh). Use a work dir of its own.
+# FFMPEG_PREFIX=<dir> links libmpv with the static FFmpeg of that prefix
+# instead of the system's: the ffprefix of a network_test.sh work dir, which has
+# the patches of the build. It runs the modes of PATCHED, which need them, or
+# the ones named. Use a work dir of its own.
 # SHARD=2/4 runs the second of four parts: every fourth mode, from the
 # second. --list prints the modes a call would run, and builds nothing.
 # --reuse keeps the libmpv of the work dir while the patches and what builds
@@ -90,6 +94,16 @@ my_turn() { (( TURN++ % PARTS == PART - 1 )); }
 CC="${CC:-gcc}"; export CC
 JOBS="${JOBS:-4}"
 WANT_DISABLED="${DISABLED_PATCHES:-}"
+# Static libraries: meson asks for what they need too, and the inline assembly
+# of FFmpeg links into a shared library with -Bsymbolic alone. SDL2 has no part
+# in the tests that run there.
+FFMPEG_PREFIX="${FFMPEG_PREFIX:-}" LINK=() SDL=enabled
+if [[ -n "$FFMPEG_PREFIX" ]]; then
+  FFMPEG_PREFIX="$(cd "$FFMPEG_PREFIX" && pwd)" || exit 1
+  export PKG_CONFIG_PATH="$FFMPEG_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  export PKG_CONFIG="pkg-config --static"
+  LINK=(-Wl,-Bsymbolic) SDL=disabled
+fi
 # Not the whole of -fsanitize=undefined: upstream mpv is not clean under it,
 # and these two are the classes the analysis code can hit on a hostile file.
 SAN=()
@@ -309,34 +323,30 @@ OPEN_DEFECTS=()
 if [[ "$(pkg-config --modversion libavformat 2>/dev/null)" == 63.16.* ]]; then
   OPEN_DEFECTS+=("analysis_start_test ogg the system FFmpeg 9.1 times the first Vorbis page of gaplate.ogg from zero")
 fi
-# A live AAC cut and read again (network_hold_test live) needs the http.c
-# and the ADTS demuxer of FFmpeg 9.1 (libavformat 63.16), which the build
-# has through patch_ffmpeg_http_read_errors.py V6 and its own 9.0.3: an
-# older system FFmpeg (6.1 on Ubuntu 24.04) finds the ADTS frame at the
-# cut corrupt again once the read goes on, and the file is held for good.
-# The kit's network lab plays the same cut on the libmpv of the build.
+# <test> <modes...>: the modes that need the FFmpeg of the build, skipped on the
+# system's unless named, and the ones a run with FFMPEG_PREFIX picks. One with
+# a + runs on both.
+PATCHED=(
+  # A refused segment or list: patch_ffmpeg_segment_skips.py and
+  # patch_ffmpeg_open_errors.py.
+  "source_gone_test once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 login loginurl file410 +manifest +manifestdash +list +backfile"
+  # alimiter gives what it holds without latency=1:
+  # patch_ffmpeg_alimiter_drain.py.
+  "af_switch_test off"
+)
 lavf="$(pkg-config --modversion libavformat 2>/dev/null || echo 0)"
-if [[ "$(printf '%s\n' "$lavf" 63.16 | sort -V | head -1)" != 63.16 ]]; then
-  OPEN_DEFECTS+=("network_hold_test live the system FFmpeg is older than 9.1 (libavformat $lavf): its ADTS demuxer finds the cut frame corrupt again after the read goes on")
-fi
-# MPEG-TS packets with no program in them (open_error_test nostreams): the
-# avformat_find_stream_info() of an older FFmpeg (6.1 on Ubuntu 24.04) does
-# not fail on them, so there is no error to carry. The mode passes on 9.1
-# and on the library of the build (9.0.3, libavformat 63.1).
-if [[ "$(printf '%s\n' "$lavf" 63.1 | sort -V | head -1)" != 63.1 ]]; then
-  OPEN_DEFECTS+=("open_error_test nostreams the system FFmpeg is older than 9.0 (libavformat $lavf): it opens a stream without programs with no error")
-fi
-# alimiter gives what it holds without latency=1 through a patch of the build
-# (patch_ffmpeg_alimiter_drain.py); the kit switches it off on that library.
-OPEN_DEFECTS+=("af_switch_test off the system FFmpeg lacks patch_ffmpeg_alimiter_drain.py")
-# Without the options and the codes of the build's FFmpeg (mak_network_hold, ...)
-# a refused segment is skipped as upstream does. segment_gone_test of
-# network_test.sh has the demuxers of the build.
-for m in once oncedash skip skipdash next nextdash start startdash first firstdash newurl newurldash \
-         dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growing503 growingdash \
-         login loginurl file410; do
-  OPEN_DEFECTS+=("source_gone_test $m the system FFmpeg lacks patch_ffmpeg_segment_skips.py and patch_ffmpeg_open_errors.py")
-done
+# older <version>: the system FFmpeg has an older libavformat, or this is the
+# run on the FFmpeg of the build.
+older() { [[ -n "$FFMPEG_PREFIX" || "$(printf '%s\n' "$lavf" "$1" | sort -V | head -1)" != "$1" ]]; }
+# A live AAC cut and read again needs the http.c and the ADTS demuxer of
+# FFmpeg 9.1 (libavformat 63.16), which the build has through
+# patch_ffmpeg_http_read_errors.py V6 and its own 9.0.3: 6.1 (Ubuntu 24.04)
+# finds the ADTS frame at the cut corrupt again once the read goes on, and the
+# file is held for good.
+older 63.16 && PATCHED+=("network_hold_test live")
+# MPEG-TS packets with no program in them: avformat_find_stream_info() of an
+# FFmpeg older than 9.0 does not fail on them, so there is no error to carry.
+older 63.1 && PATCHED+=("open_error_test nostreams")
 # <test> <mode> <reason>: modes that MEMCHECK=1 leaves out, as skipped with
 # the reason, unless the mode is named on the command line: a mode that
 # valgrind cannot run at all. A check of a real-time pace is left out by
@@ -375,6 +385,9 @@ for a in "$@"; do
   m=""; [[ "$a" == *:* ]] && m="${a#*:}"
   SEL["${a%%:*}"]="${m//,/ }"
 done
+if [[ -n "$FFMPEG_PREFIX" ]] && (( ! ${#SEL[@]} )); then
+  for p in "${PATCHED[@]}"; do m="${p#* }"; SEL["${p%% *}"]="${m//+/}"; done
+fi
 picked() { (( ${#SEL[@]} == 0 )) || [[ -v "SEL[$1]" ]]; }
 # picked_modes <test> <modes...>: the listed modes the selection keeps.
 picked_modes() {
@@ -385,10 +398,10 @@ picked_modes() {
   echo "${out[*]}"
 }
 
-# open_defect <test> <mode>: prints the reason and returns 0 when the mode
-# is in OPEN_DEFECTS, or in MEMCHECK_SLOW in a MEMCHECK=1 run, and the
+# left_out <test> <mode>: prints the reason and returns 0 when the mode
+# is in OPEN_DEFECTS, in PATCHED without a + on the system FFmpeg, or in MEMCHECK_SLOW in a MEMCHECK=1 run, and the
 # command line does not name it.
-open_defect() {
+left_out() {
   local d dt dm why
   [[ " ${SEL[$1]:-} " == *" $2 "* ]] && return 1
   if [[ "$MEMCHECK" == 1 ]]; then
@@ -400,6 +413,11 @@ open_defect() {
   for d in "${OPEN_DEFECTS[@]}"; do
     read -r dt dm why <<< "$d"
     if [[ "$dt" == "$1" && "$dm" == "$2" ]]; then echo "open defect, $why"; return 0; fi
+  done
+  for d in "${PATCHED[@]}"; do
+    if [[ -z "$FFMPEG_PREFIX" && "${d%% *}" == "$1" && " $d " == *" $2 "* ]]; then
+      echo "it needs the patched FFmpeg, and runs with FFMPEG_PREFIX"; return 0
+    fi
   done
   return 1
 }
@@ -441,6 +459,7 @@ rm -rf "$RUNS"; mkdir -p "$RUNS" "$BIN"
 # ones left out.
 recipe() {
   { (cd "$ROOT" && find patches scripts/shared -type f ! -name '*.pyc' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+    [[ -z "$FFMPEG_PREFIX" ]] || sha256sum "$FFMPEG_PREFIX"/lib/*.a
     echo "$DISABLED_PATCHES"; } | sha256sum | cut -d' ' -f1
 }
 if [[ -f "$BLD/libmpv.so" && "$(cat "$WORK/recipe" 2> /dev/null)" != "$(recipe)" ]]; then
@@ -520,9 +539,9 @@ if (( NEED_BUILD )) && [[ ! -f "$BLD/libmpv.so" || $REUSE == 0 ]]; then
   (( $? == 0 )) || { tail -20 "$WORK/logs/apply.log"; die "the mpv patches failed"; }
   ( cd "$SRC" && meson setup "$BLD" -Dbuildtype=debug -Doptimization=1 -Dauto_features=disabled \
       -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dtests=false -Dgl=disabled \
-      -Dplain-gl=disabled -Drubberband=disabled -Dzlib=enabled -Dsdl2-audio=enabled -Db_sanitize="$BSAN" -Db_lundef=false \
+      -Dplain-gl=disabled -Drubberband=disabled -Dzlib=enabled -Dsdl2-audio="$SDL" -Db_sanitize="$BSAN" -Db_lundef=false \
       "${COVER[@]}" \
-      ${SAN[0]:+-Dc_args="${SAN[*]}" -Dc_link_args="${SAN[*]}"}
+      ${SAN[0]:+-Dc_args="${SAN[*]}"} ${SAN[0]:+-Dc_link_args="${SAN[*]}"} ${LINK[0]:+-Dc_link_args="${SAN[*]} ${LINK[*]}"}
   ) > "$WORK/logs/setup.log" 2>&1 || { tail -30 "$WORK/logs/setup.log"; die "meson setup failed"; }
   ninja -C "$BLD" -j"$JOBS" > "$WORK/logs/ninja.log" 2>&1 || {
     grep -B2 -A8 'error' "$WORK/logs/ninja.log" | head -60; die "the mpv build failed"; }
@@ -691,7 +710,7 @@ for c in "${CASES[@]}"; do
   fi
   [[ "${BUILT[$t]}" == 1 ]] || continue
   for m in "${modes[@]}"; do
-    if why="$(open_defect "$t" "$m")"; then
+    if why="$(left_out "$t" "$m")"; then
       skip "$t $m: $why"
     else
       run_mode "$t" "$m" "$fx" "$http"

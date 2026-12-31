@@ -8,12 +8,14 @@
 # and libsmb2, checks them against scripts/shared/_sources.sha256, and
 # builds with AddressSanitizer libsmb2 (without Kerberos, like the release
 # builds) and a minimal FFmpeg: the file, tcp, udp, tls (system OpenSSL),
-# http and libsmb2 protocols, the wav, hls, mpegts, dash (libxml2), mov, mp3
-# and flac demuxers and the aac decoder, with patch_ffmpeg_libsmb2.py,
+# http and libsmb2 protocols, the aac, wav, hls, mpegts, dash (libxml2), mov, mp3
+# and flac demuxers, the aac and flac decoders and alimiter, with patch_ffmpeg_libsmb2.py,
 # patch_ffmpeg_embed_cacert.py, patch_ffmpeg_advanced_editlist.py,
 # patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py and
-# patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py and
-# patch_ffmpeg_open_errors.py applied.
+# patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py,
+# patch_ffmpeg_open_errors.py and patch_ffmpeg_alimiter_drain.py applied.
+# native/run.sh links libmpv with it too (FFMPEG_PREFIX=<work dir>/ffprefix),
+# for the tests of the player that need these patches.
 # Then it runs, each mode in its own process:
 #   - smb_url_test: the URL handling of libsmb2.c, password and percent
 #     decoding (F85, F86);
@@ -160,7 +162,7 @@ if [[ ! -f "$PREFIX/lib/libsmb2.a" ]]; then
   rm -rf "$WORK/build/libsmb2"
   cmake -S "$WORK/src/libsmb2" -B "$WORK/build/libsmb2" -GNinja -DCMAKE_C_COMPILER="$CC" \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_LIBDIR=lib \
-    -DBUILD_SHARED_LIBS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_LibKrb5=ON -DHAVE_LIBKRB5=0 \
+    -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_DISABLE_FIND_PACKAGE_LibKrb5=ON -DHAVE_LIBKRB5=0 \
     -DHAVE_GSSAPI_GSSAPI_H=0 -DCMAKE_C_FLAGS="${ASAN[*]} -O1 -g" \
     > "$WORK/logs/libsmb2.log" 2>&1 &&
     ninja -C "$WORK/build/libsmb2" -j"$JOBS" install >> "$WORK/logs/libsmb2.log" 2>&1 || {
@@ -176,14 +178,16 @@ if [[ ! -f "$BLD/config.h" ]]; then
   mkdir -p "$WORK/pristine" "$BLD"
   for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c mp3dec.c flacdec.c; do cp "$SRC/libavformat/$f" "$WORK/pristine/"; done
   for f in error.h error.c; do cp "$SRC/libavutil/$f" "$WORK/pristine/"; done
+  cp "$SRC/libavfilter/af_alimiter.c" "$WORK/pristine/"
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" \
     > "$WORK/logs/patch.log" 2>&1 || { cat "$WORK/logs/patch.log"; die "patch_ffmpeg_libsmb2.py failed"; }
   ( cd "$BLD" && "$SRC/configure" --prefix="$FFPREFIX" --cc="$CC" --toolchain="$TOOLCHAIN" \
       --disable-everything --disable-autodetect --disable-programs --disable-doc \
-      --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
+      --disable-avdevice --disable-swscale --disable-x86asm --enable-pic \
       --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 --enable-zlib \
       --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
-      --enable-demuxer=wav,hls,mpegts,dash,mov,mp3,flac --enable-decoder=pcm_s16le,aac --enable-parser=aac,mpegaudio,flac \
+      --enable-demuxer=aac,wav,hls,mpegts,dash,mov,mp3,flac --enable-decoder=pcm_s16le,aac,flac \
+      --enable-parser=aac,mpegaudio,flac --enable-filter=alimiter,aresample \
       "${COVER[@]}"
   ) > "$WORK/logs/configure.log" 2>&1 || { tail -30 "$WORK/logs/configure.log"; die "FFmpeg configure failed"; }
 fi
@@ -192,6 +196,8 @@ fi
 # keeps them newer than their objects, so make rebuilds them).
 { python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_libsmb2.py" "$SRC" "$ROOT/patches/ffmpeg/libsmb2.c" &&
   touch "$SRC/libavformat/libsmb2.c" &&
+  cp "$WORK/pristine/af_alimiter.c" "$SRC/libavfilter/" &&
+  python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_alimiter_drain.py" "$SRC" &&
   for f in tls_openssl.c tls.h rtsp.c rtsp.h http.c hls.c dashdec.c mov.c isom.h tcp.c mp3dec.c flacdec.c; do cp "$WORK/pristine/$f" "$SRC/libavformat/$f"; done &&
   for f in error.h error.c; do cp "$WORK/pristine/$f" "$SRC/libavutil/$f"; done &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_embed_cacert.py" "$SRC" &&

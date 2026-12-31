@@ -53,7 +53,7 @@ else
   done < <(
     if (( FFMPEG )); then
       for p in "$PRISTINE"/*.c; do
-        for d in libavformat libavutil; do
+        for d in libavformat libavutil libavfilter; do
           [[ -f "$SRC/$d/${p##*/}" ]] && ! cmp -s "$p" "$SRC/$d/${p##*/}" && echo "$SRC/$d/${p##*/}"
         done
       done
