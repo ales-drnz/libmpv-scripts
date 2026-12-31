@@ -324,7 +324,8 @@ everything but the pin of the libraries is ready by then.
    .github/ci/release_checks.py <Build run id> <kit commit> --ref <kit branch>
    ```
 
-   It can be stopped and called again. A red of the machine (a download, a
+   It reads the reds of the Build before it starts anything. It can be
+   stopped and called again. A red of the machine (a download, a
    mirror, a container that does not start) runs again by itself, and is
    written in a register. A red test stops it: read the log, then write the
    reason with `--explain <job> "<why>"`. It never runs a test again.

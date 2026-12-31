@@ -123,6 +123,14 @@ begin 's["compare"] = "diverged"'
 follow "a main that moved" 2 "cannot move forward" --ref wip/x
 begin 's["runs"][0]["conclusion"] = "failure"'
 follow "a red Build" 2 "is not green" --ref wip/x
+old='s["runs"][0]["run_attempt"] = 2; s["jobs"] += [{"id": 907, "run": 77, "name": "Linux outputs", "conclusion": "failure", "run_attempt": 1, "log": "FAIL default:pipewire"}, {"id": 908, "run": 77, "name": "Linux outputs", "conclusion": "success", "run_attempt": 2}]'
+begin "$old"
+follow "a red of the Build that a second attempt hid stops at the start" 1 "release_checks.py --explain 907" --ref wip/x
+expect "before anything is started" 0 "$(calls 'workflow run')"
+timeout 30 python3 "$TMP/ci/release_checks.py" --explain 907 "the sink came late: 0 of 200 when repeated" > "$dir/out" 2>&1
+follow "and goes on once it is explained" 0 "gate asked" --ref wip/x
+begin "$old; s['jobs'][0]['log'] = MACHINE"
+follow "a red of the Build for the machine is written down" 0 "Build: Linux outputs is red for the machine (redroid)" --ref wip/x
 begin 's["down"] = True'
 RELEASE_PATIENCE=0.2 follow "GitHub does not answer" 4 "does not answer" --ref wip/x
 

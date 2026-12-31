@@ -18,7 +18,8 @@ the Build by default.
 --status says where things are and leaves, --no-launch follows without
 starting anything.
 
-A red is read from its log. The ones of a machine have a line that only our
+The reds of the Build come first, of every attempt: nothing starts before each
+is explained. A red is read from its log. The ones of a machine have a line that only our
 scripts or the runner print, when what failed never reached our code; they
 are few, and are named in MACHINE. A run whose reds are all of a machine
 runs its failed jobs again, once or twice, and each is written in the
@@ -258,10 +259,13 @@ class Release:
             'exceeded the maximum execution time' in note['message']
             for note in api(f"repos/{repo}/check-runs/{job['id']}/annotations"))
 
-    def reds(self, name, repo, run):
+    def reds(self, name, repo, run, attempts='latest'):
         """The red jobs of a run, all of them in the register: leaves on one
         that is neither a machine's nor explained."""
-        jobs = api(f'repos/{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100')['jobs']
+        jobs, page = [], 1
+        while len(jobs) == 100 * (page - 1):
+            jobs += api(f'repos/{repo}/actions/runs/{run}/jobs?filter={attempts}&per_page=100&page={page}')['jobs']
+            page += 1
         red = [job for job in jobs if (job['conclusion'] in ('failure', 'timed_out') or self.hung(repo, job))
                and 'Flutter latest' not in job['name']]
         # The Summary of the check is red because another job is: last.
@@ -288,7 +292,7 @@ class Release:
                 f"{name}: {job['name']} is red, https://github.com/{repo}/actions/runs/{run}/job/{job['id']}",
                 *(f'  {line}' for line in said),
                 f'Its log could not be read ({unread}).' if unread else f'Its log is {kept}.',
-                'The other runs go on. Once it is understood:',
+                'What was started goes on. Once it is understood:',
                 f"  .github/ci/release_checks.py --explain {job['id']} \"<why>\""]))
         return red
 
@@ -348,7 +352,14 @@ def follow(args):
     launch = not (args.status or args.no_launch)
     while True:
         try:
-            release = release or Release(args)
+            if not release:
+                release = Release(args)
+                looked = False
+            if not looked:
+                # The gate asks for every red of the Build: better now than
+                # after two hours of checks.
+                release.reds('Build', REPO, release.build, 'all')
+                looked = True
             states = release.round(launch)
             down = None
         except (Down, json.JSONDecodeError) as error:
