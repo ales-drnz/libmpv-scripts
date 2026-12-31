@@ -6,7 +6,7 @@
 """Patch mpv audio sources for iOS compatibility.
 
 iOS lacks the CoreAudio Hardware Abstraction Layer (HAL) that macOS provides.
-This patch applies five changes:
+This patch applies six changes:
 
 1. ao_avfoundation.m: Comments out macOS-only setAudioOutputDeviceUniqueID
 2. ao_audiounit.m, ao_avfoundation.m: The mix options of the session are the
@@ -14,6 +14,9 @@ This patch applies five changes:
 3. ao.h: Adds iOS stub types for CoreAudio HAL types
 4. ao_coreaudio_utils.c: Guards macOS code, adds iOS stub implementations
 5. ao_audiounit.m, ao_avfoundation.m: Remove the MoviePlayback session mode
+6. ao_audiounit.m, ao_avfoundation.m: The session is activated when the sound
+   starts, not when the output opens (mono and stereo), and deactivated only
+   by the output that activated it
 
 Every change is computed first and the files are written at the end, so a
 step that fails leaves the tree as it was.
@@ -235,6 +238,83 @@ int64_t ca_get_latency(const AudioTimeStamp *ts) {
 MOVIE_MODE = '    [instance setMode:AVAudioSessionModeMoviePlayback error:nil];\n'
 
 
+# ── 6. ao_audiounit.m, ao_avfoundation.m: when the session is active ────────
+# session/session_insert.m says the rule. What the app must see at each step:
+#   opened paused, mono or stereo   nothing: the other apps play on
+#   start, unpause, seek            activated, then the latency of the route
+#                                   is read
+#   interruption, then start        activated again
+#   refused                         an error in the log; the next start tries
+#                                   again
+#   closed                          deactivated if it was activated here
+# The restart of avfoundation on a notification of the renderer is not a start
+# of the player, and activates nothing.
+
+SESSION_MARKER = 'MAK_IOS_SESSION_ACTIVE_V1'
+PRIV = 'struct priv {\n'
+PRIV_NEW = PRIV + '    struct mak_session session;\n'
+MAX_CHANNELS = '    NSInteger maxChannels = instance.maximumOutputNumberOfChannels;\n'
+PREF_CHANNELS = '    NSInteger prefChannels = MIN(maxChannels, ao->channels.num);\n'
+ACTIVATE = (
+    '    [instance setActive:YES error:nil];\n'
+    '    [instance setPreferredOutputNumberOfChannels:prefChannels error:nil];\n'
+)
+OPEN = '    mak_session_open(ao, &p->session); // ' + SESSION_MARKER + '\n'
+CLOSE = '    mak_session_close(&p->session); // ' + SESSION_MARKER + '\n'
+
+# The channels of a route that is not active are not those of the route.
+AU_STEREO = '    if (af_fmt_is_spdif(ao->format) || instance.outputNumberOfChannels <= 2 ||\n'
+AU_STEREO_NEW = (
+    '    if (af_fmt_is_spdif(ao->format) || ao->channels.num <= 2 || // ' + SESSION_MARKER + '\n'
+    '        instance.outputNumberOfChannels <= 2 ||\n'
+)
+AU_LATENCY = '    p->device_latency = [instance outputLatency];\n'
+AU_LATENCY_NEW = (
+    '    mak_session_activate(ao, &p->session); // ' + SESSION_MARKER + '\n'
+    + AU_LATENCY
+)
+AU_CLOSE = (
+    '    [AVAudioSession.sharedInstance\n'
+    '        setActive:NO\n'
+    '        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation\n'
+    '        error:nil];\n'
+)
+# A failed init is not closed by uninit().
+AU_FAILED = 'coreaudio_error:\n    return CONTROL_ERROR;\n'
+AU_FAILED_NEW = (
+    'coreaudio_error:\n'
+    '    mak_session_close(&((struct priv *)ao->priv)->session); // ' + SESSION_MARKER + '\n'
+    '    return CONTROL_ERROR;\n'
+)
+
+AVF_PAUSE = '    } else {\n        [p->synchronizer setRate:1];\n'
+AVF_PAUSE_NEW = (
+    '    } else {\n'
+    '        mak_session_activate(ao, &p->session); // ' + SESSION_MARKER + '\n'
+    '        [p->synchronizer setRate:1];\n'
+)
+AVF_SET_PAUSE = 'static bool set_pause(struct ao *ao, bool paused)\n'
+AVF_SET_PAUSE_NEW = (
+    '// ' + SESSION_MARKER + ': start() alone is also the restart of a notification.\n'
+    'static void mak_start(struct ao *ao)\n'
+    '{\n'
+    '    struct priv *p = ao->priv;\n'
+    '    mak_session_activate(ao, &p->session);\n'
+    '    start(ao);\n'
+    '}\n'
+    '\n'
+    + AVF_SET_PAUSE
+)
+AVF_DRIVER = '    .start          = start,\n'
+AVF_DRIVER_NEW = '    .start          = mak_start, // ' + SESSION_MARKER + '\n'
+AVF_CLOSE = (
+    '    [AVAudioSession.sharedInstance setActive:NO\n'
+    '        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation\n'
+    '        error:nil\n'
+    '    ];\n'
+)
+
+
 def guard_utils(src):
     """ao_coreaudio_utils.c with its code wrapped in !TARGET_OS_IPHONE and
     the iOS stubs appended."""
@@ -288,6 +368,26 @@ def apply(p):
                    f'other setMode call; the session code of mpv changed')
             continue
         p.edit(rel, MOVIE_MODE, '', 'MoviePlayback setMode line')
+
+    session = p.asset('session/session_insert.m')
+    p.edits(AU, [
+        ('struct priv', PRIV, session + PRIV_NEW),
+        ('preferred channels', PREF_CHANNELS, ''),
+        ('setActive of init', ACTIVATE, OPEN),
+        ('stereo output', AU_STEREO, AU_STEREO_NEW),
+        ('start', AU_LATENCY, AU_LATENCY_NEW),
+        ('setActive of uninit', AU_CLOSE, CLOSE),
+        ('failed init', AU_FAILED, AU_FAILED_NEW),
+    ], marker=SESSION_MARKER)
+    if p.edits(AVF, [
+        ('struct priv', PRIV, session + PRIV_NEW),
+        ('channels of the route', MAX_CHANNELS + PREF_CHANNELS, ''),
+        ('setActive of init', ACTIVATE, OPEN),
+        ('set_pause', AVF_SET_PAUSE, AVF_SET_PAUSE_NEW),
+        ('unpause', AVF_PAUSE, AVF_PAUSE_NEW),
+        ('start of the driver', AVF_DRIVER, AVF_DRIVER_NEW),
+    ], marker=SESSION_MARKER):
+        p.edit(AVF, AVF_CLOSE, CLOSE, 'setActive of a failed init and of uninit', times=2)
 
 
 anchor.main(apply, 'patch_ios_audio_stubs', usage='<mpv_source_dir>')

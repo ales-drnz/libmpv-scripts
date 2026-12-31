@@ -8,9 +8,11 @@
 # (F62) with the mix options the app put on the session, give the same
 # options to the setCategory of ao_avfoundation.m, which set none, drop
 # mpv's setMode:MoviePlayback from both files (F187), keep setCategory and
-# setActive, and run a second time without effect. When the block, the
-# avfoundation setCategory or a setMode call is not in the shape it edits,
-# it must fail and write no file.
+# setActive, which must go from the init of both files to the start of the
+# sound (session/session_insert.m; ios_session_test.sh runs it), and run a
+# second time without effect. When the block, the avfoundation setCategory, a
+# setMode call or the setActive of init is not in the shape it edits, it must
+# fail and write no file.
 #
 # Usage: bash verify/tests/patches/ios_audio_stubs_patch_test.sh <pristine mpv source dir> <work dir>
 
@@ -64,6 +66,8 @@ for f in $AU $AVF; do
   ! grep -q 'setMode:' "$T/ok/$f"; check $? "pristine: no setMode left in $(basename $f)"
   grep -q 'setCategory:AVAudioSessionCategoryPlayback' "$T/ok/$f"; check $? "pristine: setCategory kept in $(basename $f)"
   grep -q 'setActive:YES' "$T/ok/$f"; check $? "pristine: setActive kept in $(basename $f)"
+  [[ $(grep -c 'setActive:YES' "$T/ok/$f") == 1 && $(grep -c 'setActive:NO' "$T/ok/$f") == 1 ]]
+  check $? "pristine: one place activates and one deactivates in $(basename $f)"
 done
 cp -a "$T/ok" "$T/ok.before"
 python3 -B "$P" "$T/ok" > /dev/null 2>&1; check $? "pristine: a second run applies"
@@ -106,6 +110,13 @@ edit "$T/mode-shape/$AVF" "$MODE" '    [instance setMode:AVAudioSessionModeMovie
                 error:nil];
 '
 broken mode-shape
+
+# The setActive of init takes an error pointer.
+tree active-err
+edit "$T/active-err/$AU" '    [instance setActive:YES error:nil];
+' '    [instance setActive:YES error:&err];
+'
+broken active-err
 
 if (( fails > 0 )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"
