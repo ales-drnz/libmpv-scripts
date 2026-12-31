@@ -161,6 +161,11 @@ fi
 [[ -f "$d/gap.ts" ]] || ff -i "$d/gap.flac" -c:a aac -b:a 192k -f mpegts "$d/gap.ts"
 [[ -f "$d/gaplate.ts" ]] || ff -i "$d/gap.flac" -c:a aac -b:a 192k -output_ts_offset 3600 -f mpegts "$d/gaplate.ts"
 [[ -f "$d/gaplate.ogg" ]] || ff -i "$d/gap.flac" -c:a libvorbis -q:a 5 -output_ts_offset 100 "$d/gaplate.ogg"
+# A sound that dies away and starts again every 0.37 s: libvorbis goes from
+# long to short blocks at each start. The reference is its own decode.
+[[ -f "$d/shorts.ogg" ]] || ff -f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+90*t)*t)*exp(-6*mod(t\,0.37))+0.05*sin(2*PI*330*t)':s=48000:d=10" \
+  -ac 2 -c:a libvorbis -q:a 5 "$d/shorts.ogg"
+[[ -f "$d/shorts.wav" ]] || ff -i "$d/shorts.ogg" -c:a pcm_f32le "$d/shorts.wav"
 # Duration overestimate (F66): ADTS AAC that starts with 3 s of silence, so
 # the duration lavf estimates from the bitrate of its first frames is far
 # longer than its 40 s.

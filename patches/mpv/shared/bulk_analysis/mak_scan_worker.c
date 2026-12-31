@@ -246,9 +246,15 @@ MP_THREAD_VOID mak_scan_worker_thread(void *p)
      * worker 0's sequential count trails the timestamps by, so every worker
      * puts a sample where one decode of the whole file would. The
      * coordinator only fans out a format whose timestamps after a seek are
-     * sample-exact. Without a measurable offset the worker falls back to
-     * counting from its first frame. */
+     * sample-exact, which single ones later on need not be: a frame goes
+     * right after the samples before it, once a timestamp has [settled] where
+     * they end, unless its own is a whole frame or more away or data was lost.
+     * FFmpeg 9.0 stamps a short Vorbis block after a long one 448 samples late
+     * (vorbis_packet takes the block before it for a short one). Without a
+     * measurable offset the worker falls back to counting from its first
+     * frame. */
     bool    from_pts   = false;
+    bool    settled    = false;
     int64_t pts_offset = 0;
     if (a->sample_start > 0) {
         from_pts = measure_pts_offset(fmt, dec, pkt, iframe, a, &pts_offset);
@@ -278,6 +284,7 @@ reseek:
             goto cleanup;
         avcodec_flush_buffers(dec);
         checking = target > 0;
+        settled = false;
     }
 
     int64_t emitted_samples = 0;
@@ -317,7 +324,10 @@ reseek:
             ret = avcodec_send_packet(dec, pkt);
             av_packet_unref(pkt);
         }
-        if (ret < 0) continue;
+        if (ret < 0) {
+            settled = false;
+            continue;
+        }
 
         while (1) {
             ret = avcodec_receive_frame(dec, iframe);
@@ -354,8 +364,13 @@ reseek:
             /* What a decoder gives at the end goes after the samples before
              * it: Opus stamps it with the time of its last frame. */
             if (from_pts && iframe->pts != AV_NOPTS_VALUE &&
-                !(draining && anchored))
-                frame_seq_pos = frame_sample_pos - pts_offset;
+                !(draining && anchored)) {
+                int64_t at = frame_sample_pos - pts_offset;
+                int64_t off = llabs(at - emitted_samples);
+                settled = anchored && (!off ||
+                                       (settled && off < iframe->nb_samples));
+                frame_seq_pos = settled ? emitted_samples : at;
+            }
 
             frame_end = frame_seq_pos + iframe->nb_samples;
             same_rate &= iframe->sample_rate == a->sample_rate;

@@ -218,7 +218,7 @@ CASES=(
   "lib analysis_midchange_test hostile 2000000 http"
   "lib analysis_declared_test hostile - short long longwav huge"
   "lib analysis_declared_test hostile 2000000 shorthttp longhttp hugehttp"
-  "lib analysis_start_test analysis - ts late ogg"
+  "lib analysis_start_test analysis - ts late ogg oggshort"
   "lib analysis_start_test analysis 2000000 http"
   "lib analysis_tail_test analysis 2000000 over"
   "lib analysis_tail_test analysis 2000000:400000 overcut"
