@@ -333,7 +333,8 @@ run_tls() {
 
 run_open_errors() {
   local t="$RUNS/open" port closed http srv hsrv m r
-  compile open_errors_test -Wl,--wrap=connect || return
+  compile open_errors_test -Wl,--wrap=connect \
+    -I"$BLD" -I"$SRC" -I"$SRC/libavformat" || return
   mkdir -p "$t"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
     -subj /CN=network-test -addext subjectAltName=IP:127.0.0.1,DNS:localhost \

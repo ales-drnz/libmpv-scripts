@@ -70,7 +70,7 @@ struct stream { const struct stream_info *info; const char *mime_type; int mak_r
 static bool mp_cancel_test(struct mp_cancel *c) { return c != NULL; }
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "../../patches/mpv/shared/open_error/open_cause_insert.c"
-#include "../../patches/ffmpeg/segment_skips/held_insert.c"
+#include "../../patches/ffmpeg/segment_skips/mak_segments.h"
 
 static int fails;
 static void check(int ok, const char *what)
@@ -183,7 +183,7 @@ int main(int argc, char **argv)
                      mak_open_cause(r, true, false));
             check(mak_open_cause(r, true, false) == MAK_OPEN_CAUSE_SERVER, e);
             snprintf(e, sizeof e, "%d: a segment waits for it", codes[n]);
-            check(mak_segment_class(r, 1) == 1, e);
+            check(mak_segment_class(r, 1) == MAK_SEGMENT_HELD, e);
         }
         av_strerror(AVERROR_MAK_HTTP_LATER, e, sizeof e);
         check(!strncmp(e, "Server asked to send the request again", 38), "its text");
