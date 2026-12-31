@@ -18,7 +18,7 @@ cp "$ROOT/verify/tests/fake_gh.py" "$TMP/bin/gh"
 chmod +x "$TMP/bin/gh"
 cp "$ROOT/.github/ci/release_checks.py" "$ROOT/.github/ci/kit_content.sh" "$TMP/ci/"
 printf '#!/usr/bin/env bash\necho "gate asked"\nexit "${GATE:-0}"\n' > "$TMP/ci/release_gate.sh"
-export PATH="$TMP/bin:$PATH" RELEASE_POLL=0.05
+export PATH="$TMP/bin:$PATH" RELEASE_POLL=0.05 RELEASE_HOLD=0
 
 # The state of each case: nothing ran yet but the Build and its Checks, and
 # what a line of Python changes. A run started by hand is green at once
@@ -49,6 +49,22 @@ def building(collected, **verify):
 def early():
     """The kit takes the libraries of a Build that goes on."""
     files['.github/actions/libmpv-from-run/action.yml'] = 'needs Collect release'
+def past(workflow, id, repo=KIT, **minutes):
+    """A green run of a workflow, on other code, whose Mac jobs took so long."""
+    run(id, repo, workflow, B)
+    s['jobs'] += [{'id': id * 10 + n, 'run': id, 'name': name, 'conclusion': 'success', 'status': 'completed', 'run_attempt': 1,
+                   'labels': ['macos-26'], 'started_at': '2026-01-01T00:00:00Z', 'completed_at': f'2026-01-01T00:{took:02d}:00Z'}
+                  for n, (name, took) in enumerate(minutes.items())]
+def measured():
+    """tvOS has the longest Mac job, then the check here, then the CI; the others have none."""
+    past('ci.yml', 10, macs=8); past('ci.yml', 11, macs=9); past('tvos.yml', 12, suite=26, small=2)
+    past('check-mpv-audio-kit.yml', 13, SCRIPTS, ios=17, tests=19, build=3)
+    for n, name in enumerate(('tizen-emulator', 'webos-headless', 'ohos-emulator')): past(name + '.yml', 14 + n)
+def goes(workflow, **status):
+    """Its run does not end, and its Mac jobs are at those states."""
+    s['on_launch'][workflow] = [None]
+    s['launch_jobs'][workflow] = [{'id': 800 + n, 'name': name, 'conclusion': None, 'status': at, 'labels': ['macos-26']}
+                                  for n, (name, at) in enumerate(status.items())]
 MACHINE = '2026-01-01T00:00:00.0Z ##[error]Android did not stay up in three starts\n'
 exec(sys.argv[1])
 json.dump(s, open(sys.argv[2], 'w'))
@@ -175,6 +191,27 @@ grep -q "^workflow run check-mpv-audio-kit.yml" "$FAKE_GH.calls" || fail "the ch
 for job in 'Collect release' Verify; do
   grep -qx "    name: $job" "$ROOT/.github/workflows/build.yml" || fail "build.yml has no job $job"
 done
+
+# The runs with the longest Mac jobs start first, and the others with Mac
+# jobs once those have their places.
+started() { sed -nE 's/^workflow run ([a-z0-9-]+)\.yml.*/\1/p' "$FAKE_GH.calls" | tr '\n' ' '; }
+part() { timeout 5 python3 "$TMP/ci/release_checks.py" 77 "$A" --ref wip/x > "$dir/out" 2>&1; }
+begin 'measured()'
+follow "by the time of their longest Mac job" 0 "gate asked" --ref wip/x
+expect "the longest first" "tvos check-mpv-audio-kit ci tizen-emulator webos-headless ohos-emulator " "$(started)"
+begin 'measured(); goes("tvos.yml", suite="queued", small="completed")'
+RELEASE_HOLD=60 part
+expect "while a long Mac job waits, only runs without Mac jobs start" "tvos tizen-emulator webos-headless ohos-emulator " "$(started)"
+grep -q "CI of the kit held" "$dir/out" || fail "it does not say what is held"
+begin 'measured(); goes("tvos.yml", suite="in_progress", small="queued"); goes("check-mpv-audio-kit.yml", ios="in_progress", build="queued")'
+RELEASE_HOLD=60 part
+expect "a long job that is not listed yet holds, a short one does not" "tvos check-mpv-audio-kit tizen-emulator webos-headless ohos-emulator " "$(started)"
+begin 'measured(); goes("tvos.yml", suite="queued")'
+RELEASE_HOLD=1 part
+expect "no run is held for ever" "tvos tizen-emulator webos-headless ohos-emulator check-mpv-audio-kit ci " "$(started)"
+begin 'measured(); s["runs"] = [r for r in s["runs"] if r["workflow"] != "ci.yml"]; goes("ci.yml", macs="queued")'
+RELEASE_HOLD=60 part
+expect "a workflow that was never green goes first" "ci tizen-emulator webos-headless ohos-emulator " "$(started)"
 
 begin 's["down"] = True'
 RELEASE_PATIENCE=0.2 follow "GitHub does not answer" 4 "does not answer" --ref wip/x

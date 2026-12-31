@@ -329,6 +329,10 @@ everything but the pin of the libraries is ready by then.
    the whole Build is green. A Build that runs again as a whole makes other
    libraries: the checks from before it do not count.
 
+   The run with the longest Mac job starts first, by the times of the last
+   green runs. The others with Mac jobs are held until its long ones have a
+   place, ten minutes at most, and the status line says `held`.
+
    It reads the reds of the Build before it starts anything. It can be
    stopped and called again. A red of the machine (a download, a
    mirror, a container that does not start) runs again by itself, and is

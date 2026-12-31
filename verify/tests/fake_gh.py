@@ -11,8 +11,9 @@ The state holds:
   runs       [{id, repo, workflow, head_sha, event, title, status,
                conclusion, created_at, run_attempt}]
   artifacts  [{id, repo, run, name, created_at, content}]
-  jobs       [{id, run, name, conclusion, run_attempt, log, said}]: said is
-             the annotation of the job
+  jobs       [{id, run, name, conclusion, run_attempt, log, said, status,
+               labels, started_at, completed_at}]: said is the annotation of
+             the job
   no_jobs    [run]: the list of its jobs does not come
   no_file    a path of the kit that does not come, or <path>@<ref>
   no_logs    'HTTP 404' or 'HTTP 502': no log comes, with that answer
@@ -81,7 +82,8 @@ def answer(url):
         return {'workflow_runs': [shown(r) for r in state['runs'] if r['repo'] == repo
                                   and r['workflow'] == m[1]
                                   and query.get('head_sha', r['head_sha']) == r['head_sha']
-                                  and query.get('event', r['event']) == r['event']]}
+                                  and query.get('event', r['event']) == r['event']
+                                  and query.get('status', r['conclusion']) == r['conclusion']]}
     if m := re.fullmatch(r'actions/runs/(\d+)', rest):
         return shown(run_of(m[1]))
     if m := re.fullmatch(r'actions/runs/(\d+)/artifacts', rest):
@@ -93,7 +95,8 @@ def answer(url):
         if int(m[1]) in state.get('no_jobs', []):
             fail('gh: Bad Gateway (HTTP 502)')
         last = run_of(m[1])['run_attempt']
-        return {'jobs': [{k: j.get(k) for k in ('id', 'name', 'conclusion', 'run_attempt')}
+        return {'jobs': [{k: j.get(k) for k in ('id', 'name', 'conclusion', 'run_attempt', 'status', 'labels',
+                                              'started_at', 'completed_at')}
                          for j in state['jobs'] if j['run'] == int(m[1])
                          and (query.get('filter') == 'all' or j['run_attempt'] == last)]}
     if m := re.fullmatch(r'actions/jobs/(\d+)', rest):

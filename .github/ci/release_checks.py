@@ -23,6 +23,11 @@ its verification goes on. The Build has to end green all the same: the gate
 is asked only then, and refuses without it. The workflows of the kit wait for
 a green Build when the kit to release still asks for one.
 
+The runs with the longest Mac jobs start first, by the times of their last
+green runs, and the next with Mac jobs once the long ones of those before have
+a place: five Macs serve both repositories, GitHub does not keep the order of
+a queue, and a long job that starts last ends the round.
+
 The reds of the Build come first, of every attempt: nothing starts before each
 is explained, and one that comes later stops the command like any other. A red
 is read from its log. The ones of a machine have a line that only our scripts
@@ -41,7 +46,8 @@ or --no-launch leaves something undone; 4 when GitHub did not answer for a
 quarter of an hour.
 
 Reads the login of gh, GITHUB_REPOSITORY, KIT_REPO, RELEASE_REDS as the gate
-does, and RELEASE_POLL (60), the seconds between two looks.
+does, RELEASE_POLL (60), the seconds between two looks, and RELEASE_HOLD (600),
+the seconds a run is held at most for the Mac jobs of another.
 """
 import argparse
 import datetime
@@ -61,6 +67,8 @@ STATE = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / '
 REDS = Path(os.environ.get('RELEASE_REDS', STATE / 'reds.tsv'))
 POLL = float(os.environ.get('RELEASE_POLL', '60'))
 PATIENCE = float(os.environ.get('RELEASE_PATIENCE', '900'))
+HOLD = float(os.environ.get('RELEASE_HOLD', '600'))
+LONG = 10  # minutes of a Mac job that others wait for
 COLLECT = 'Collect release'
 SYSTEMS = ('tvos', 'tizen-emulator', 'webos-headless', 'ohos-emulator')
 
@@ -178,6 +186,7 @@ class Release:
         self.runs = json.loads(self.saved.read_text()) if self.saved.exists() else {}
         self.built = self.collected = False
         self.kit_early = None
+        self.macs, self.placed, self.since = {}, set(), {}
 
     def same(self, commit):
         """Whether a commit of the kit has the content to release."""
@@ -328,10 +337,7 @@ class Release:
         # A run newer than the one started here wins, as in the gate.
         run = max(filter(None, (self.runs.get(name), find())), default=None)
         if run is None:
-            if not launch:
-                return 'missing'
-            self.start(name, repo, how)
-            return 'running'
+            return 'missing'
         if self.runs.get(name) != run:
             self.keep(name, run)
             say(f'{name}: https://github.com/{repo}/actions/runs/{run}')
@@ -377,14 +383,77 @@ class Release:
             self.kit_early = COLLECT in action
         return self.kit_early
 
+    def mac_minutes(self, need):
+        """{name: minutes} of the Mac jobs of a workflow, the longest of its
+        last five green runs; None when it never was green."""
+        _, repo, _, (workflow, *_) = need
+        if workflow not in self.macs:
+            runs = api(f'repos/{repo}/actions/workflows/{workflow}/runs?status=success&per_page=5')['workflow_runs']
+            took = {}
+            for run in runs:
+                for job in self.jobs(repo, run['id']):
+                    if self.on_mac(job) and job['conclusion'] == 'success':
+                        start, end = (datetime.datetime.fromisoformat(job[at]) for at in ('started_at', 'completed_at'))
+                        took[job['name']] = max(took.get(job['name'], 0), (end - start).total_seconds() / 60)
+            self.macs[workflow] = took if runs else None
+        return self.macs[workflow]
+
+    def longest(self, need):
+        minutes = self.mac_minutes(need)
+        return float('inf') if minutes is None else max(minutes.values(), default=0)
+
+    @staticmethod
+    def on_mac(job):
+        return any('macos' in label for label in job['labels'] or [])
+
+    def has_places(self, need):
+        """Whether the long Mac jobs of a run have started. A job that waits
+        for another of its run is not listed yet: the names come from the
+        runs before. Of a workflow never green, any Mac job will do."""
+        name, repo, _, _ = need
+        run = self.runs.get(name)
+        if not run or run in self.placed:
+            return True
+        minutes = self.mac_minutes(need)
+        begun = {job['name'] for job in self.jobs(repo, run)
+                 if self.on_mac(job) and job['status'] in ('in_progress', 'completed')}
+        placed = bool(begun) if minutes is None else {job for job, took in minutes.items() if took >= LONG} <= begun
+        waited = time.monotonic() - self.since.setdefault(run, time.monotonic())
+        if placed or waited >= HOLD or api(f'repos/{repo}/actions/runs/{run}')['status'] == 'completed':
+            self.placed.add(run)
+            return True
+        return False
+
+    def start_in_order(self, missing, needs):
+        """Starts the missing runs, the longest Mac job first."""
+        states, hold = {}, False
+        for need in sorted(missing, key=self.longest, reverse=True):
+            name, repo, _, how = need
+            if self.longest(need):
+                # Held once, it holds the shorter ones too.
+                hold = hold or not all([self.has_places(other) for other in needs])
+                if hold:
+                    states[name] = 'held'
+                    continue
+            self.start(name, repo, how)
+            states[name] = 'running'
+        return states
+
     def round(self, launch):
         build = self.look_build()
-        states = {'Build': build, **{need[0]: self.look(need, launch and self.takes(need[1])) for need in self.needs()}}
+        needs = list(self.needs())
+        states = {'Build': build, **{need[0]: self.look(need, launch) for need in needs}}
+        if launch:
+            missing = [need for need in needs if states[need[0]] == 'missing' and self.takes(need[1])]
+            states |= self.start_in_order(missing, needs)
         ci = self.runs.get('CI of the kit')
         if ci and api(f'repos/{KIT}/actions/runs/{ci}')['head_sha'] != self.kit:
             # Started earlier, it would run everything over again.
             light = self.light_ci()
-            states[light[0]] = self.look(light, launch and states['CI of the kit'] == 'green')
+            states[light[0]] = self.look(light, launch)
+            if launch and states[light[0]] == 'missing' and states['CI of the kit'] == 'green':
+                self.start(light[0], light[1], light[3])
+                states[light[0]] = 'running'
         return states
 
 
