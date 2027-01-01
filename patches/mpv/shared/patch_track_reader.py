@@ -235,7 +235,19 @@ END = '                mark_stream_eof(in->streams[n]->ds);\n'
 
 SEEK = '    int flags = in->seek_flags;\n    double pts = in->seek_pts;\n'
 
+# A range of a second or less is resumed from before the start of the file
+# (execute_cache_seek goes back 1 s from its end), and mpv forgets that it
+# begins the track: with refreshing set nothing is added at its front, so it
+# does as much as before.
+SEEK_START = '                ds->selected && !ds->refreshing;\n'
+
+SEEK_START_NEW = (
+    '                ds->selected && (!ds->refreshing ||  // ' + MARKER + '\n'
+    '                                 in->current_range->streams[n]->is_bof);\n'
+)
+
 DEMUX = [
+    ('read_packet start', SEEK_START, SEEK_START_NEW),
     ('includes', '#include "mak_demux_feed.h"\n',
      '#include "mak_demux_feed.h"\n#include "mak_cursor.h"\n'
      '#include <libavcodec/packet.h>\n#include <libavutil/intreadwrite.h>\n'),

@@ -36,6 +36,9 @@
 //             which the server is asked for once
 //   hlsaway   the player seeks past the download: "not_kept" where that
 //             stopped, and what is before it is right
+//   hlsnear   the same within the first second, and back to the start: what
+//             there is of it is still the start of the track, once the player
+//             asked for the rest of that segment
 //   hlsrestart
 //             the same in the middle of a segment, and back to the start: the
 //             server encodes that segment again, from another start. No
@@ -388,7 +391,8 @@ int main(int argc, char **argv)
         {"hlsaac", "hlsaac.m3u8", "hlsaac"}, {"hlsmp3", "hlsmp3.m3u8", "hlsmp3"},
         {"hlsfmp4", "hlsfmp4.m3u8", "hlsfmp4"}, {"hlsflac", "hlsflac.m3u8", "hlsflac"},
         {"dashaac", "dashaac.mpd", "dashaac"}, {"dashopus", "dashopus.mpd", "dashopus"},
-        {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsrestart", "hlsaac.m3u8", "hlsaac"},
+        {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsnear", "hlsaac.m3u8", "hlsaac"},
+        {"hlsrestart", "hlsaac.m3u8", "hlsaac"},
         {"hlsjump", "hlsjump.m3u8", "hlsaac"}, {"hlspage", "hlsaac.m3u8", "hlsaac"},
         {"hlsevent", "hlsevent.m3u8", "hlsaac"}, {"nexthlsevent", "hlsevent.m3u8", "hlsaac"},
         {"hint", "adts.aac", "adts"}, {"nexthint", "adts.aac", "adts"}, {"nextradio", "adts.aac", "adts"},
@@ -408,7 +412,8 @@ int main(int argc, char **argv)
         file = files[i][1];
         name = files[i][2];
         whole = strncmp(mode, "measure", 7) && strcmp(mode, "backaac") &&
-                strcmp(mode, "hlsaway") && strcmp(mode, "hlsrestart") &&
+                strcmp(mode, "hlsaway") && strcmp(mode, "hlsnear") &&
+                strcmp(mode, "hlsrestart") &&
                 strcmp(mode, "hlsjump") && strcmp(mode, "hlspage") &&
                 strcmp(mode, "hlsevent") && strcmp(mode, "hint") &&
                 strncmp(mode, "wave", 4) &&
@@ -534,19 +539,42 @@ int main(int argc, char **argv)
         }
     } else if (!strcmp(mode, "hlsaway")) {
         read_on(&t, 0, 20000);
+        // Past the first segment, which the player asks for again otherwise.
+        struct reply g;
+        mt_wait_until(30, (g = t_growth(h, t.id)).samples > 4 * 44100, usleep(20000));
         mt_cmd(h, "seek", "20", "absolute", NULL);
         an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
         int64_t got = 20000 + read_on(&t, 20000, t.total - 20000);
         mt_check(!strcmp(t.status, "not_kept") && got < t.total && !t.bad,
                  "ends where the download was left (%s, %lld, %d wrong)", t.status,
                  (long long)got, t.bad);
-        struct reply g = t_growth(h, t.id);
+        g = t_growth(h, t.id);
         mt_check(!g.growing && g.samples <= got && g.samples > got - 5000,
                  "and says so: %lld, growing %d", (long long)g.samples, g.growing);
         mt_cmd(h, "seek", "0", "absolute", NULL);
         an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
         mt_check(read_on(&t, 0, 20000) == 20000 && !t.bad, "its start still (%s)", t.status);
         mt_check(logged("GET /hlsaac0.ts") == 1, "which the player had: not asked again");
+    } else if (!strcmp(mode, "hlsnear")) {
+        int64_t n = read_on(&t, 0, 15000);
+        mt_cmd(h, "seek", "20", "absolute", NULL);
+        mt_wait_until(20, logged("GET /hlsaac9.ts"), an_pump(h, 0.02, 0));
+        n += read_on(&t, n, t.total - n);
+        mt_check(!strcmp(t.status, "not_kept") && n >= 15000 && n < 44100 && !t.bad,
+                 "ends within the first second (%s, %lld, %d wrong)", t.status,
+                 (long long)n, t.bad);
+        mt_cmd(h, "seek", "0", "absolute", NULL);
+        mt_wait_until(20, logged("GET /hlsaac0.ts") > 1, an_pump(h, 0.02, 0));
+        mt_check(logged("GET /hlsaac0.ts") == 2, "the player asks for the rest of it");
+        int64_t again = 0;
+        do
+            again += read_on(&t, again, 30011);
+        while (again < t.total && !t.end && !strcmp(t.status, "ok"));
+        mt_check(again == n && !strcmp(t.status, "not_kept") && !t.bad,
+                 "the same %lld samples, then not_kept (%lld, %s, %d wrong)", (long long)n,
+                 (long long)again, t.status, t.bad);
+        struct reply o = t_open(h, "yes");
+        mt_check(!strcmp(o.status, "ok"), "another reader opens (%s)", o.status);
     } else if (!strcmp(mode, "hlsrestart")) {
         struct reply g;
         double t0 = mt_now();

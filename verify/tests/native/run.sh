@@ -189,6 +189,7 @@ CASES=(
   "lib track_reader_test reader 400000 inexactfile"
   "lib track_reader_test reader 60000 cancel loading"
   "lib track_cache_test download 100000 hlsaac hlsmp3 hlsfmp4 dashaac dashopus hlsaway hlsjump nexthls nexthlsdrop nexthlsstart wavehls wavedash"
+  "lib track_cache_test download 30000 hlsnear"
   "lib track_cache_test download 100000::page=hlsaac5.ts hlspage"
   "lib track_cache_test download 100000::chunked hint nexthint nextradio"
   "lib track_cache_test download 400000 hlsflac"
