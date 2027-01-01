@@ -17,8 +17,8 @@
  * Markers between packets tell the consumer what it cannot see from the
  * timestamps alone: BOF (the next packet starts the file), GAP (packets
  * before and after are not contiguous: another cached range, any low-level
- * seek of the demuxer, a dropped packet, a deselected stream, a cache that
- * stopped reading ahead) and EOF (the demuxer reached the end of the
+ * seek of the demuxer, a dropped packet, a segment that did not come, a
+ * deselected stream, a cache that stopped reading ahead) and EOF (the demuxer reached the end of the
  * stream). */
 #ifndef MP_DEMUX_MAK_DEMUX_FEED_H_
 #define MP_DEMUX_MAK_DEMUX_FEED_H_

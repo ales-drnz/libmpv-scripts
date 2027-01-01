@@ -126,6 +126,9 @@ is refused now is no missing file:
     that stopped answering while it converted a track ended the entry.
   - A cause that changes while the entry is held is notified: a server that
     is back without what it served.
+  - The analysis ends at a source that is gone, as at a hole: a player that is
+    paused is never held, so nobody may read on. A reader of HLS or DASH ends
+    wherever the reading waits, as a retry begins another stretch.
   - A retry of a stream whose times go back (EXT-X-DISCONTINUITY) finds the
     end of what it had by the packets themselves. mpv goes by the times or the
     positions, gave up there, and played seconds of sound again.
@@ -205,6 +208,7 @@ DEMUX_PROTO = (
 )
 
 DEMUX_PROTO_NEW = DEMUX_PROTO + (
+    '#define MAK_DEMUX_NETWORK_HOLD 1\n'
     '// ' + MARKER + ': tries the read again from the end of the cache, or\n'
     '// (skip) reads on after the segment whose refusal stopped it.\n'
     'bool mak_demux_read_retry(struct demuxer *demuxer, bool skip);\n'
@@ -326,6 +330,7 @@ READ_EOF_NEW = (
     '                    mp_cond_signal(&in->wakeup);\n'
     '                }\n'
     '                in->mak_stalled = in->mak_feed_whole = true;\n'
+    '@FEED@'
     '                in->eof = false;\n'
     '                in->reading = false;\n'
     '                in->mak_skipped_segments = demux->mak_skipped_segments;\n'
@@ -333,6 +338,13 @@ READ_EOF_NEW = (
     '            }\n'
     '        }\n'
     '        if (eof) {\n'
+)
+
+# With bulk_analysis: nobody may ever read on from a source that is gone (a
+# paused player has nothing to wait for), so the analysis ends there.
+FEED_GONE = (
+    '                if (mak_source_gone(in))\n'
+    '                    mak_feed_end(in);\n'
 )
 
 OPEN_LEN = (
@@ -472,6 +484,11 @@ PROTOS_NEW = PROTOS + (
     'static int mak_open_cause(int err, bool net, bool page);\n'
     '#define MAK_READ_CAUSE_CONTENT 2\n'
     '#define MAK_READ_CAUSE_GONE 5\n'
+    '// Whether the reading waits for what the source no longer has.\n'
+    'static bool mak_source_gone(const struct demux_internal *in)\n'
+    '{\n'
+    '    return in->mak_stalled && in->mak_read_cause == MAK_READ_CAUSE_GONE;\n'
+    '}\n'
 )
 
 # A demuxer that knew the format and failed on a request of its own: the
@@ -899,7 +916,8 @@ def apply(p):
         ('prototypes', PROTOS, PROTOS_NEW),
         ('read_packet wait', READ_GATE, READ_GATE_NEW),
         ('read_packet call', READ_CALL, READ_CALL_NEW),
-        ('read_packet read error', READ_EOF, READ_EOF_NEW),
+        ('read_packet read error', READ_EOF,
+         READ_EOF_NEW.replace('@FEED@', FEED_GONE if feed else '')),
         ('execute_seek', SEEK_CLEAR, SEEK_CLEAR_NEW),
         ('add_packet_locked', REFRESH_PACKET,
          p.asset('network_hold/demux_find_packet_insert.c').lstrip('\n') + '\n' + REFRESH_PACKET),

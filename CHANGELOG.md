@@ -12,6 +12,7 @@
 - With `network-hold`, a segment that gets a 429 or a 5xx is asked for once, and the entry waits.
 - When a refused segment stops an HLS or DASH stream from opening, it is opened once more after `on_load_fail`, without that segment.
 - On iOS and tvOS, a mono or stereo file opened paused no longer stops the sound of other apps: the audio session is activated when the sound starts.
+- A reader of an HLS or DASH stream answers `not_kept` as soon as the download stops in the middle, and no longer waits for a retry.
 - The libraries say `mpv v0.42.0+r38`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r37.
 
 **Fixed**
@@ -28,6 +29,7 @@
 - A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
 - On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
 - `time-pos` no longer jumps by up to half a second when the speed changes.
+- The waveform and the loudness scan of an HLS or DASH stream with a lost segment of a second or less no longer say they are ready.
 - The waveform and the loudness scan of an Ogg Vorbis file no longer misplace about 9 ms of sound where the encoder goes from a long block to a short one, which could leave a bin empty.
 
 ## [0.7.0] - 31-12-2026

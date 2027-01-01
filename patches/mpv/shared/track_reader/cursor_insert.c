@@ -272,6 +272,22 @@ static bool mak_live_start(struct demux_internal *in, struct mak_cursor *c)
     return true;
 }
 
+/* Whether the reading waits and, whatever ends the wait, goes on with another
+ * stretch than [c] reads: it reads on in segments that can be those of another
+ * encode (mak_run_seek), or the source no longer has what follows. A player
+ * that is paused may never end it. A live cursor waits for the next stretch,
+ * to begin again there. */
+static bool mak_cut_off(const struct demux_internal *in,
+                        const struct mak_cursor *c, const struct demux_queue *q)
+{
+#ifdef MAK_DEMUX_NETWORK_HOLD
+    return in->mak_stalled && !c->live &&
+           (mak_source_gone(in) || (in->d_thread->mak_nested && q->tail));
+#else
+    return false;
+#endif
+}
+
 /* The packet after [p], which moves there, or NULL and what there is in its
  * place. */
 static struct demux_packet *mak_step(struct demux_internal *in,
@@ -326,6 +342,8 @@ static struct demux_packet *mak_step(struct demux_internal *in,
         /* Nothing is added to it any more. */
     } else if (run >= 0 && run != in->mak_run_latest) {
         /* What comes belongs to another stretch. */
+    } else if (mak_cut_off(in, c, q)) {
+        /* So does what may come. */
 #ifdef MAK_DEMUX_READ_ERROR
     } else if (in->eof && in->mak_read_error) {
         *next = MAK_CURSOR_FAILED;

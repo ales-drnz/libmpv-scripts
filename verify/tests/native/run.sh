@@ -321,6 +321,13 @@ CASES=(
   "lib source_gone_test readerror 2000000:311000:refuse=401 login loginurl"
   "lib source_gone_test readerror 2000000:311000:refuse=410 file410"
   "lib source_gone_test readerror 2000000:311000:outage,deny=404:n.flac,denyup backfile"
+  "lib analysis_gone_test readerror 2000000::deny=404:seg2.ts gone late off"
+  "lib analysis_gone_test readerror 2000000::deny=404:chunk3.m4s gonedash latedash offdash"
+  "lib analysis_gone_test readerror 2000000::deny=404:seg2.ts,denytimes=4 back"
+  "lib analysis_gone_test readerror 2000000::deny=404:chunk3.m4s,denytimes=4 backdash"
+  "lib analysis_gone_test readerror 2000000::deny=403:seg2.ts,denytimes=1 blocked"
+  "lib analysis_gone_test readerror 2000000::deny=403:chunk3.m4s,denytimes=1 blockeddash"
+  "lib analysis_gone_test readerror 2000000:311000:refuse=410 file"
   "lib open_error_test readerror 2000000::s429=s429.flac,s404=s404.flac,s401=s401.flac,s403=s403.flac,s500=s500.flac,s503=s503.flac,page=page.flac s429 s404 s401 s403 page s500 s503 corrupthttp nostreams unsupported"
 )
 # <test> <mode> <reason>: modes that fail on a defect of the patches still
@@ -343,6 +350,7 @@ PATCHED=(
   # A refused segment or list: patch_ffmpeg_segment_skips.py and
   # patch_ffmpeg_open_errors.py.
   "source_gone_test once oncedash skip skipdash next nextdash near samples samplesdash jump start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
+  "analysis_gone_test gone gonedash late latedash off offdash back backdash blocked blockeddash file"
   # alimiter gives what it holds without latency=1:
   # patch_ffmpeg_alimiter_drain.py.
   "af_switch_test off"

@@ -35,6 +35,14 @@ struct mak_demux_feed *mak_demux_feed_attach(struct demuxer *demuxer,
      * that starts the file ends where a seek left it, so the pass could not
      * go on from it. */
     struct demux_queue *q = ds->queue;
+#ifdef MAK_DEMUX_READ_ERROR
+    /* Nor is it whole once a segment did not come. */
+    usable &= in->mak_skipped_segments == 0;
+#endif
+#ifdef MAK_DEMUX_NETWORK_HOLD
+    /* And nothing follows where the source is gone. */
+    usable &= !mak_source_gone(in);
+#endif
     bool has_bof = usable && q && q->range == in->current_range &&
                    (q->is_bof || (!q->head && in->after_seek_to_start)) &&
                    !(q->is_eof && !q->head);
@@ -67,8 +75,7 @@ struct mak_demux_feed *mak_demux_feed_attach(struct demuxer *demuxer,
     r->stream_size = in->stream_size > 0 ? in->stream_size : -1;
 #ifdef MAK_DEMUX_READ_ERROR
     /* The reading may be over already. */
-    r->read_error = in->mak_read_error ||
-                    in->mak_skipped_segments > 0;
+    r->read_error = in->mak_read_error;
 #endif
     mak_demux_feed_continue(f, q, r->active);
 

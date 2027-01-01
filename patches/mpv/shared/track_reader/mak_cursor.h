@@ -30,7 +30,8 @@ enum mak_cursor_next {
     MAK_CURSOR_PENDING,  /* the download goes on */
     MAK_CURSOR_IDLE,     /* it stopped, ahead of the playback */
     MAK_CURSOR_END,      /* the end of the track */
-    MAK_CURSOR_LOST,     /* nothing that is known to follow, for good */
+    MAK_CURSOR_LOST,     /* nothing that is known to follow, for good: a
+                          * segment that did not come too */
     MAK_CURSOR_FAILED,   /* the download stopped on an error */
 };
 
