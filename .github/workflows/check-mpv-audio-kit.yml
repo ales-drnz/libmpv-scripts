@@ -208,13 +208,24 @@ jobs:
           files=$(bash scripts/ci/platform_tests.sh)
           [ -n "$files" ] || { echo "::error::platform_tests.sh named no file"; exit 1; }
           echo "$(echo "$files" | wc -l) files"
-          echo "$files" | xargs flutter test -j 1 -r expanded --file-reporter json:../suite.json 2>&1 | tee ../test.log
+          # Three files side by side, then the tests that measure time by
+          # themselves, as Test (macOS) of the kit: a red in the first does
+          # not hide the second. A kit without the tag runs one at a time.
+          alone=$(bash scripts/ci/platform_tests.sh --alone 2> /dev/null || true)
+          lanes=3
+          [ -n "$alone" ] || lanes=1
+          red=0
+          echo "$files" | xargs flutter test -x alone -j "$lanes" -r expanded \
+            --file-reporter json:../suite-lanes.json 2>&1 | tee ../test.log || red=1
+          [ -z "$alone" ] || echo "$alone" | xargs flutter test -t alone -j 1 -r expanded \
+            --file-reporter json:../suite-alone.json 2>&1 | tee ../test-alone.log || red=1
+          exit "$red"
       - name: Summary
         if: always()
         run: |
           [ -f test.log ] || exit 0
-          grep -E '\[E\]$' test.log | sort -u > failures-test.txt || true
-          echo "== test: $(tail -1 test.log)"
+          grep -hE '\[E\]$' test*.log | sort -u > failures-test.txt || true
+          for log in test*.log; do echo "== $log: $(tail -1 "$log")"; done
           echo "Failing tests:"; cat failures-test.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -227,7 +238,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('kit/test/expected_skips.tsv') != '' }}
         env:
           MAK_BUILD: ${{ env.LIBS_RUN }}
-        run: python3 kit/scripts/ci/skips_report.py macos-arm64 check-macos suite.json
+        run: python3 kit/scripts/ci/skips_report.py macos-arm64 check-macos suite-*.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('kit/test/expected_skips.tsv') != '' }}
         with:
@@ -271,6 +282,8 @@ jobs:
         working-directory: kit
         run: |
           flutter pub get > /dev/null
+          # One at a time on purpose: the control of the runs that take files
+          # side by side.
           flutter test -j 1 -r expanded --file-reporter json:../whole.json 2>&1 | tee ../whole.log | tail -3
       - name: Summary
         if: always()
