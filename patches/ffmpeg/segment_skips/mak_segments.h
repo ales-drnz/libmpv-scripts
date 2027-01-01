@@ -239,7 +239,8 @@ static int mak_segment_follows(const MAKSegments *m, int64_t seq)
  * and the reading stops there. It goes on past the segment only when that is
  * the last of several (last): the count of a manifest is often rounded up; or
  * when the client let this open skip one (*may_skip). With 2 it asked for the
- * first one just before, and that is skipped at the first refusal. Behind what was read nothing is lost: it goes on at the first too.
+ * first one just before, and that is skipped at the first refusal. Behind
+ * what was read nothing is lost: it goes on at the first too.
  * Returns 1 to open the segment *seq (the same or the next one), -1 to end
  * with *err, 0 when it was not refused. */
 static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
