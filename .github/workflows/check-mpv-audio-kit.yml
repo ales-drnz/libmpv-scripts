@@ -451,6 +451,12 @@ jobs:
           flutter pub add 'mpv_audio_kit:{"path":"../kit"}' path_provider
           flutter pub add 'dev:integration_test:{"sdk":"flutter"}'
           cp -R ../kit/test_app/integration_test ../kit/test_app/assets .
+          # cases_test.dart takes the cases from ../../test/_helpers. A kit
+          # before 0.11.1 has them in integration_test.
+          if [[ -d ../kit/test/_helpers/cases ]]; then
+            mkdir -p ../test/_helpers
+            cp -R ../kit/test/_helpers/cases ../test/_helpers/
+          fi
           # The android_ files run on the emulators. One imports test_app's
           # own library, which this app does not have, so it cannot build.
           # The linux_ and windows_ ones run in the kit's CI: here they would
