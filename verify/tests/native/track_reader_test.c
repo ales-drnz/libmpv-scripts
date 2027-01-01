@@ -523,6 +523,7 @@ int main(int argc, char **argv)
         mt_check(!strcmp(r.status, cancel ? "cancelled" : "closed") ||
                  (!cancel && !strcmp(r.status, "ok")), "the answer (%s)", r.status);
         mt_check(mt_now() - t0 < mt_ceil(0.5), "at once");
+        free(r.data);
     } else if (!strcmp(mode, "destroy")) {
         // At several moments of the read: it must neither hang nor leak.
         for (int i = 0; i < 12; i++) {
