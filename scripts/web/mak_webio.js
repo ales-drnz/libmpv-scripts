@@ -35,8 +35,9 @@
 //   icy_cross_origin. There the answer must expose icy-metaint: without it
 //   the metadata blocks could not be told from the audio, so the request is
 //   made again without ICY.
-// - fetch tells a CORS refusal from a network error in no way: the message
-//   names both, and mixed content when the page is https and the URL http.
+// - fetch tells a CORS refusal from a network error in no way: two more
+//   requests do (corsBlocked), and the message names what they found, or
+//   mixed content when the page is https and the URL http.
 //
 // Nothing here uses the Emscripten preprocessor, so verify/web/
 // webio_logic_test.mjs can load the pure helpers in plain Node.
@@ -222,21 +223,31 @@ addToLibrary({
     },
 
     // Whether a fetch of another origin that failed was refused by the
-    // browser, the server reachable (CORS), and not by the network: a
-    // no-cors request of the same URL, whose answer the page cannot read,
-    // gets one only when the server answers. Its body is not read.
-    // Under COEP require-corp (what Safari takes) that request fails too
-    // unless the server sends Cross-Origin-Resource-Policy, and a refusal
-    // reads as the network; under credentialless it is sent without
-    // credentials and gets its answer.
-    async corsBlocked(url, signal) {
+    // browser, the server reachable (CORS), and not by the network. Two
+    // requests tell, neither from the cache, and no body is read:
+    // - a no-cors one, whose answer the page cannot read, gets one only when
+    //   the server answers. Under COEP require-corp (what Safari takes) it
+    //   fails too unless the server sends Cross-Origin-Resource-Policy, and
+    //   a refusal reads as the network; under credentialless it is sent
+    //   without credentials and gets its answer.
+    // - a readable one of the first byte, with the headers of the one that
+    //   failed. An answer, whatever its status, says the page may read this
+    //   URL: it was the network, which may be back by now.
+    // fetch shows an error without CORS headers (a signed URL that expired,
+    // a 5xx) as it shows a refusal: blocked, since a fresh URL cures the
+    // first, and a wait for the network would never end.
+    async corsBlocked(url, headers, signal) {
+      const init = { redirect: 'follow', cache: 'no-store', signal };
       try {
-        const resp = await fetch(url, { mode: 'no-cors', credentials: 'omit',
-          redirect: 'follow', signal });
-        MakWebio.discard(resp);
-        return true;
+        MakWebio.discard(await fetch(url, { ...init, mode: 'no-cors', credentials: 'omit' }));
       } catch (err) {
         return false;
+      }
+      try {
+        MakWebio.discard(await fetch(url, { ...init, headers, credentials: 'same-origin' }));
+        return false;
+      } catch (err) {
+        return true;
       }
     },
 
@@ -378,8 +389,9 @@ addToLibrary({
             probing = null;
           }
           // 7 blocked (mixed content, CORS), 1 the network.
+          const first = MakWebio.buildHeaders(headerText, same, { off: 0, end: 1, dropExtra: e.dropExtra });
           const blocked = !blob && (MakWebio.mixed(url) ||
-            (!same && await MakWebio.corsBlocked(url, ctrl.signal)));
+            (!same && await MakWebio.corsBlocked(url, first.headers, ctrl.signal)));
           if (!MakWebio.live(e, gen)) return;
           MakWebio.fail(e, gen, blocked ? 7 : 1, 0, MakWebio.fetchError(url, err, same, blocked));
           return;

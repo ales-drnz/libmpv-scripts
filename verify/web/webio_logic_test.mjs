@@ -5,7 +5,7 @@
 // The pure helpers of scripts/web/mak_webio.js in plain Node, without the
 // module: header rules of the browser, the answer of a Range request, the
 // ICY splitter at every chunk boundary, the messages of a refused fetch and
-// whether the browser or the network refused it,
+// whether the browser or the network refused it, and
 // the second try of a blob fetch left without an answer.
 //
 //   node verify/web/webio_logic_test.mjs
@@ -249,26 +249,77 @@ await testAsync('fetchBlob: a stale request is not asked again', async () => {
   assert.equal(x.calls.length, 1);
 });
 
-// corsBlocked against a fetch that answers (the server is up, CORS
-// refused the read) or rejects (the network).
-for (const [answers, want] of [[true, true], [false, false]]) {
-  await testAsync(`corsBlocked: a no-cors request that ${answers ? 'gets an answer' : 'fails'} is ${want ? 'blocked' : 'the network'}`, async () => {
-    const saved = globalThis.fetch;
-    const seen = [];
-    globalThis.fetch = async (url, init) => {
-      seen.push(init);
-      if (!answers) throw new TypeError('Failed to fetch');
-      return { type: 'opaque', body: null };
-    };
-    try {
-      assert.equal(await W.corsBlocked('https://radio/x', undefined), want);
-      assert.equal(seen.length, 1);
-      assert.equal(seen[0].mode, 'no-cors');
-      assert.equal(seen[0].credentials, 'omit');
-    } finally {
-      globalThis.fetch = saved;
-    }
-  });
-}
+// One request of a page for a file of another origin, from byte 4000 on,
+// against a server told by its answer to each fetch: the kind webio.c gets
+// (1 the network, 7 blocked) and the fetches.
+const failedRead = async (server, { headers = '', url = 'https://cdn/a.flac' } = {}) => {
+  const calls = [];
+  const ends = [];
+  const names = ['fetch', 'location', '_mak_webio_end', 'stringToNewUTF8'];
+  const saved = names.map((n) => globalThis[n]);
+  const { streams, refused } = W;
+  globalThis.location = new URL('https://app.example/');
+  globalThis.stringToNewUTF8 = (s) => s;
+  globalThis._mak_webio_end = (s, gen, kind, status, msg) => ends.push({ kind, msg });
+  globalThis.fetch = async (to, init) => {
+    const range = header({ headers: init.headers || [] }, 'Range');
+    const call = { url: to, range, opaque: init.mode === 'no-cors', ...init };
+    calls.push(call);
+    const type = server(call, calls.length);
+    if (!type) throw new TypeError('Failed to fetch');
+    return { type, status: 200, body: null };
+  };
+  W.streams = new Map();
+  W.refused = new Map();
+  const e = { s: 1, url, finalUrl: null, gen: 5, dropExtra: false, icyOff: false, notes: [] };
+  W.streams.set(1, e);
+  try {
+    await W.run(e, 5, headers, 4000, -1, 0);
+  } finally {
+    names.forEach((n, i) => { if (saved[i] === undefined) delete globalThis[n]; else globalThis[n] = saved[i]; });
+    Object.assign(W, { streams, refused });
+  }
+  assert.equal(ends.length, 1);
+  return { kind: ends[0].kind, msg: ends[0].msg, calls, e };
+};
+
+await testAsync('a read the network lost is the network, with one request more', async () => {
+  const r = await failedRead(() => null);
+  assert.equal(r.kind, 1);
+  assert.deepEqual(r.calls.map((c) => c.opaque), [false, true]);
+});
+
+await testAsync('a network that is back for the probe is the network', async () => {
+  const r = await failedRead((c, n) => n > 1 && (c.opaque ? 'opaque' : 'cors'));
+  assert.equal(r.kind, 1);
+  assert.match(r.msg, /network error/);
+  assert.deepEqual(r.calls.map((c) => c.range), ['bytes=4000-', undefined, 'bytes=0-0']);
+});
+
+await testAsync('a server that hangs up from a byte on, and lets the page read, is the network', async () => {
+  const r = await failedRead((c) => (c.opaque ? 'opaque' : c.range === 'bytes=0-0' && 'cors'));
+  assert.equal(r.kind, 1);
+});
+
+await testAsync('an answer without CORS headers, a refusal or a signed URL that expired, is blocked', async () => {
+  const r = await failedRead((c) => c.opaque && 'opaque');
+  assert.equal(r.kind, 7);
+  assert.match(r.msg, /CORS/);
+  assert.equal(r.calls.length, 3);
+});
+
+await testAsync('no answer of the cache counts as one of the server', async () => {
+  const r = await failedRead((c) => c.opaque && 'opaque');
+  assert.deepEqual(r.calls.slice(1).map((c) => c.cache), ['no-store', 'no-store']);
+  assert.equal(r.calls[1].credentials, 'omit');
+});
+
+await testAsync('the page asks with the headers of the app, which the server wants', async () => {
+  const r = await failedRead((c, n) => n > 2 && (c.opaque ? 'opaque' : header(c, 'Authorization') && 'cors'),
+    { headers: 'Authorization: Basic eA==' });
+  assert.equal(r.kind, 1);
+  assert.equal(r.e.dropExtra, false);
+  assert.equal(r.calls.length, 4);
+});
 
 console.log(`RESULT pass=${pass} fail=${process.exitCode ? 'some' : 0}`);

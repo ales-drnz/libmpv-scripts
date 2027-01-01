@@ -35,6 +35,7 @@
 - `source-live` says yes for an HLS playlist of type `EVENT` that is still on the air.
 - The waveform and the loudness scan of an HLS or DASH stream with a lost segment of a second or less no longer say they are ready.
 - The waveform and the loudness scan of an Ogg Vorbis file no longer misplace about 9 ms of sound where the encoder goes from a long block to a short one, which could leave a bin empty.
+- On the web, a download that the network drops for a moment is no longer taken for one that the server does not allow (CORS).
 
 ## [0.7.0] - 31-12-2026
 
