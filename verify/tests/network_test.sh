@@ -190,7 +190,7 @@ if [[ ! -f "$BLD/config.h" ]]; then
       --disable-avdevice --disable-swscale --disable-x86asm --enable-pic \
       --disable-stripping --optflags=-O1 --enable-network --enable-openssl --enable-libsmb2 --enable-zlib \
       --enable-libxml2 --enable-protocol=file,tcp,udp,tls,http,https,libsmb2 \
-      --enable-demuxer=aac,wav,hls,mpegts,dash,mov,mp3,flac --enable-decoder=pcm_s16le,aac,flac \
+      --enable-demuxer=aac,wav,hls,mpegts,dash,mov,mp3,flac --enable-decoder=pcm_s16le,aac,mp3float,flac \
       --enable-parser=aac,mpegaudio,flac --enable-filter=alimiter,aresample \
       "${COVER[@]}"
   ) > "$WORK/logs/configure.log" 2>&1 || { tail -30 "$WORK/logs/configure.log"; die "FFmpeg configure failed"; }

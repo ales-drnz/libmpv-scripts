@@ -119,7 +119,8 @@ the option off.
     Upstream handed them on after the first segment: the clock of the file
     gained a frame at each, and a seek back into a segment found its packets at
     another time than before, so a player that reads on dropped or repeated as
-    many of them.
+    many of them. HLS takes the tag of the first segment itself, and the MP3
+    demuxer wrote over what it had kept, and never freed it.
   - DASH ends with the end of the file, not with an error, when its last
     fragments are not there.
 
@@ -996,6 +997,22 @@ DASH_OPTIONS_END = (
 )
 
 
+MP3 = 'libavformat/mp3dec.c'
+
+MP3_TAG = (
+    '    s->metadata = si->id3v2_meta;\n'
+    '    si->id3v2_meta = NULL;\n'
+)
+
+MP3_TAG_NEW = (
+    '    if (si->id3v2_meta) { /* ' + MARKER + ': HLS gave the tag before */\n'
+    '        av_dict_free(&s->metadata);\n'
+    '        s->metadata = si->id3v2_meta;\n'
+    '        si->id3v2_meta = NULL;\n'
+    '    }\n'
+)
+
+
 def apply(p):
     # The forms of FFmpeg 9.0.3, 9.0 and 8.1.3 come first, then those of 8.1.1.
     p.new_file('libavformat/mak_segments.h', p.asset('segment_skips/mak_segments.h'))
@@ -1049,6 +1066,7 @@ def apply(p):
         p.optional(HLS, [(HLS_END_903, HLS_COUNT + HLS_END_903),
                          (HLS_END_90, HLS_COUNT + HLS_END_90),
                          (HLS_END, HLS_COUNT + HLS_END)], 'end of a segment')
+    p.edits(MP3, [('tag of an MP3', MP3_TAG, MP3_TAG_NEW)])
     # input_read_done is of patch_ffmpeg_dash_keepalive.py.
     keepalive = 'input_read_done' in p.text(DASH)
     errors = p.asset('segment_skips/dash_errors_insert.c').replace(
