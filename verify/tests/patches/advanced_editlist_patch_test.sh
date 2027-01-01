@@ -20,7 +20,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 REF="${1:?usage: advanced_editlist_patch_test.sh <pristine ffmpeg source dir> <work dir>}"
 T="${2:?usage: advanced_editlist_patch_test.sh <pristine ffmpeg source dir> <work dir>}"
 P="$ROOT/patches/ffmpeg"
-FILES="isom.h mov.c dashdec.c http.c hls.c"
+FILES="isom.h mov.c dashdec.c http.c hls.c mp3dec.c"
 rm -rf "$T"; mkdir -p "$T"
 export PYTHONDONTWRITEBYTECODE=1
 fails=0

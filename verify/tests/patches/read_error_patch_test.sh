@@ -18,7 +18,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 REF="${1:?usage: read_error_patch_test.sh <pristine ffmpeg source dir> <work dir>}"
 T="${2:?usage: read_error_patch_test.sh <pristine ffmpeg source dir> <work dir>}"
 P="$ROOT/patches/ffmpeg"
-FILES="http.c hls.c dashdec.c"
+FILES="http.c hls.c dashdec.c mp3dec.c"
 rm -rf "$T"; mkdir -p "$T"
 export PYTHONDONTWRITEBYTECODE=1
 fails=0
@@ -63,7 +63,8 @@ check $? "hls.c, dashdec.c and http.c export the read-only options patch_read_er
 
 # verify_binaries.sh finds each patched file in the binaries: one of its
 # FFmpeg markers is in the patched file and not in the pristine one.
-python3 - "$ROOT/scripts/verify/common.sh" "$REF/libavformat" "$T/alone/libavformat" $FILES <<'PY'
+# The change of mp3dec.c has no string of its own, and comes with that of hls.c.
+python3 - "$ROOT/scripts/verify/common.sh" "$REF/libavformat" "$T/alone/libavformat" http.c hls.c dashdec.c <<'PY'
 import re, sys
 script, ref, patched, *files = sys.argv[1:]
 table = re.search(r'^FFMPEG_PATCH_MARKERS=\((.*?)^\)', open(script).read(), re.S | re.M).group(1)

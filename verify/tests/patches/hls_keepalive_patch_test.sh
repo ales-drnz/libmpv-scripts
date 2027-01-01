@@ -25,7 +25,7 @@ fails=0
 check() { if [[ "$1" == 0 ]]; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails + 1)); fi; }
 
 for side in alone skips; do
-  mkdir -p "$T/$side/libavformat"; cp "$REF/$F" "$REF/libavformat/dashdec.c" "$T/$side/libavformat/"
+  mkdir -p "$T/$side/libavformat"; cp "$REF/$F" "$REF"/libavformat/{dashdec,mp3dec}.c "$T/$side/libavformat/"
   if [[ "$side" == skips ]]; then
     python3 "$P/patch_ffmpeg_segment_skips.py" "$T/$side" > "$T/$side.skips.log" 2>&1
     check $? "$side: patch_ffmpeg_segment_skips.py applies first"
