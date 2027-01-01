@@ -19,7 +19,11 @@
 //   *-gone      refused for good: one stop, and the same again when read again
 //   *-back      refused until the client asks for it later: nothing is lost
 //   *-skip      skipped as the client asks, with no more requests for it
-//   *-next      so is the next one: a second stop
+//   *-next      so is the next one: a second stop, at its first refusal
+//   *-nextread  read again there, it is asked for four times as any other,
+//               *-nextseek and so is the first after a seek of the user
+//   *-nextlast  the next one is the last of the list: skipped with no stop,
+//               at its first refusal too
 //   *-apart     two with a good one between them: the second is skipped with no
 //               more requests for the first, which the seek back meets again
 //   *-apartseek a seek of the user there asks for the first again
@@ -105,7 +109,8 @@ enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8,
        NO_END = 16,   // the test ends the reading, at the frames expected
        TIMES = 64,    // every packet, one read again too, has the time it has
                       // with nothing refused
-       SKIP_ONCE = 128 }; // mak_may_skip=2
+       SKIP_ONCE = 128,  // mak_may_skip=2
+       NO_TAIL = 256 };  // the last second is not there
 
 static const struct mode {
     const char *name, *url;
@@ -122,7 +127,10 @@ static const struct mode {
     {"hls-gone", "hls.m3u8", HOLD, "r", 2, GONE, GONE, 0, 86, "seg2.ts", 8, 5},
     {"hls-back", "hls.m3u8", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "seg2.ts", 9, 5},
     {"hls-skip", "hls.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},
-    {"hls-next", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg1.ts", 4, 5},
+    {"hls-next", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg2.ts", 1, 2.5},
+    {"hls-nextread", "hls.m3u8", HOLD, "sr", 3, GONE, GONE, 1, 43, "seg2.ts", 5, 5},
+    {"hls-nextseek", "hls.m3u8", HOLD, "sb", 3, GONE, GONE, 1, 43, "seg1.ts", 8, 5},
+    {"hls-nextlast", "hls.m3u8", HOLD | NO_TAIL, "s", 1, GONE, AVERROR_EOF, 2, 129, "seg4.ts", 1, 2.5},
     {"hls-apart", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg1.ts", 4, 5},
     {"hls-apartseek", "hls.m3u8", HOLD, "sb", 3, GONE, GONE, 1, 87, "seg1.ts", 8, 7.5},
     {"hls-apartback", "hls.m3u8", HOLD, "sB", 2, GONE, GONE, 1, 60, "seg1.ts", 8, 5},
@@ -165,7 +173,10 @@ static const struct mode {
     {"dash-gone", "d.mpd", HOLD, "r", 2, GONE, GONE, 0, 86, "chunk3.m4s", 8, 5},
     {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
     {"dash-skip", "d.mpd", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "chunk3.m4s", 4, 2.5},
-    {"dash-next", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 88, "chunk2.m4s", 4, 5},
+    {"dash-next", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 88, "chunk3.m4s", 1, 2.5},
+    {"dash-nextread", "d.mpd", HOLD, "sr", 3, GONE, GONE, 1, 43, "chunk3.m4s", 5, 5},
+    {"dash-nextseek", "d.mpd", HOLD, "sb", 3, GONE, GONE, 1, 43, "chunk2.m4s", 8, 5},
+    {"dash-nextlast", "d.mpd", HOLD | NO_TAIL, "s", 1, GONE, AVERROR_EOF, 2, 129, "chunk5.m4s", 1, 2.5},
     {"dash-apart", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "chunk2.m4s", 4, 5},
     {"dash-apartseek", "d.mpd", HOLD, "sb", 3, GONE, GONE, 1, 87, "chunk2.m4s", 8, 7.5},
     {"dash-apartback", "d.mpd", HOLD, "sB", 2, GONE, GONE, 1, 60, "chunk2.m4s", 8, 5},
@@ -198,15 +209,15 @@ static const struct mode {
     {"hls-adts-firstapart", "r.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "r0.aac", 4, 5},
     {"hls-adts-firstseek", "r.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "r0.aac", 4, 2.5},
     {"hls-adts-apart", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
-    {"hls-adts-next", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
+    {"hls-adts-next", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r2.aac", 1, 2.5},
     {"hls-mp3-firstapart", "m.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 76, "m0.mp3", 4, 5},
     {"hls-mp3-firstseek", "m.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 73, "m0.mp3", 4, 2.5},
     {"hls-mp3-apart", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m1.mp3", 4, 5},
-    {"hls-mp3-next", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m1.mp3", 4, 5},
+    {"hls-mp3-next", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m2.mp3", 1, 2.5},
     {"hls-id3-firstapart", "i.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "i0.aac", 4, 5},
     {"hls-id3-firstseek", "i.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "i0.aac", 4, 2.5},
     {"hls-id3-apart", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i1.aac", 4, 5},
-    {"hls-id3-next", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i1.aac", 4, 5},
+    {"hls-id3-next", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i2.aac", 1, 2.5},
     {"dash-firstapart", "d.mpd", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "chunk1.m4s", 4, 5},
     {"dash-firstseek", "d.mpd", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "chunk1.m4s", 4, 2.5},
     {"hls-adts-cut", "r.m3u8", HOLD | TIMES, "", 0, 0, AVERROR_EOF, 1, 152, "r1.aac", 1, 0},
@@ -523,7 +534,7 @@ int main(int argc, char **argv)
         if (m->flags & ABORT)
             CHECK(abort_seen && t1 - abort_seen < 200000, "it ends at once (%.3f s)",
                   (t1 - abort_seen) / 1e6);
-        if (r == AVERROR_EOF && packets >= 130 && packets <= 180)
+        if (r == AVERROR_EOF && !(m->flags & NO_TAIL) && packets >= 130 && packets <= 180)
             CHECK(end_time > 3.8 && end_time < 4.2, "the last frame is at 4 s (%.3f s)", end_time);
         if (m->flags & TIMES)
             check_times(m->url);

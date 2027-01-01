@@ -3,7 +3,7 @@
 **Added**
 - `mak-track-open` reads a live stream too, from what the player keeps of it, for a client that asks with its fourth argument.
 - With `network-hold`, `demuxer-read-cause` says `gone` when the server no longer has what it was serving, and the entry waits instead of ending.
-- `demuxer-read-skip` reads on after a segment of HLS or DASH that the server refuses.
+- `demuxer-read-skip` reads on after a segment of HLS or DASH that the server refuses, and asks once for the one after it.
 
 **Changed**
 - With `network-hold`, a segment that the server refuses is asked for four times in 2.5 seconds, and is no longer skipped without a word.

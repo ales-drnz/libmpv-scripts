@@ -90,11 +90,14 @@ the option off.
     with the option mak_may_skip set, it is skipped and counted. A seek with
     mak_read_on, which reads on from where the reading stopped, passes over
     what was skipped with no request, and over what is refused behind the
-    place it reached at the first refusal; any other asks for all. Set for the
-    open, mak_may_skip skips one segment refused there; set to 2, the first one
-    at its first refusal, for a caller that asked for it just before. The last
-    of several in a finished list is skipped with no question: the count of a
-    manifest is often rounded up. A live list goes on past it, as before.
+    place it reached at the first refusal; any other asks for all. The segment
+    after one that the caller skipped is asked for once: refused too, the
+    reading ends at once, and the caller may open the source again where the
+    first one was missing. A read on with no skip asks four times there. Set
+    for the open, mak_may_skip skips one segment refused there; set to 2, the
+    first one at its first refusal, for a caller that asked for it just before.
+    The last of several in a finished list is skipped with no question: the
+    count of a manifest is often rounded up. A live list goes on past it, as before.
   - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
     end) the reading ends at the first one, whatever seg_max_retry says, and
     a request refused on a connection kept open is not sent again on a new

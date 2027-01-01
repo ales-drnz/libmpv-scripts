@@ -16,8 +16,11 @@
 //             reads on after it to the end (eof, no read error), and
 //             demuxer-skipped-segments counts it once.
 //   next      two in a row refused: gone at the first, and
-//             after the skip gone again at the second, which one more skip
-//             passes.
+//             after the skip gone again at the second with one request for
+//             it, the cache still ending at the first: a client can open the
+//             file again there. That comes so soon that a busy client may get
+//             no change of network-held or of the cause: demuxer-read-retry no
+//             and the cause still gone say so. One more skip passes it.
 //   near      the second and the fourth refused: the skip of the fourth, whose
 //             seek starts before the second, asks for neither again.
 //             segment_gone_test has it for DASH too.
@@ -213,6 +216,17 @@ static int again(const char *how) // demuxer-read-retry or demuxer-read-skip
     return r;
 }
 
+// Whether the attempt in course ended at a refusal, as a client reads it.
+static int refused_again(void)
+{
+    int trying = 1;
+    mpv_get_property(h, "demuxer-read-retry", MPV_FORMAT_FLAG, &trying);
+    char *cause = mpv_get_property_string(h, "demuxer-read-cause");
+    int gone = !trying && cause && !strcmp(cause, "gone");
+    mpv_free(cause);
+    return gone;
+}
+
 static void check_held(const char *cause)
 {
     mt_wait_until(20, (s.held && !strcmp(s.cause, cause)) || s.ends, pump(20));
@@ -321,13 +335,20 @@ int main(int argc, char **argv)
         mt_check(asked(seg) <= before + 4, "not asked for by the skip (%d)", asked(seg));
     } else if (M("next")) {
         check_held("gone");
+        double first_hole = -1, hole = -1;
+        mt_double(h, "demuxer-cache-time", &first_hole);
         mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
         const char *after = dash ? "chunk3.m4s" : "seg3.ts";
         if (dash)
             snprintf(seg, sizeof seg, "chunk2.m4s");
-        mt_wait_until(10, asked(after) >= 4, pump(50));
-        pump(500);
+        mt_wait_until(10, refused_again(), usleep(20000));
+        mt_check(refused_again() && asked(after) == 1, "refused again, the second one (%d)", asked(after));
         check_held("gone");
+        pump(1000);
+        mt_check(asked(after) == 1, "one request for the second one (%d)", asked(after));
+        mt_double(h, "demuxer-cache-time", &hole);
+        mt_check(first_hole > 0.9 && first_hole < 2.1 && fabs(hole - first_hole) < 0.001,
+                 "the cache ends at the first one (%.3f, %.3f)", first_hole, hole);
         mt_check(asked(seg) == 4, "the first one not asked for again (%d)", asked(seg));
         mt_check(again("demuxer-read-skip") >= 0, "the next skip is accepted");
         mt_wait_until(20, s.ends, pump(20));

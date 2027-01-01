@@ -223,13 +223,23 @@ static int mak_segment_skips(const MAKSegments *m, int64_t seq)
     return before < 64 && m->skips >> before & 1;
 }
 
+/* Whether the client just let the segment before seq be skipped, and seq was
+ * not asked for since. It waited for the one before already: the first refusal
+ * of this one says that the source is gone. Not in the open, where no reading
+ * can begin again, nor at the place where the reading stopped last: a seek
+ * that reads on with nothing more to skip wants to know whether it is there. */
+static int mak_segment_follows(const MAKSegments *m, int64_t seq)
+{
+    return m->begun && seq > m->reached && mak_segment_skips(m, seq - 1);
+}
+
 /* A segment of a list that is not live, or its init section, failed to open
- * with *err. A refused one is asked for again (mak_ask_again()); then the
- * source is gone, and the reading stops there. It goes on past the segment only
- * when that is the last of several (last): the count of a manifest is often
- * rounded up; or when the client let this open skip one (*may_skip). With 2 it
- * asked for the first one just before, and that is skipped at the first
- * refusal. Behind what was read nothing is lost: it goes on at the first too.
+ * with *err. A refused one is asked for again (mak_ask_again()), unless it
+ * follows one just skipped (mak_segment_follows()); then the source is gone,
+ * and the reading stops there. It goes on past the segment only when that is
+ * the last of several (last): the count of a manifest is often rounded up; or
+ * when the client let this open skip one (*may_skip). With 2 it asked for the
+ * first one just before, and that is skipped at the first refusal. Behind what was read nothing is lost: it goes on at the first too.
  * Returns 1 to open the segment *seq (the same or the next one), -1 to end
  * with *err, 0 when it was not refused. */
 static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
@@ -244,7 +254,8 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
         mak_segment_add(m, (*seq)++);
         return 1;
     }
-    if ((*may_skip < 2 || m->begun) && (again = mak_ask_again(&m->asked, cb))) {
+    if ((*may_skip < 2 || m->begun) && !mak_segment_follows(m, *seq) &&
+        (again = mak_ask_again(&m->asked, cb))) {
         if (again < 0)
             *err = AVERROR_EXIT;
         return again;
