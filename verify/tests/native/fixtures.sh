@@ -104,6 +104,7 @@
 #   n.wav       6 s pink noise, 16 bit PCM in WAV (1058478 bytes), the
 #               start of its data past the stream's buffer once probed
 #   n.m4a       n.flac as AAC at 128 kb/s in MP4, moov first (65763 bytes)
+#   long.flac   60 s of a tone
 #   na.m4a      n.wav ten times as ALAC in MP4, moov first (60 s, about 4 MB)
 #   n.aac       n.flac as ADTS AAC at 128 kb/s: read with no size, mpv
 #               knows no duration for it
@@ -461,6 +462,7 @@ d="$D/readerror"; mkdir -p "$d"
 [[ -f "$d/short.flac" ]] || ff -f lavfi -i "sine=frequency=660:sample_rate=44100:duration=1" -ac 2 "$d/short.flac"
 [[ -f "$d/n.wav" ]] || ff -f lavfi -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=6:seed=1" \
   -ac 2 -c:a pcm_s16le "$d/n.wav"
+[[ -f "$d/long.flac" ]] || ff -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=60" -ac 2 "$d/long.flac"
 [[ -f "$d/n.m4a" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -movflags +faststart "$d/n.m4a"
 [[ -f "$d/na.m4a" ]] || ff -stream_loop 9 -i "$d/n.wav" -c:a alac -movflags +faststart "$d/na.m4a"
 [[ -f "$d/n.aac" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f adts "$d/n.aac"

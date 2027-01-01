@@ -189,7 +189,7 @@ static void stopped_file(const char *mode, const char *dir)
 static void stopped_next(const char *dir, const char *url)
 {
     char path[1100], status[32];
-    snprintf(path, sizeof path, "%s/na.m4a", dir);
+    snprintf(path, sizeof path, "%s/long.flac", dir);
     mt_cmd(h, "loadfile", path, NULL, NULL);
     mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "the first one loaded");
     mt_cmd(h, "loadfile", url, "append", NULL);
