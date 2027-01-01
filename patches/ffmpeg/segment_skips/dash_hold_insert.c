@@ -41,3 +41,28 @@ static int mak_refresh(struct representation *v, DASHContext *c)
              mak_needed_failed(v->parent, "manifest", &v->mak, &asked, &ret, c->interrupt_callback));
     return v->mak.error;
 }
+
+/* MAK_SEGMENT_SKIPS_V5: a fragment opened. The time of the file starts where
+ * the manifest does, before the first one that is read. */
+static void mak_opened(struct representation *v, DASHContext *c)
+{
+    int64_t skipped = v->cur_seq_no - v->first_seq_no;
+
+    if (!v->mak.begun && !c->is_live && skipped > 0 && v->fragment_timescale > 0)
+        v->mak_before = av_rescale(v->n_timelines ?
+                                   get_segment_start_time_based_on_timeline(v, v->cur_seq_no) -
+                                   get_segment_start_time_based_on_timeline(v, v->first_seq_no) :
+                                   skipped * v->fragment_duration,
+                                   AV_TIME_BASE, v->fragment_timescale);
+    v->mak.begun = 1;
+    v->mak.asked = 0;
+}
+
+/* MAK_SEGMENT_SKIPS_V5: libavformat takes the first packet for the start. */
+static void mak_start_time(AVFormatContext *s, struct representation *v, const AVPacket *pkt)
+{
+    AVStream *st = s->streams[pkt->stream_index];
+
+    if (v->mak_before && st->start_time == AV_NOPTS_VALUE && pkt->pts != AV_NOPTS_VALUE)
+        st->start_time = pkt->pts - av_rescale_q(v->mak_before, AV_TIME_BASE_Q, st->time_base);
+}

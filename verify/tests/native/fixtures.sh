@@ -113,6 +113,8 @@
 #   hls.m3u8    n.flac in AAC as HLS VOD, seg0.ts to seg3.ts of 1 s and
 #               seg4.ts of 23 ms
 #   d.mpd       n.flac in AAC as DASH, chunk1.m4s to chunk5.m4s of about 1 s
+#   adts.m3u8, mp3.m3u8  the same as raw audio, adts0.aac and mp30.mp3 on; the
+#               segments of MP3 each begin with a tag and an Info frame
 #   jump.m3u8   the first three segments of hls.m3u8, then after an
 #               EXT-X-DISCONTINUITY jump0.ts to jump3.ts of 1 s, another
 #               noise whose timestamps start again
@@ -470,6 +472,11 @@ d="$D/readerror"; mkdir -p "$d"
   -af "volume=enable='lt(t,1.5)':volume=0" -ac 2 -c:a libmp3lame -q:a 6 -write_xing 0 "$d/vbr.mp3"
 [[ -f "$d/hls.m3u8" ]] || ff -i "$d/n.flac" -c:a aac -b:a 128k -f hls -hls_time 1 -hls_playlist_type vod \
   -hls_segment_filename "$d/seg%d.ts" "$d/hls.m3u8"
+for c in "adts aac aac" "mp3 mp3 libmp3lame"; do
+  read -r n x c <<< "$c"
+  [[ -f "$d/$n.m3u8" ]] || ff -i "$d/n.flac" -c:a "$c" -b:a 128k -f segment -segment_time 1 \
+    -segment_format "$n" -segment_list_type m3u8 -segment_list "$d/$n.m3u8" "$d/$n%d.$x"
+done
 [[ -f "$d/d.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
   -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' d.mpd)
 [[ -f "$d/jump.m3u8" ]] || {

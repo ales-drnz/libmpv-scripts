@@ -7,7 +7,8 @@
 // patch_ffmpeg_segment_skips.py V5). hls.m3u8 (5 segments, 4 s) or d.mpd
 // from slow_http.py on $HTTP_PORT (run.sh), which refuses what its deny
 // option says, then short.flac, local. network-hold yes, but in off. Each
-// mode ends with "dash" for the DASH one.
+// mode ends with "dash" for the DASH one, some with "adts" or "mp3" for HLS of
+// raw audio.
 //   once      one refusal (404): asked again, all of it plays, no hold.
 //   skip      the third segment refused for good: held, demuxer-read-cause
 //             gone, nothing before it lost, no END_FILE. demuxer-read-retry
@@ -21,14 +22,17 @@
 //             seek starts before the second, asks for neither again.
 //             segment_gone_test has it for DASH too.
 //   samples   start=1.5 and the fourth refused (the third for
-//             DASH), a retry and then the skip, to a
+//             DASH and MP3), a retry and then the skip, to a
 //             file: every sample once and in order, but for that segment.
+//   samplesfirst  start=2.5 with the first segment refused, as a client opens
+//             the file again there: what the list has after 2.5 s plays.
 //   jump      the same for jump.m3u8, whose timestamps go back half way, with
 //             the segment before its last one refused.
 //   start     skip on a file opened at the refused place (start=2.3), where
 //             nothing was read yet: the skip reads on from there.
 //   first     the first segment refused while the file opens, on_load_fail
 //             leaves the URL: one more open, which skips it.
+//             The file starts where the list does.
 //   newurl    the same, and on_load_fail sets another URL: that one plays,
 //             with nothing skipped.
 //   dead      every segment refused: two opens and no third, END_FILE error
@@ -220,11 +224,9 @@ static void check_held(const char *cause)
 static void check_end(int skipped)
 {
     mt_wait_until(20, s.ends, pump(20));
-    // Without the first segment the clock starts at the second.
-    double past = skipped && s.fails ? 2.4 : 3.4;
     mt_check(s.ends && s.end[0].reason == MPV_END_FILE_REASON_EOF && !s.end[0].mak_read_error &&
-             s.end[0].mak_position > past, "to the end: eof, no read error (at %.3f)",
-             s.end[0].mak_position);
+             s.end[0].mak_position > 3.4 && s.end[0].mak_position < 4.1,
+             "to the end: eof, no read error (at %.3f)", s.end[0].mak_position);
     mt_check(s.end[0].mak_skipped_segments == skipped, "%d segments skipped (%lld)", skipped,
              (long long)s.end[0].mak_skipped_segments);
 }
@@ -235,18 +237,20 @@ int main(int argc, char **argv)
         return 2;
     char mode[32], url[1100], local[1100], other[128], pcm[1100];
     snprintf(mode, sizeof mode, "%s", argv[1]);
-    char *suffix = strstr(mode, "dash");
-    int dash = suffix != NULL;
-    if (dash)
-        *suffix = 0;
+    const struct mt_list *kind = mt_list(mode);
+    int dash = !strcmp(kind->suffix, "dash"), mp3 = !strcmp(kind->suffix, "mp3");
+    // The encoder of MP3 fills its last frames up.
+    double padding = mp3 ? 0.049 : 0;
 #define M(name) (!strcmp(mode, name))
     const char *file = M("login") || M("loginurl") || M("file410") || M("backfile") ? "n.flac"
                      : M("liveinit") ? "livef.m3u8"
                      : M("jump") ? "jump.m3u8"
                      : !strncmp(mode, "growing", 7) ? (dash ? "dyn.mpd" : "event.m3u8")
-                     : dash ? "d.mpd" : "hls.m3u8";
+                     : kind->list;
     // The refused segment (the third one), and the first one.
-    const char *seg = dash ? "chunk3.m4s" : "seg2.ts", *first = dash ? "chunk1.m4s" : "seg0.ts";
+    char seg[32], first[32];
+    snprintf(seg, sizeof seg, kind->segment, kind->from + 2);
+    snprintf(first, sizeof first, kind->segment, kind->from);
     snprintf(url, sizeof url, "http://%s127.0.0.1:%s/%s", M("loginurl") ? "me:word@" : "", port, file);
     snprintf(local, sizeof local, "%s/short.flac", argv[2]);
 
@@ -255,12 +259,12 @@ int main(int argc, char **argv)
     mpv_set_option_string(h, "stream-lavf-o", "reconnect=0");
     if (M("start"))
         mpv_set_option_string(h, "start", "2.3");
-    if (M("samples") || M("jump")) {
+    if (M("samples") || M("samplesfirst") || M("jump")) {
         snprintf(pcm, sizeof pcm, "%s/out.wav", argv[3]);
         mpv_set_option_string(h, "ao", "pcm");
         mpv_set_option_string(h, "ao-pcm-file", pcm);
         mpv_set_option_string(h, "audio-format", "s16");
-        mpv_set_option_string(h, "start", M("jump") ? "0" : "1.5");
+        mpv_set_option_string(h, "start", M("jump") ? "0" : M("samples") ? "1.5" : "2.5");
     }
     if (mpv_initialize(h) < 0)
         return 1;
@@ -289,7 +293,7 @@ int main(int argc, char **argv)
     }
 
     mt_cmd(h, "loadfile", url, NULL, NULL);
-    if (!M("samples") && !M("jump"))
+    if (!M("samples") && !M("samplesfirst") && !M("jump"))
         mt_cmd(h, "loadfile", local, "append", NULL);
 
     if (M("once")) {
@@ -320,7 +324,7 @@ int main(int argc, char **argv)
         mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
         const char *after = dash ? "chunk3.m4s" : "seg3.ts";
         if (dash)
-            seg = "chunk2.m4s";
+            snprintf(seg, sizeof seg, "chunk2.m4s");
         mt_wait_until(10, asked(after) >= 4, pump(50));
         pump(500);
         check_held("gone");
@@ -341,7 +345,10 @@ int main(int argc, char **argv)
         mt_check(asked(second) == 4 && asked(fourth) == 4, "each asked for four times (%d, %d)",
                  asked(second), asked(fourth));
     } else if (M("samples") || M("jump")) {
-        seg = M("jump") ? "jump2.ts" : dash ? "chunk3.m4s" : "seg3.ts";
+        if (M("jump"))
+            snprintf(seg, sizeof seg, "jump2.ts");
+        else if (!dash && !mp3)
+            snprintf(seg, sizeof seg, kind->segment, 3);
         check_held("gone");
         mt_check(again("demuxer-read-retry") >= 0, "the retry is accepted");
         mt_wait_until(10, asked(seg) >= 8, pump(50));
@@ -352,7 +359,14 @@ int main(int argc, char **argv)
         mt_check(s.ends && !s.end[0].mak_read_error && s.end[0].mak_skipped_segments == 1,
                  "to the end, 1 segment skipped (%lld)", (long long)s.end[0].mak_skipped_segments);
         mpv_terminate_destroy(h); // which writes the rest of the file
-        check_samples(pcm, M("jump") ? 6.0 : 1.5);
+        check_samples(pcm, M("jump") ? 6.0 : 1.5 + padding);
+        return mt_result();
+    } else if (M("samplesfirst")) {
+        mt_wait_until(20, s.ends, pump(20));
+        mt_check(s.ends && !s.end[0].mak_read_error && s.end[0].mak_skipped_segments == 1,
+                 "to the end, 1 segment skipped (%lld)", (long long)s.end[0].mak_skipped_segments);
+        mpv_terminate_destroy(h);
+        check_samples(pcm, 1.5 + padding);
         return mt_result();
     } else if (M("first")) {
         check_end(1);

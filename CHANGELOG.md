@@ -27,6 +27,9 @@
 - A web page that a server sends in place of a segment, a playlist or a manifest no longer ends the track in silence: the entry waits, as with a 403.
 - A 401 while a file is read again is reported as `blocked`, and the login in the URL is sent.
 - A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
+- An HLS or DASH stream without its first segments starts at the position the playlist gives to what is left, and no longer at 0.
+- An HLS stream of bare AAC or MP3 segments keeps its position when segments are missing, and no sound plays twice.
+- An HLS stream of bare AAC segments with timestamps in their ID3 tags no longer starts at the time of a later segment.
 - On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
 - With gapless audio, a seek in pause to the last fraction of a second of a file no longer ends it before the resume, and its sound is heard.
 - `time-pos` no longer jumps by up to half a second when the speed changes.
@@ -35,7 +38,6 @@
 - `source-live` says yes for an HLS playlist of type `EVENT` that is still on the air.
 - The waveform and the loudness scan of an HLS or DASH stream with a lost segment of a second or less no longer say they are ready.
 - The waveform and the loudness scan of an Ogg Vorbis file no longer misplace about 9 ms of sound where the encoder goes from a long block to a short one, which could leave a bin empty.
-- On the web, a download that the network drops for a moment is no longer taken for one that the server does not allow (CORS).
 
 ## [0.7.0] - 31-12-2026
 

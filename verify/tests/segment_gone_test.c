@@ -52,6 +52,12 @@
 //               the one before: that request is one of the four
 //   hls-aac-skip  raw audio, which has no time of its own: it goes on at the
 //               time of the segment after the one skipped
+//   hls-adts-*  the same in ADTS; hls-id3-* with a tag that gives the time of
+//               each segment
+//   *-firstapart  the first skipped at the open and the third later: every
+//               packet is where the list has it, and so after a seek
+//               (*-firstseek)
+//   hls-adts-cut  the rest of a segment lost to an error that is no network
 //   hls-eventlast  the last segment of an EVENT playlist, which may not be
 //               ready yet: a stop, not skipped
 //   hls-live    a live list: skipped at once
@@ -71,11 +77,14 @@
 //               the seek that reads on from there is no seek past the end
 //
 // Usage: segment_gone_test <mode> <port>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
+#include <libavutil/adler32.h>
+#include <libavutil/macros.h>
 #include <libavutil/opt.h>
 #include <libavutil/time.h>
 
@@ -89,7 +98,9 @@
 
 enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8,
        MIDDLE = 32,   // a seek to 2.1 s once it is open
-       NO_END = 16 }; // the test ends the reading, at the frames expected
+       NO_END = 16,   // the test ends the reading, at the frames expected
+       TIMES = 64 };  // every packet, one read again too, has the time it has
+                      // with nothing refused
 
 static const struct mode {
     const char *name, *url;
@@ -175,6 +186,21 @@ static const struct mode {
     {"dash-listhtml", "dyn.mpd", HOLD | NO_END, "u", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_EOF, 0, 170, "dyn.mpd", 7, 0},
     {"dash-liveinit", "dyn.mpd", HOLD, "", 0, 0, AVERROR_HTTP_NOT_FOUND, -1, 0, "init.m4s", 4, 2.5},
     {"dash-listlabel", "dyn.mpd", HOLD | NO_END, "", 0, 0, AVERROR_EOF, 0, 170, "dyn.mpd", 5, 0},
+    {"hls-firstapart", "hls.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "seg0.ts", 4, 5},
+    {"hls-firstseek", "hls.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "seg0.ts", 4, 2.5},
+    {"hls-fmp4-firstapart", "f.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "f0.m4s", 4, 5},
+    {"hls-fmp4-firstseek", "f.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "f0.m4s", 4, 2.5},
+    {"hls-adts-firstapart", "r.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "r0.aac", 4, 5},
+    {"hls-adts-firstseek", "r.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "r0.aac", 4, 2.5},
+    {"hls-adts-apart", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
+    {"hls-adts-next", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
+    {"hls-id3-firstapart", "i.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "i0.aac", 4, 5},
+    {"hls-id3-firstseek", "i.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "i0.aac", 4, 2.5},
+    {"hls-id3-apart", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i1.aac", 4, 5},
+    {"hls-id3-next", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i1.aac", 4, 5},
+    {"dash-firstapart", "d.mpd", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "chunk1.m4s", 4, 5},
+    {"dash-firstseek", "d.mpd", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "chunk1.m4s", 4, 2.5},
+    {"hls-adts-cut", "r.m3u8", HOLD | TIMES, "", 0, 0, AVERROR_EOF, 1, 152, "r1.aac", 1, 0},
     {0},
 };
 
@@ -232,6 +258,65 @@ static int interrupt(void *ctx)
 }
 
 static double end_time = -1;
+
+// The packets read: what is in them, and their time from the start of the file.
+static struct packets {
+    struct { uint32_t sum; int size; double at; } p[2000];
+    int n;
+} got, whole;
+
+static void keep(struct packets *all, const AVFormatContext *fc, const AVPacket *pkt, int64_t t)
+{
+    if (all->n >= FF_ARRAY_ELEMS(all->p))
+        return;
+    all->p[all->n].sum = av_adler32_update(1, pkt->data, pkt->size);
+    all->p[all->n].size = pkt->size;
+    all->p[all->n++].at = (t - (fc->start_time == AV_NOPTS_VALUE ? 0 : fc->start_time)) / 1e6;
+}
+
+// The list tells where a segment starts: what was read is where it is in the
+// file with nothing refused. To a frame for d.mpd, which has every fragment at
+// 1 s, and for hls.m3u8: libavformat does not know how long the first packet of
+// MPEG-TS lasts, and has those up to the next timestamp early by as much.
+static void check_times(const char *name)
+{
+    AVFormatContext *fc = NULL;
+    AVPacket *pkt = av_packet_alloc();
+    char url[128];
+    int found = 0, wrong = 0, back = 0;
+    double worst = 0, most = strcmp(name, "d.mpd") && strcmp(name, "hls.m3u8") ? 0.002 : 0.027;
+
+    ask("up");
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, name);
+    if (avformat_open_input(&fc, url, NULL, NULL) >= 0 && avformat_find_stream_info(fc, NULL) >= 0) {
+        for (; av_read_frame(fc, pkt) >= 0; av_packet_unref(pkt))
+            keep(&whole, fc, pkt, av_rescale_q(pkt->pts, fc->streams[pkt->stream_index]->time_base,
+                                               AV_TIME_BASE_Q));
+    }
+    for (int i = 0; i < got.n; i++) {
+        double off = INFINITY;
+        for (int k = 0; k < whole.n; k++) {
+            if (whole.p[k].sum == got.p[i].sum && whole.p[k].size == got.p[i].size &&
+                fabs(got.p[i].at - whole.p[k].at) < fabs(off))
+                off = got.p[i].at - whole.p[k].at;
+        }
+        if (isinf(off))
+            continue;
+        found++;
+        if (fabs(off) > most && !wrong++)
+            printf("the packet at %.3f s is %+.3f s from its place\n", got.p[i].at, off);
+        if (fabs(off) > fabs(worst))
+            worst = off;
+    }
+    CHECK(got.n && found >= got.n - 1, "%d of %d packets are of the file", found, got.n);
+    CHECK(!wrong, "each at its time (%d are not, by %+.3f s at most)", wrong, worst);
+    for (int k = 1; k < whole.n; k++)
+        back += whole.p[k].at < whole.p[k - 1].at;
+    CHECK(whole.n && whole.p[0].at < 0.05 && !back, "the whole file starts at 0 (%.3f s) and never "
+          "goes back (%d times)", whole.p[0].at, back);
+    av_packet_free(&pkt);
+    avformat_close_input(&fc);
+}
 
 // Demuxes the file of m; returns what ended the open or the reading.
 static int demux(const struct mode *m, int *packets, int *stops, int64_t *skipped)
@@ -299,6 +384,8 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
         }
         int64_t t = pkt->pts == AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
         t = av_rescale_q(t, fc->streams[pkt->stream_index]->time_base, AV_TIME_BASE_Q);
+        if (m->flags & TIMES)
+            keep(&got, fc, pkt, t);
         // The packets the seek reads again count once.
         if (last == AV_NOPTS_VALUE || t > last + 1000) {
             // An MPEG-TS packet holds several frames.
@@ -308,8 +395,7 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
         }
         av_packet_unref(pkt);
     }
-    // The MPEG-TS muxer starts its clock at 1.4 s.
-    end_time = last / 1e6 - (strstr(m->url, "hls") || (strstr(m->url, "gap") && !strstr(m->url, "aac")) ? 1.4 : 0);
+    end_time = (last - (fc->start_time == AV_NOPTS_VALUE ? 0 : fc->start_time)) / 1e6;
     av_packet_free(&pkt);
     av_opt_get_int(fc, "skipped_segments", AV_OPT_SEARCH_CHILDREN, skipped);
     avformat_close_input(&fc);
@@ -427,6 +513,8 @@ int main(int argc, char **argv)
                   (t1 - abort_seen) / 1e6);
         if (r == AVERROR_EOF && packets >= 130 && packets <= 180)
             CHECK(end_time > 3.8 && end_time < 4.2, "the last frame is at 4 s (%.3f s)", end_time);
+        if (m->flags & TIMES)
+            check_times(m->url);
     }
     printf(fails ? "RESULT FAIL (%d)\n" : "RESULT PASS\n", fails);
     return fails != 0;

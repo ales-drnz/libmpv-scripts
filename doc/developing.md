@@ -98,7 +98,8 @@ the player of mpv_audio_kit builds its recovery on them:
 goes down, and `analysis_gone_test` has what the analysis does there. Most of
 `source_gone_test` and all of `analysis_gone_test` need the FFmpeg of the
 build: `run.sh` runs them with `FFMPEG_PREFIX`, and `segment_gone_test` of `network_test.sh`
-covers the demuxers alone. A change to what one of them reports changes what the kit reads: raise the marker. A new
+covers the demuxers alone: what they ask for, and that every packet is at the
+time the list gives it, whatever segments are missing. A change to what one of them reports changes what the kit reads: raise the marker. A new
 field of END_FILE changes its layout, which `verify/struct_layout.py`
 measures for the release and the kit checks its FFI structs against.
 

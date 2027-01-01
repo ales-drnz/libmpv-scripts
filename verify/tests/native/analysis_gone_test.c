@@ -6,7 +6,8 @@
 // that stops in the middle, in a player that is paused and so never held
 // (network-held stays no): nobody will read on. hls.m3u8 (5 segments, 4 s)
 // or d.mpd from slow_http.py on $HTTP_PORT (run.sh), network-hold yes. Each
-// mode but file ends with "dash" for the DASH one.
+// mode but file ends with "dash" for the DASH one, some with "adts" or "mp3"
+// for HLS of raw audio.
 //   gone      the third segment refused for good: a reader, a measure and its
 //             growth give what is before it and end with "not_kept", the
 //             loudness is "unavailable", the waveform is not ready, and every
@@ -24,6 +25,9 @@
 //   off       network-hold no, which skips the segment at once: no loudness of
 //             the others, and no waveform that claims to be whole. That
 //             segment is 1 s, no longer than a jump of the timestamps may be.
+//   first     the first segment refused, which the open skips: a reader opens
+//             and has nothing of it, rather than the second as the start, and
+//             there is no loudness of the others.
 //   file      n.flac cut, then 410 to every resume: the reader gives what is
 //             before the cut, then "failed", and the loudness ends.
 //   file403, file503, filedown
@@ -215,16 +219,18 @@ int main(int argc, char **argv)
         return 2;
     char mode[32], url[128], status[32];
     snprintf(mode, sizeof mode, "%s", argv[1]);
-    char *suffix = strstr(mode, "dash");
-    int dash = suffix != NULL;
-    if (dash)
-        *suffix = 0;
+    const struct mt_list *list = mt_list(mode);
+    char before[2][48];   // the requests for the two segments before the refused one
+    for (int n = 0; n < 2; n++) {
+        strcpy(before[n], "GET /");
+        snprintf(before[n] + 5, sizeof before[n] - 5, list->segment, list->from + n);
+    }
 #define M(name) (!strcmp(mode, name))
     int next = strstr(mode, "next") != NULL;
     int file = next || !strncmp(mode, "file", 4) || M("oncepause");
     int refused = M("file") || M("file403") || M("file503") || M("filedown");
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-             file ? "n.flac" : dash ? "d.mpd" : "hls.m3u8");
+             file ? "n.flac" : list->list);
 
     log_path = argv[3];
     h = an_create();
@@ -246,6 +252,18 @@ int main(int argc, char **argv)
     mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "%s loaded", url);
 
     if (M("off")) {
+        check_scan("unavailable", 0);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
+
+    if (M("first")) {
+        struct reply o = t_open(h, "yes");
+        struct reply r = t_read(h, o.id, 0, 20000);
+        mt_check(!r.count && !r.end && !strcmp(o.id ? r.status : o.status, "not_kept"),
+                 "nothing of a track without its start (%lld, %s, %s)", (long long)r.count,
+                 o.status, r.status);
+        free(r.data);
         check_scan("unavailable", 0);
         mpv_terminate_destroy(h);
         return mt_result();
@@ -303,8 +321,7 @@ int main(int argc, char **argv)
     }
 
     if (M("gone")) {
-        mt_check(logged(dash ? "GET /chunk1.m4s" : "GET /seg0.ts") == 1 &&
-                 logged(dash ? "GET /chunk2.m4s" : "GET /seg1.ts") == 1,
+        mt_check(logged(before[0]) == 1 && logged(before[1]) == 1,
                  "each segment before it asked for once");
         mt_check(mpv_set_property_string(h, "demuxer-read-skip", "yes") >= 0, "a skip");
     } else if (!M("late")) {

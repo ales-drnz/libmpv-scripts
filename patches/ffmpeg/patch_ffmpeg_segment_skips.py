@@ -78,7 +78,8 @@ starts at its first segment. Upstream begins at the third from the end, as
 for a live one, and a player had to seek back.
 
 V5 (libmpv-r38): with mak_network_hold a segment is lost only when someone
-chose so, or when it was never there. Nothing here holds with the option off.
+chose so, or when it was never there. What is said of errors does not hold with
+the option off.
 
   - A segment or an init section that the server refuses (400, 404, 410 and
     the other 4xx that say nothing else) is asked for four times in all, over
@@ -101,8 +102,17 @@ chose so, or when it was never there. Nothing here holds with the option off.
     counts as a 403. It was read as audio, and the rest of the track was lost
     in silence.
   - A segment that an HLS playlist marks with EXT-X-GAP is not there: no
-    request for it, and it does not count as lost. Raw audio goes on at the
-    time after it, as after any segment skipped.
+    request for it, and it does not count as lost.
+  - The list tells where a segment starts. Upstream takes the first packet for
+    the start of the file, in HLS and in DASH: with its first segment missing
+    a file was early by as much from there on, and a seek read one segment too
+    early. The start time is now that of the list. Raw audio goes on past a
+    segment that is not there by its duration in the list.
+  - A time of raw audio, from the ID3 tag of a segment or from the list, is for
+    the packets of that segment. Upstream took a tag as soon as it read it,
+    while packets of the segments before were still to come out of the
+    sub-demuxer, which reads ahead to probe: with segments of up to some
+    seconds the file started at the time of a later one, and went back.
   - DASH ends with the end of the file, not with an error, when its last
     fragments are not there.
 
@@ -212,13 +222,25 @@ HLS_PLAYLIST_NEW = (
     '     * sub-demuxer got something of the segment being read. */\n'
     '    MAKSegments mak;\n'
     '    int mak_seg_given;\n'
-    '    /* Of a playlist of raw audio: where its last segment started (as in\n'
-    '     * struct segment) and its number; whether that segment is read again\n'
-    '     * from its start; its clock when the error was handed on. */\n'
+    '    /* The duration (AV_TIME_BASE) of what the list has before the first\n'
+    '     * segment read, and of the segments passed over since the last one. */\n'
+    '    int64_t mak_before;\n'
+    '    int64_t mak_passed;\n'
+    '    /* Of raw audio (struct mak_mark): the segments read whose first packet\n'
+    '     * did not come out yet, and the time in the tag and the duration of a\n'
+    '     * cut one for the next of them. */\n'
+    '    AVFifo *mak_marks;\n'
+    '    int64_t mak_id3;\n'
+    '    int64_t mak_cut;\n'
+    '    /* Where its last segment started (as in struct segment) and its number;\n'
+    '     * its clock when the error was handed on; where the next segment starts\n'
+    '     * when the input starts over, or AV_NOPTS_VALUE: the clock goes on;\n'
+    '     * what the time of the packets of the sub-demuxer lacks. */\n'
     '    int64_t mak_start;\n'
     '    int64_t mak_start_seq;\n'
-    '    int mak_rewind;\n'
     '    int64_t mak_clock;\n'
+    '    int64_t mak_base;\n'
+    '    int64_t mak_shift;\n'
     '};\n'
 )
 
@@ -228,6 +250,39 @@ HLS_INCLUDE_NEW = HLS_INCLUDE + (
     '#include "avformat_internal.h"  /* ' + MARKER + ': is_relative() */\n'
     '#include "mak_segments.h"\n'
 )
+
+HLS_FIFO = '#include "libavutil/dict.h"\n'
+
+HLS_FIFO_NEW = HLS_FIFO + '#include "libavutil/fifo.h"  /* ' + MARKER + ' */\n'
+
+HLS_NEW_PLAYLIST = '    pls->timed_id3_stream_index = -1;\n'
+
+HLS_NEW_PLAYLIST_NEW = HLS_NEW_PLAYLIST + (
+    '    pls->mak_start = pls->mak_clock = pls->mak_base = pls->mak_id3 = AV_NOPTS_VALUE; /* ' + MARKER + ' */\n'
+)
+
+HLS_FREE_PLAYLIST = (
+    '        av_freep(&pls->id3_buf);\n'
+    '        av_dict_free(&pls->id3_initial);\n'
+)
+
+HLS_FREE_PLAYLIST_NEW = '        av_fifo_freep2(&pls->mak_marks); /* ' + MARKER + ' */\n' + HLS_FREE_PLAYLIST
+
+# The tag is of the segment, not of the packets before it that are still to come
+# out (mak_place()).
+HLS_ID3 = (
+    '        pls->id3_mpegts_timestamp = timestamp;\n'
+    '        pls->id3_offset = 0;\n'
+)
+
+HLS_ID3_NEW = '        pls->mak_id3 = timestamp; /* ' + MARKER + ' */\n'
+
+HLS_ID3_KNOWN = (
+    '        pls->is_id3_timestamped = (pls->id3_mpegts_timestamp != AV_NOPTS_VALUE);\n'
+)
+
+HLS_ID3_KNOWN_NEW = HLS_ID3_KNOWN.replace('id3_mpegts_timestamp', 'mak_id3').replace(
+    ';\n', '; /* ' + MARKER + ' */\n')
 
 HLS_SEGMENT = (
     '    /* associated Media Initialization Section, treated as a segment */\n'
@@ -396,7 +451,7 @@ HLS_OPENED = (
 )
 
 HLS_OPENED_NEW = HLS_OPENED + (
-    '        v->mak.asked = 0; /* ' + MARKER + ' */\n'
+    '        mak_opened(v); /* ' + MARKER + ' */\n'
 )
 
 # The next segment, asked for while the one before it is read: upstream asks
@@ -441,11 +496,59 @@ HLS_INIT_DATA_NEW = (
 HLS_DATA = '        if (just_opened && v->is_id3_timestamped != 0) {\n'
 
 HLS_DATA_NEW = (
-    '        if (!v->mak_seg_given)\n'
-    '            mak_mark_start(v, seg); /* ' + MARKER + ' */\n'
-    '        v->mak_seg_given = 1;\n'
+    '        v->mak_seg_given = 1; /* ' + MARKER + ' */\n'
     + HLS_DATA
 )
+
+HLS_DATA_ID3 = (
+    '            intercept_id3(v, buf, buf_size, &ret);\n'
+    '        }\n'
+)
+
+HLS_DATA_ID3_NEW = HLS_DATA_ID3 + (
+    '        if (just_opened && ret > 0)\n'
+    '            mak_mark_start(v); /* ' + MARKER + ' */\n'
+)
+
+HLS_TIMING = (
+    '                    /* stream_index check prevents matching picture attachments etc. */\n'
+)
+
+HLS_TIMING_NEW = (
+    '                    mak_place(pls); /* ' + MARKER + ' */\n'
+    + HLS_TIMING
+)
+
+# What is not there before the first segment read counts in the start of the
+# file, as upstream has it for an EVENT playlist, up to the segment that the
+# sub-demuxer got to. Without it the file started at the first one it has.
+HLS_TS_FIRST = (
+    '                        pls->pkt->dts    != AV_NOPTS_VALUE) {\n'
+    '                        int64_t seg_idx = pls->cur_seq_no - pls->start_seq_no;\n'
+    '                        int64_t ts = av_rescale_q(pls->pkt->dts,\n'
+)
+
+HLS_TS_FIRST_NEW = (
+    '                        mak_first_dts(pls) != AV_NOPTS_VALUE) { /* ' + MARKER + ' */\n'
+    '                        int64_t ts = av_rescale_q(mak_first_dts(pls),\n'
+)
+
+HLS_TS_BEFORE = (
+    '                        /* EVENT playlists preserve all segments from the start */\n'
+    '                        if (pls->type == PLS_TYPE_EVENT)\n'
+    '                            for (int64_t k = 0; k < seg_idx && k < pls->n_segments; k++)\n'
+    '                                ts -= pls->segments[k]->duration;\n'
+)
+
+HLS_TS_BEFORE_NEW = '                        ts -= pls->mak_before; /* ' + MARKER + ' */\n'
+
+HLS_START_TIME = (
+    '                            if (pls->type == PLS_TYPE_EVENT)\n'
+    '                                for (unsigned k = 0; k < s->nb_streams; k++) {\n'
+)
+
+HLS_START_TIME_NEW = HLS_START_TIME.replace(
+    '== PLS_TYPE_EVENT)', '== PLS_TYPE_EVENT || pls->mak_before) /* ' + MARKER + ' */')
 
 # The end of a segment, reached in every form of FFmpeg.
 HLS_NEXT = (
@@ -479,8 +582,7 @@ HLS_SUB_READ_NEW = (
     '                     * not end. */\n'
     '                    if (pls->mak.error) {\n'
     '                        pls->mak.told = 1;\n'
-    '                        if (mak_raw_audio(pls))\n'
-    '                            pls->mak_clock = mak_get_clock(pls);\n'
+    '                        pls->mak_clock = mak_raw_audio(pls) ? mak_get_clock(pls) : AV_NOPTS_VALUE;\n'
     '                        return pls->mak.error;\n'
     '                    }\n'
     + HLS_SUB_READ
@@ -518,6 +620,7 @@ HLS_SKIP = (
 )
 
 HLS_SKIP_NEW = HLS_SKIP + (
+    '                v->mak_passed += seg->duration;\n'
     '                c->skipped_segments++; /* ' + MARKER + ' */\n'
 )
 
@@ -542,6 +645,7 @@ HLS_COUNT = (
     '        av_log(v->parent, AV_LOG_WARNING,\n'
     '               "Segment %"PRId64" of playlist %d ended on a read error: %s\\n",\n'
     '               v->cur_seq_no, v->index, av_err2str(ret));\n'
+    '        v->mak_cut = seg->duration;\n'
     '        c->skipped_segments++;\n'
     '    }\n'
 )
@@ -586,7 +690,11 @@ DASH_KEEPALIVE_NEW = (
 
 DASH_OPENED = '        v->n_open_failures = 0;\n'
 
-DASH_OPENED_NEW = DASH_OPENED + '        v->mak.asked = 0; /* ' + MARKER + ' */\n'
+DASH_OPENED_NEW = DASH_OPENED + '        mak_opened(v, c); /* ' + MARKER + ' */\n'
+
+DASH_PACKET = '            pkt->stream_index += cur->stream_index;\n'
+
+DASH_PACKET_NEW = DASH_PACKET + '            mak_start_time(s, cur, pkt); /* ' + MARKER + ' */\n'
 
 # A manifest begins with the same character, and some servers call it text/html:
 # only one that does not parse is a page.
@@ -629,6 +737,8 @@ DASH_REP = '    int is_restart_needed;\n'
 DASH_REP_NEW = DASH_REP + (
     '    int read_error_counted;  /* ' + MARKER + ' */\n'
     '    MAKSegments mak;         /* ' + MARKER + ' */\n'
+    '    int64_t mak_before;      /* ' + MARKER + ': what the manifest has before\n'
+    '                              * the first fragment read (AV_TIME_BASE) */\n'
 )
 
 # The opening of the next fragment, in both forms of read_data() (with and
@@ -882,6 +992,11 @@ def apply(p):
         ('HLSContext end', HLS_CONTEXT, HLS_CONTEXT_NEW),
         ('struct playlist end', HLS_PLAYLIST, HLS_PLAYLIST_NEW),
         ('avformat_internal.h', HLS_INCLUDE, HLS_INCLUDE_NEW),
+        ('dict.h', HLS_FIFO, HLS_FIFO_NEW),
+        ('a new playlist', HLS_NEW_PLAYLIST, HLS_NEW_PLAYLIST_NEW),
+        ('end of a playlist', HLS_FREE_PLAYLIST, HLS_FREE_PLAYLIST_NEW),
+        ('time in a tag', HLS_ID3, HLS_ID3_NEW),
+        ('whether tags have times', HLS_ID3_KNOWN, HLS_ID3_KNOWN_NEW),
         ('struct segment', HLS_SEGMENT, HLS_SEGMENT_NEW),
         ('a new segment', HLS_NEW_SEGMENT, HLS_NEW_SEGMENT_NEW),
         ('parse_playlist', HLS_GAP_VAR, HLS_GAP_VAR_NEW),
@@ -901,6 +1016,11 @@ def apply(p):
         ('next segment failed', HLS_AHEAD_FAILED, HLS_AHEAD_FAILED_NEW),
         ('init section handed out', HLS_INIT_DATA, HLS_INIT_DATA_NEW),
         ('data of a segment', HLS_DATA, HLS_DATA_NEW),
+        ('tags of a segment', HLS_DATA_ID3, HLS_DATA_ID3_NEW),
+        ('packet of a playlist', HLS_TIMING, HLS_TIMING_NEW),
+        ('first segment read', HLS_TS_FIRST, HLS_TS_FIRST_NEW),
+        ('segments before the first one', HLS_TS_BEFORE, HLS_TS_BEFORE_NEW),
+        ('start of the streams', HLS_START_TIME, HLS_START_TIME_NEW),
         ('the next segment', HLS_NEXT, HLS_NEXT_NEW),
         ('hls_read_packet', HLS_READ_PACKET,
          p.asset('segment_skips/hls_read_again_insert.c') + HLS_READ_PACKET),
@@ -939,6 +1059,7 @@ def apply(p):
         ('init section failed', DASH_INIT, DASH_INIT_NEW),
         ('recheck_discard_flags', DASH_RECHECK, DASH_RECHECK_NEW),
         ('dash_read_packet', DASH_READ_PACKET, errors + DASH_READ_PACKET),
+        ('packet of a representation', DASH_PACKET, DASH_PACKET_NEW),
         ('streams checked', DASH_RECHECKED, DASH_RECHECKED_NEW),
         ('end of the sub-demuxer', DASH_SUB_READ, DASH_SUB_READ_NEW),
         ('fragment opened again', DASH_REOPENED, DASH_REOPENED_NEW),

@@ -27,6 +27,8 @@
 
 /* What a playlist (HLS) or a representation (DASH) keeps. */
 typedef struct MAKSegments {
+    /* Whether any segment opened since the file did. */
+    int begun;
     /* The error that stopped the reading, handed on until a seek, or the
      * next read of a live one, reads again; whether the caller had it. */
     int error, told;

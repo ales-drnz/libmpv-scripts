@@ -120,6 +120,27 @@ static mpv_handle *mt_create(void)
     return h;
 }
 
+// The lists of segments of fixtures.sh, n.flac in 5 of 1 s: how each names its
+// segments, from the first on, and the end of a mode that wants it.
+struct mt_list { const char *suffix, *list, *segment; int from; };
+
+// The list that [mode] ends with, which is taken off it: HLS of MPEG-TS for none.
+__attribute__((unused))
+static const struct mt_list *mt_list(char *mode)
+{
+    static const struct mt_list lists[] = {
+        {"dash", "d.mpd", "chunk%d.m4s", 1}, {"adts", "adts.m3u8", "adts%d.aac", 0},
+        {"mp3", "mp3.m3u8", "mp3%d.mp3", 0}, {"", "hls.m3u8", "seg%d.ts", 0},
+    };
+    for (const struct mt_list *l = lists; ; l++) {
+        size_t n = strlen(mode), k = strlen(l->suffix);
+        if (n >= k && !strcmp(mode + n - k, l->suffix)) {
+            mode[n - k] = 0;
+            return l;
+        }
+    }
+}
+
 // String property or NULL (caller frees with mpv_free).
 static char *mt_str(mpv_handle *h, const char *name)
 {

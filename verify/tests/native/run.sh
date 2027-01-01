@@ -305,9 +305,11 @@ CASES=(
   "lib source_gone_test readerror 2000000::deny=404:chunk[23].m4s nextdash"
   "lib source_gone_test readerror 2000000::deny=404:seg[13].ts near"
   "lib source_gone_test readerror 2000000::deny=404:seg3.ts samples"
+  "lib source_gone_test readerror 2000000::deny=404:adts3.aac samplesadts"
+  "lib source_gone_test readerror 2000000::deny=404:adts0.aac samplesfirstadts firstadts"
   "lib source_gone_test readerror 2000000::deny=404:jump2.ts jump"
-  "lib source_gone_test readerror 2000000::deny=404:seg0.ts first newurl"
-  "lib source_gone_test readerror 2000000::deny=404:chunk1.m4s firstdash newurldash"
+  "lib source_gone_test readerror 2000000::deny=404:seg0.ts first samplesfirst newurl"
+  "lib source_gone_test readerror 2000000::deny=404:chunk1.m4s firstdash samplesfirstdash newurldash"
   "lib source_gone_test readerror 2000000::deny=404:seg.* dead"
   "lib source_gone_test readerror 2000000::deny=404:chunk.* deaddash"
   "lib source_gone_test readerror 2000000::outagefrom=seg2.ts,deny=400:seg2.ts,denyup back"
@@ -326,6 +328,10 @@ CASES=(
   "lib source_gone_test readerror 2000000:311000:outage,deny=404:n.flac,denyup backfile"
   "lib analysis_gone_test readerror 2000000::deny=404:seg2.ts gone late off"
   "lib analysis_gone_test readerror 2000000::deny=404:chunk3.m4s gonedash latedash offdash"
+  "lib analysis_gone_test readerror 2000000::deny=404:adts2.aac goneadts offadts"
+  "lib analysis_gone_test readerror 2000000::deny=404:seg0.ts first"
+  "lib analysis_gone_test readerror 2000000::deny=404:adts0.aac firstadts"
+  "lib analysis_gone_test readerror 2000000::deny=404:chunk1.m4s firstdash"
   "lib analysis_gone_test readerror 2000000::deny=404:seg2.ts,denytimes=4 back"
   "lib analysis_gone_test readerror 2000000::deny=404:chunk3.m4s,denytimes=4 backdash"
   "lib analysis_gone_test readerror 2000000::deny=403:seg2.ts,denytimes=1 blocked paused"
@@ -357,8 +363,8 @@ fi
 PATCHED=(
   # A refused segment or list: patch_ffmpeg_segment_skips.py and
   # patch_ffmpeg_open_errors.py.
-  "source_gone_test once oncedash skip skipdash next nextdash near samples samplesdash jump start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
-  "analysis_gone_test gone gonedash late latedash off offdash back backdash blocked blockeddash paused pauseddash file file403 file503 +filedown +filepause +fileplay +oncepause next +oncenext"
+  "source_gone_test once oncedash skip skipdash next nextdash near samples samplesdash samplesadts samplesfirst samplesfirstdash samplesfirstadts jump start startdash first firstdash firstadts newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
+  "analysis_gone_test gone gonedash goneadts late latedash off offdash offadts first firstdash firstadts back backdash blocked blockeddash paused pauseddash file file403 file503 +filedown +filepause +fileplay +oncepause next +oncenext"
   # An EVENT playlist that a server still adds to says so: mak_growing.
   "source_live_test event"
   # It goes on from a second before the end of the cache, before the start of

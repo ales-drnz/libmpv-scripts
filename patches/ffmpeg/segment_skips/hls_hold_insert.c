@@ -1,38 +1,42 @@
-/* MAK_SEGMENT_SKIPS_V5: raw audio (ADTS, MP3, AC-3) with no ID3 timestamp
- * has no time of its own: libavformat counts it from the first packet on, in
- * the stream of the caller, or in that of the subdemuxer once that knows the
- * duration of the packets, and from zero again after a seek. */
+/* MAK_SEGMENT_SKIPS_V5: the packets of raw audio (ADTS, MP3, AC-3) have no time
+ * of their own. An ID3 tag can give that of their segment; without one
+ * libavformat counts it from the first packet on, in the stream of the caller,
+ * or in that of the sub-demuxer where that knows the duration of the packets,
+ * and from zero again after a seek.
+ * The time is that of a segment, and the sub-demuxer reads segments ahead of
+ * the packets it hands out (to probe). So what is known of a segment when it
+ * is read waits, with its place in the stream, for the first packet of it. */
+struct mak_mark {
+    int64_t pos;    /* where its data starts, in the input of the sub-demuxer */
+    int64_t seq;
+    int64_t passed; /* the duration of the segments passed over before it */
+    int64_t cut;    /* that of the one before it, if its rest was lost, or 0 */
+    int64_t id3;    /* the time that its tag gives (MPEG), or AV_NOPTS_VALUE */
+};
+
+static int mak_packed(struct playlist *pls)
+{
+    return av_match_name(pls->ctx->iformat->name, PACKED_AUDIO_FORMATS);
+}
+
+/* Raw audio whose time libavformat counts. */
 static int mak_raw_audio(struct playlist *pls)
 {
     return pls->ctx && pls->ctx->nb_streams && pls->n_main_streams &&
-           !pls->is_id3_timestamped &&
-           av_match_name(pls->ctx->iformat->name, PACKED_AUDIO_FORMATS);
+           !pls->is_id3_timestamped && mak_packed(pls);
 }
 
+/* The time of the packet after the last one the caller got. */
 static int64_t mak_get_clock(struct playlist *pls)
 {
     int64_t ts = ffstream(pls->main_streams[0])->cur_dts;
     return ts != AV_NOPTS_VALUE && is_relative(ts) ? ts - RELATIVE_TS_BASE : ts;
 }
 
-static void mak_set_clock(struct playlist *pls, int64_t ts)
-{
-    ffstream(pls->main_streams[0])->cur_dts = ts;
-    ffstream(pls->ctx->streams[0])->cur_dts = ts;
-}
-
-/* MAK_SEGMENT_SKIPS_V5: segments are passed over: the clock of raw audio goes
- * on after them. */
 static void mak_pass(struct playlist *pls, int64_t from)
 {
-    int64_t ts = mak_raw_audio(pls) ? mak_get_clock(pls) : AV_NOPTS_VALUE;
-
-    if (ts == AV_NOPTS_VALUE)
-        return;
     for (; from < pls->cur_seq_no; from++)
-        ts += av_rescale_q(pls->segments[from - pls->start_seq_no]->duration,
-                           AV_TIME_BASE_Q, pls->main_streams[0]->time_base);
-    mak_set_clock(pls, ts);
+        pls->mak_passed += pls->segments[from - pls->start_seq_no]->duration;
 }
 
 /* MAK_SEGMENT_SKIPS_V5: the rule of mak_segments.h for a playlist. The last
@@ -122,17 +126,33 @@ static void mak_ahead_failed(struct playlist *v, HLSContext *c, int err)
                    mak_segment_class(err, 1) == MAK_SEGMENT_REFUSED;
 }
 
-/* MAK_SEGMENT_SKIPS_V5: called at the first data of a segment, once every
- * packet before it was handed out: keeps where the segment starts, or puts
- * the clock back there when it is read again. */
-static void mak_mark_start(struct playlist *v, struct segment *seg)
+/* MAK_SEGMENT_SKIPS_V5: a segment opened. The time of the file starts where
+ * the list does, before the first one that is read. */
+static void mak_opened(struct playlist *v)
 {
-    if (!mak_raw_audio(v))
+    if (!v->mak.begun) {
+        v->mak_passed = 0;
+        if (!mak_live(v))
+            mak_pass(v, v->start_seq_no);
+        v->mak_before = v->mak_passed;
+        v->mak_passed = 0;
+    }
+    v->mak.begun = 1;
+    v->mak.asked = 0;
+}
+
+/* MAK_SEGMENT_SKIPS_V5: called with the first data of a segment. */
+static void mak_mark_start(struct playlist *v)
+{
+    struct mak_mark m = { v->pb.pub.pos, v->cur_seq_no, v->mak_passed, v->mak_cut, v->mak_id3 };
+
+    v->mak_passed = v->mak_cut = 0;
+    v->mak_id3 = AV_NOPTS_VALUE;
+    if (v->ctx->iformat && !mak_packed(v))
         return;
-    if (v->mak_rewind && v->mak_start_seq == v->cur_seq_no && v->mak_start != AV_NOPTS_VALUE)
-        mak_set_clock(v, v->mak_start);
-    v->mak_rewind = 0;
-    seg->mak_start = v->mak_start = mak_get_clock(v);
-    v->mak_start_seq = v->cur_seq_no;
+    if (!v->mak_marks)
+        v->mak_marks = av_fifo_alloc2(4, sizeof(m), AV_FIFO_FLAG_AUTO_GROW);
+    if (v->mak_marks)
+        av_fifo_write(v->mak_marks, &m, 1);
 }
 
