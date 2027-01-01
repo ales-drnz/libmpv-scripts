@@ -12,7 +12,7 @@ static int mak_run_now(struct demux_internal *in)
 {
     in->mak_run_latest = in->mak_run;
 #ifdef MAK_DEMUX_READ_ERROR
-    in->mak_run_latest += (int)in->d_thread->mak_skipped_segments;
+    in->mak_run_latest += (int)in->d_thread->mak_holes;
 #endif
     return in->mak_run_latest;
 }

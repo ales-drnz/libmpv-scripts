@@ -115,6 +115,8 @@
 #   d.mpd       n.flac in AAC as DASH, chunk1.m4s to chunk5.m4s of about 1 s
 #   adts.m3u8, mp3.m3u8  the same as raw audio, adts0.aac and mp30.mp3 on; the
 #               segments of MP3 each begin with a tag and an Info frame
+#   gap.m3u8, gapadts.m3u8  hls.m3u8 and adts.m3u8, which say that their third
+#               segment is not there (EXT-X-GAP)
 #   jump.m3u8   the first three segments of hls.m3u8, then after an
 #               EXT-X-DISCONTINUITY jump0.ts to jump3.ts of 1 s, another
 #               noise whose timestamps start again
@@ -476,6 +478,11 @@ for c in "adts aac aac" "mp3 mp3 libmp3lame"; do
   read -r n x c <<< "$c"
   [[ -f "$d/$n.m3u8" ]] || ff -i "$d/n.flac" -c:a "$c" -b:a 128k -f segment -segment_time 1 \
     -segment_format "$n" -segment_list_type m3u8 -segment_list "$d/$n.m3u8" "$d/$n%d.$x"
+done
+for l in "hls gap" "adts gapadts"; do
+  read -r of l <<< "$l"
+  [[ -f "$d/$l.m3u8" ]] || awk '/^#EXTINF/ && ++n == 3 { print "#EXT-X-GAP" } { print }' \
+    "$d/$of.m3u8" > "$d/$l.m3u8"
 done
 [[ -f "$d/d.mpd" ]] || (cd "$d" && ff -i n.flac -c:a aac -b:a 128k -f dash -seg_duration 1 \
   -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' d.mpd)

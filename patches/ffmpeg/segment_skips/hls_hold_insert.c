@@ -96,14 +96,16 @@ static int mak_reload(struct playlist *v, HLSContext *c)
 
 /* Whether the segment to open is passed over, for the next one: the playlist
  * says that it is not there, or the client chose to skip it. */
-static int mak_skip(struct playlist *v)
+static int mak_skip(struct playlist *v, HLSContext *c)
 {
     int64_t seq = v->cur_seq_no;
 
-    if (current_segment(v)->mak_gap)
+    if (current_segment(v)->mak_gap) {
         v->cur_seq_no++;
-    else if (!mak_segment_skip(v->parent, &v->mak, &v->cur_seq_no))
+        c->gap_segments++;
+    } else if (!mak_segment_skip(v->parent, &v->mak, &v->cur_seq_no)) {
         return 0;
+    }
     mak_pass(v, seq);
     return 1;
 }

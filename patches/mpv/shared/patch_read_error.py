@@ -50,7 +50,9 @@ same end, the same playlist advance, the same keep-open park.
     (demuxer->mak_read_error), and reads the segments lost so far from the
     skipped_segments option of the HLS and DASH demuxers
     (patch_ffmpeg_segment_skips.py; with another FFmpeg the option is not
-    there and the count stays 0).
+    there and the count stays 0). A segment that the playlist marks with
+    EXT-X-GAP is not lost, but the analysis may not join what is around it
+    either: mak_holes counts both.
   - demux_lavf.c holds back one packet once the read of the stream
     failed, and drops it when the next read ends: the frames still
     buffered before the error come out whole, but the last one is what a
@@ -376,8 +378,9 @@ DEMUXER_END_NEW = (
     '    // side. mak_read_error: its last read failed with an error and not\n'
     '    // at the end of the file (demux.c also checks the stream).\n'
     '    // mak_skipped_segments: the HLS or DASH segments lost so far.\n'
+    '    // mak_holes: those, and the ones an HLS playlist says are not there.\n'
     '    bool mak_read_error;\n'
-    '    int64_t mak_skipped_segments;\n'
+    '    int64_t mak_skipped_segments, mak_holes;\n'
     '    // The error of that read (an AVERROR), 0 for none.\n'
     '    int mak_read_err;\n'
     '} demuxer_t;\n'
@@ -400,11 +403,12 @@ INTERNAL_EOF = '    bool eof;                   // whether we\'re in EOF state\n
 
 INTERNAL_EOF_NEW = INTERNAL_EOF + (
     '    // ' + MARKER + ': the read that set eof failed with an error, of the\n'
-    '    // demuxer or of its stream; the segments the demuxer lost so far;\n'
+    '    // demuxer or of its stream; the segments the demuxer lost so far,\n'
+    '    // and with the ones that were never there (struct demuxer);\n'
     '    // the error of that read and the Retry-After of its reply, from the\n'
     '    // stream when it failed, else from the demuxer.\n'
     '    bool mak_read_error;\n'
-    '    int64_t mak_skipped_segments;\n'
+    '    int64_t mak_skipped_segments, mak_holes;\n'
     '    int mak_read_err;\n'
     '    unsigned mak_retry_after;\n'
 )
@@ -446,6 +450,7 @@ READ_PACKET_END_NEW = (
     '        in->reading = !eof;\n'
     '    }\n'
     '    in->mak_skipped_segments = demux->mak_skipped_segments; // ' + MARKER + '\n'
+    '    in->mak_holes = demux->mak_holes;\n'
     '    return true;\n'
     '}\n'
 )
@@ -662,10 +667,11 @@ LAVF_READ_NEW = (
     '    demux->mak_read_error = r < 0 && r != AVERROR_EOF && r != AVERROR_EXIT;\n'
     '    demux->mak_read_err = demux->mak_read_error ? r : 0;\n'
     '    if (priv->mak_skips) {\n'
-    '        int64_t skipped = 0;\n'
-    '        if (av_opt_get_int(priv->avfc, "skipped_segments",\n'
-    '                           AV_OPT_SEARCH_CHILDREN, &skipped) >= 0)\n'
-    '            demux->mak_skipped_segments = skipped;\n'
+    '        int64_t skipped = 0, gaps = 0; // no gaps in DASH\n'
+    '        av_opt_get_int(priv->avfc, "skipped_segments", AV_OPT_SEARCH_CHILDREN, &skipped);\n'
+    '        av_opt_get_int(priv->avfc, "gap_segments", AV_OPT_SEARCH_CHILDREN, &gaps);\n'
+    '        demux->mak_skipped_segments = skipped;\n'
+    '        demux->mak_holes = skipped + gaps;\n'
     '    }\n'
 )
 

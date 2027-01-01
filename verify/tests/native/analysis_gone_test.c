@@ -25,6 +25,8 @@
 //   off       network-hold no, which skips the segment at once: no loudness of
 //             the others, and no waveform that claims to be whole. That
 //             segment is 1 s, no longer than a jump of the timestamps may be.
+//   gap       the list says that the third segment, of 1 s, is not there
+//             (gap.m3u8): the same as gone, and nothing stops.
 //   first     the first segment refused, which the open skips: a reader opens
 //             and has nothing of it, rather than the second as the start, and
 //             there is no loudness of the others.
@@ -230,7 +232,8 @@ int main(int argc, char **argv)
     int file = next || !strncmp(mode, "file", 4) || M("oncepause");
     int refused = M("file") || M("file403") || M("file503") || M("filedown");
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-             file ? "n.flac" : list->list);
+             file ? "n.flac" : !M("gap") ? list->list
+             : *list->suffix ? "gapadts.m3u8" : "gap.m3u8");
 
     log_path = argv[3];
     h = an_create();
@@ -307,6 +310,15 @@ int main(int argc, char **argv)
     mt_check(!strcmp(m.status, "not_kept") && !m.end && m.samples == n,
              "a measure of what is there (%s, %lld)", m.status, (long long)m.samples);
 
+    if (M("gap")) {
+        check_scan("unavailable", 0);
+        check_same(o.id, ref, n, "after it");
+        check_same(t_open(h, "yes").id, ref, n, "a new reader");
+        free(ref);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
+
     wait_cause(M("blocked") || M("paused") ? "blocked" : "gone");
     if (M("blocked")) {
         struct an_loud l;
@@ -335,6 +347,8 @@ int main(int argc, char **argv)
                       an_pump(h, 0.05, 0));
         mt_check(end > 3.7, "the download goes on to the end (%.3f)", end);
         check_same(o.id, ref, n, "after it");
+        if (M("gone"))
+            check_same(t_open(h, "yes").id, ref, n, "a reader opened after the skip");
         M("blocked") ? check_scan("ready", 1) : check_scan("unavailable", 0);
     }
     mt_cmd(h, "seek", "0", "absolute+exact", NULL);

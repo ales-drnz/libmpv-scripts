@@ -332,6 +332,7 @@ CASES=(
   "lib analysis_gone_test readerror 2000000::deny=404:chunk3.m4s gonedash latedash offdash"
   "lib analysis_gone_test readerror 2000000::deny=404:adts2.aac goneadts offadts"
   "lib analysis_gone_test readerror 2000000::deny=404:mp32.mp3 gonemp3 offmp3"
+  "lib analysis_gone_test readerror 2000000 gap gapadts"
   "lib analysis_gone_test readerror 2000000::deny=404:seg0.ts first"
   "lib analysis_gone_test readerror 2000000::deny=404:adts0.aac firstadts"
   "lib analysis_gone_test readerror 2000000::deny=404:mp30.mp3 firstmp3"
@@ -368,7 +369,7 @@ PATCHED=(
   # A refused segment or list: patch_ffmpeg_segment_skips.py and
   # patch_ffmpeg_open_errors.py.
   "source_gone_test once oncedash skip skipdash next nextdash near samples samplesdash samplesadts samplesmp3 samplesfirst samplesfirstdash samplesfirstadts samplesfirstmp3 jump start startdash first firstdash firstadts firstmp3 newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
-  "analysis_gone_test gone gonedash goneadts gonemp3 late latedash off offdash offadts offmp3 first firstdash firstadts firstmp3 back backdash blocked blockeddash paused pauseddash file file403 file503 +filedown +filepause +fileplay +oncepause next +oncenext"
+  "analysis_gone_test gone gonedash goneadts gonemp3 late latedash off offdash offadts offmp3 gap gapadts first firstdash firstadts firstmp3 back backdash blocked blockeddash paused pauseddash file file403 file503 +filedown +filepause +fileplay +oncepause next +oncenext"
   # An EVENT playlist that a server still adds to says so: mak_growing.
   "source_live_test event"
   # It goes on from a second before the end of the cache, before the start of

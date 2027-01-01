@@ -103,7 +103,9 @@ the option off.
     counts as a 403. It was read as audio, and the rest of the track was lost
     in silence.
   - A segment that an HLS playlist marks with EXT-X-GAP is not there: no
-    request for it, and it does not count as lost.
+    request for it, and it does not count as lost but in gap_segments, an
+    option like skipped_segments: for whoever joins what was read it is a hole
+    too.
   - The list tells where a segment starts. Upstream takes the first packet for
     the start of the file, in HLS and in DASH: with its first segment missing
     a file was early by as much from there on, and a seek read one segment too
@@ -178,6 +180,9 @@ OPTION = (
 )
 
 HLS_OPTION = OPTION + (
+    '    {"gap_segments", "Segments passed over that the playlist says are not there (exported)",\n'
+    '        OFFSET(gap_segments), AV_OPT_TYPE_INT64, {.i64 = 0}, 0, INT64_MAX,\n'
+    '        FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY},\n'
     '    {"mak_growing", "The duration is the one of an EVENT playlist that had not ended at the open (exported)",\n'
     '        OFFSET(mak_growing), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1,\n'
     '        FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY},\n'
@@ -198,6 +203,7 @@ HLS_CONTEXT_NEW = (
     '    int mak_may_skip;\n'
     '    int mak_read_on;\n'
     '    int64_t skipped_segments;\n'
+    '    int64_t gap_segments;\n'
     '    int mak_growing;\n'
     '} HLSContext;\n'
 )
@@ -410,7 +416,7 @@ HLS_INIT = (
 )
 
 HLS_INIT_NEW = (
-    '        if (mak_skip(v)) /* ' + MARKER + ' */\n'
+    '        if (mak_skip(v, c)) /* ' + MARKER + ' */\n'
     '            goto restart;\n'
     '        ret = update_init_section(v, seg);\n'
     '        if (ret) {\n'

@@ -37,7 +37,7 @@ struct mak_demux_feed *mak_demux_feed_attach(struct demuxer *demuxer,
     struct demux_queue *q = ds->queue;
 #ifdef MAK_DEMUX_READ_ERROR
     /* Nor is it whole once a segment did not come. */
-    usable &= in->mak_skipped_segments == 0;
+    usable &= in->mak_holes == 0;
 #endif
 #ifdef MAK_DEMUX_NETWORK_HOLD
     /* And nothing follows where nobody reads on. */

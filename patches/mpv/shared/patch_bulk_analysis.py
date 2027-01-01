@@ -522,7 +522,7 @@ DEMUX_EDITS = [
      '#ifdef MAK_DEMUX_READ_ERROR\n'
      '    /* ' + MARKER + ' ─── a segment that did not come is a hole, however\n'
      '     * short, and wherever the axis of the analysis ends. */\n'
-     '    if (in->mak_feed && demux->mak_skipped_segments > 0)\n'
+     '    if (in->mak_feed && demux->mak_holes > 0)\n'
      '        mak_demux_feed_cut(in->mak_feed);\n'
      '#endif\n'
      '    if (pkt) {\n'),

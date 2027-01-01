@@ -344,6 +344,7 @@ READ_EOF_NEW = (
     '                in->eof = false;\n'
     '                in->reading = false;\n'
     '                in->mak_skipped_segments = demux->mak_skipped_segments;\n'
+    '                in->mak_holes = demux->mak_holes;\n'
     '                return true;\n'
     '            }\n'
     '        }\n'

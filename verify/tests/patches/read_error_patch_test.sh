@@ -47,16 +47,16 @@ python3 - "$T/alone/libavformat" "$ROOT/patches/mpv/shared/patch_read_error.py" 
 import re, sys
 d, mpv = sys.argv[1], open(sys.argv[2]).read()
 read = set(re.findall(r'av_opt_get_int\([^"]*"(\w+)"', mpv))
-assert read == {'skipped_segments', 'mak_retry_after'}, f'patch_read_error.py reads {read}'
+assert read == {'skipped_segments', 'gap_segments', 'mak_retry_after'}, f'patch_read_error.py reads {read}'
 t = open(f'{d}/http.c').read()
 assert re.search(r'\{ "mak_retry_after", "[^"]*", OFFSET\(retry_after\), AV_OPT_TYPE_UINT,'
                  r'[^}]*\}[^}]*AV_OPT_FLAG_EXPORT \| AV_OPT_FLAG_READONLY \}', t), \
     'http.c: no exported read-only option mak_retry_after on retry_after'
-for f in ('hls.c', 'dashdec.c'):
+for f, name in (('hls.c', 'skipped_segments'), ('hls.c', 'gap_segments'), ('dashdec.c', 'skipped_segments')):
     t = open(f'{d}/{f}').read()
-    m = re.search(r'\{"(\w+)", "[^"]*",\s*OFFSET\(skipped_segments\), AV_OPT_TYPE_INT64,'
+    m = re.search(r'\{"(\w+)", "[^"]*",\s*OFFSET\(' + name + r'\), AV_OPT_TYPE_INT64,'
                   r'[^}]*\}[^}]*AV_OPT_FLAG_EXPORT \| AV_OPT_FLAG_READONLY\}', t)
-    assert m, f'{f}: no exported read-only option on skipped_segments'
+    assert m, f'{f}: no exported read-only option on {name}'
     assert m.group(1) in read, f'{f} exports {m.group(1)}, mpv reads {read}'
 PY
 check $? "hls.c, dashdec.c and http.c export the read-only options patch_read_error.py reads"
