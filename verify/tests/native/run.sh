@@ -211,6 +211,7 @@ CASES=(
   "lib source_live_test analysis 600000::norange length"
   "lib source_live_test readerror 2000000 vod"
   "lib source_live_test readerror 2000000::live=hls.m3u8 air"
+  "lib source_live_test readerror 2000000::restarted event"
   "lib analysis_oom_test analysis - start"
   "lib analysis_exit_test analysis - exit"
   "lib analysis_hostile_test analysis - loudpart longloud rate nan"
@@ -351,6 +352,8 @@ PATCHED=(
   # patch_ffmpeg_open_errors.py.
   "source_gone_test once oncedash skip skipdash next nextdash near samples samplesdash jump start startdash first firstdash newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
   "analysis_gone_test gone gonedash late latedash off offdash back backdash blocked blockeddash file"
+  # An EVENT playlist that a server still adds to says so: mak_growing.
+  "source_live_test event"
   # alimiter gives what it holds without latency=1:
   # patch_ffmpeg_alimiter_drain.py.
   "af_switch_test off"

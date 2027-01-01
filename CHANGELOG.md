@@ -29,6 +29,7 @@
 - A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
 - On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
 - `time-pos` no longer jumps by up to half a second when the speed changes.
+- `source-live` says yes for an HLS playlist of type `EVENT` that is still on the air.
 - The waveform and the loudness scan of an HLS or DASH stream with a lost segment of a second or less no longer say they are ready.
 - The waveform and the loudness scan of an Ogg Vorbis file no longer misplace about 9 ms of sound where the encoder goes from a long block to a short one, which could leave a bin empty.
 

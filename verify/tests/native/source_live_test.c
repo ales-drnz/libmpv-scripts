@@ -14,8 +14,11 @@
 //            length the client knows
 //   vod      an HLS playlist with its end: no
 //   air      an HLS playlist on the air: yes
+//   event    an HLS EVENT playlist still on the air: yes, and a reader that
+//            did not ask for a live stream still gets it from its start.
+//            With waveform-duration-hint: no
 //   observe  observed across the radio, then a file: yes, then no
-#include "analysis_test.h"
+#include "track_test.h"
 
 static void load(mpv_handle *h, const char *url, const char *opts)
 {
@@ -72,6 +75,15 @@ int main(int argc, char **argv)
         snprintf(url, sizeof url, "%s/hls.m3u8", base);
         load(h, url, "");
         expect(h, mode[0] == 'a', "HLS");
+    } else if (!strcmp(mode, "event")) {
+        snprintf(url, sizeof url, "%s/event.m3u8", base);
+        load(h, url, "");
+        expect(h, 1, "EVENT");
+        struct reply r = t_open(h, "yes");
+        mt_check(!strcmp(r.status, "ok") && !r.live, "read as a track (%s, live %d)",
+                 r.status, r.live);
+        load(h, url, "waveform-duration-hint=4");
+        expect(h, 0, "EVENT with the length known");
     } else if (!strcmp(mode, "observe")) {
         mpv_observe_property(h, 1, "source-live", MPV_FORMAT_FLAG);
         snprintf(url, sizeof url, "%s/hint.opus", base);

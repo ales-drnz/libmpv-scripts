@@ -340,6 +340,11 @@ READ_EOF_NEW = (
     '        if (eof) {\n'
 )
 
+# For the player, which asks whether the end of the stream is known.
+DEMUX_COPY = '    dst->seekable = src->seekable;\n'
+
+DEMUX_COPY_NEW = DEMUX_COPY + '    dst->mak_growing = src->mak_growing; // ' + MARKER + '\n'
+
 # With bulk_analysis: nobody may ever read on from a source that is gone (a
 # paused player has nothing to wait for), so the analysis ends there.
 FEED_GONE = (
@@ -933,6 +938,7 @@ def apply(p):
         ('reader state', READER_STATE, READER_STATE_NEW),
         ('mak_demux_read_retry', DEMUX_FUNC,
          p.asset('network_hold/demux_read_retry_insert.c').lstrip('\n') + '\n' + DEMUX_FUNC),
+        ('demux_copy', DEMUX_COPY, DEMUX_COPY_NEW),
     ] + ([('execute_seek analysis', FEED_SEEK, FEED_SEEK_NEW)] if feed else []))
     p.edits('demux/demux_lavf.c', [
         ('lavf_priv_t', LAVF_PRIV, LAVF_PRIV_NEW),

@@ -10,7 +10,7 @@ struct reply {
     char status[32];
     int64_t id, entry, stream, rate, channels, offset, count, silent;
     double duration;
-    int seeks, end, growing;
+    int seeks, end, growing, live;
     float *data;   // malloc'ed, count * channels
     size_t floats;
     int64_t bins, samples, base;
@@ -61,6 +61,8 @@ static void take(mpv_node *n, struct reply *r)
             r->bins = v->u.int64;
         else if (!strcmp(k, "growing"))
             r->growing = v->u.flag;
+        else if (!strcmp(k, "live"))
+            r->live = v->u.flag;
         else if (!strcmp(k, "samples"))
             r->samples = v->u.int64;
         else if (!strcmp(k, "base"))

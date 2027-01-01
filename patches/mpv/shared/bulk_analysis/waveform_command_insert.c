@@ -133,11 +133,22 @@ static bool mak_demuxer_live(struct demuxer *d)
            (adaptive || (!d->seekable && d->filesize < 0));
 }
 
+/* Whether what plays has neither a length nor a start to count from. */
+static bool mak_plays_live(struct MPContext *mpctx)
+{
+    if (bstr_startswith0(bstr0(mpctx->stream_open_filename), "mak-pcm://"))
+        return true;
+    return !(mpctx->opts->mak_waveform_duration_hint > 0) &&
+           mak_demuxer_live(mpctx->demuxer);
+}
+
 /* MAK_WAVEFORM_PATCH_V5 ─── read-only property: whether what plays has no
  * end known, decided once, when it opened: a radio, an HLS or DASH stream on
- * the air, a mak-pcm:// source. mpv shows a duration for those too, the last
- * timestamp its cache reached. One with a length (a body with a size, the
- * hint of a client that knows a transcode) is not live, nor is a file.
+ * the air, a mak-pcm:// source. So is an HLS EVENT playlist still on the air,
+ * which keeps its past: the analysis reads it from its start all the same.
+ * mpv shows a duration for those too, the last timestamp its cache reached.
+ * One with a length (a body with a size, the hint of a client that knows a
+ * transcode) is not live, nor is a file.
  * Unavailable without a file. Notified on every file event. */
 static int mp_property_source_live(void *ctx, struct m_property *prop,
                                    int action, void *arg)
@@ -146,10 +157,9 @@ static int mp_property_source_live(void *ctx, struct m_property *prop,
     struct demuxer *d = mpctx->demuxer;
     if (!d || !mpctx->stream_open_filename)
         return M_PROPERTY_UNAVAILABLE;
-    bool live = mak_demuxer_live(d);
-    if (mpctx->opts->mak_waveform_duration_hint > 0)
-        live = false;
-    if (bstr_startswith0(bstr0(mpctx->stream_open_filename), "mak-pcm://"))
-        live = true;
+    bool live = mak_plays_live(mpctx);
+#ifdef MAK_DEMUX_NETWORK_HOLD
+    live |= d->mak_growing && !(mpctx->opts->mak_waveform_duration_hint > 0);
+#endif
     return m_property_bool_ro(action, arg, live);
 }

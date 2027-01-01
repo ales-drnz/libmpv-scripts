@@ -237,8 +237,7 @@ static const char *track_source(struct MPContext *mpctx, bool exact,
     };
     if (!mak_scan_track_of(demuxer, track->stream, &src->from.track))
         return "external";
-    int live = 0;
-    mp_property_source_live(mpctx, NULL, M_PROPERTY_GET, &live);
+    bool live = mak_plays_live(mpctx);
     if (live && !want_live)
         return "unseekable";
     /* The cache gives the packets as lavf read them. */
