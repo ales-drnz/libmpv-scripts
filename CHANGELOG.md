@@ -19,6 +19,7 @@
 - An equaliser, bass, treble or pass filter with a frequency the track does not have no longer crashes when a command changes it.
 - `dynaudnorm` with a curve that is not valid no longer crashes when a command changes it.
 - An MP3 with a large tag at its end no longer shows a longer duration.
+- Two DASH streams that open or read their manifest at the same moment no longer crash the process.
 - With `network-hold`, an HLS stream of type `EVENT` no longer ends when the server stops answering near the end of what it had listed at the start.
 - An HLS stream whose segments are refused no longer fills the playlist with its segments.
 - A seek in an HLS stream of MPEG-TS with AAC goes to its target instead of the start of the segment.

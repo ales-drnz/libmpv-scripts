@@ -13,7 +13,8 @@
 # patch_ffmpeg_embed_cacert.py, patch_ffmpeg_advanced_editlist.py,
 # patch_ffmpeg_http_read_errors.py, patch_ffmpeg_segment_skips.py,
 # patch_ffmpeg_hls_seek.py, patch_ffmpeg_hls_keepalive.py, patch_ffmpeg_tls_extra_ca.py,
-# patch_ffmpeg_open_errors.py and patch_ffmpeg_alimiter_drain.py applied.
+# patch_ffmpeg_open_errors.py, patch_ffmpeg_dash_threads.py and
+# patch_ffmpeg_alimiter_drain.py applied.
 # native/run.sh links libmpv with it too (FFMPEG_PREFIX=<work dir>/ffprefix),
 # for the tests of the player that need these patches.
 # Then it runs, each mode in its own process:
@@ -45,6 +46,8 @@
 #   - editlist_test: the AAC priming of a fragmented MP4 is skipped once in
 #     a file, and the DASH demuxer, which opens the mov demuxer again at
 #     every segment, cuts nothing at the boundaries;
+#   - dash_threads_test: two threads open DASH manifests at once, with the
+#     libxml2 of the system (patch_ffmpeg_dash_threads.py);
 #   - seek_test: a seek in an MP3 of constant bit rate and in a FLAC with a
 #     seek table reads little, and the packets after it have the timestamps
 #     of the whole file, in those and in the files of seek_fixtures.py that
@@ -73,7 +76,8 @@
 # DISABLED_PATCHES=read_error leaves out patch_ffmpeg_http_read_errors.py and
 # patch_ffmpeg_segment_skips.py, to see read_errors_test fail without them
 # (advanced_editlist the same for editlist_test dash, hls_keepalive for
-# hls_keepalive_test custom-pb, open_error for open_errors_test).
+# hls_keepalive_test custom-pb, open_error for open_errors_test, dash_threads
+# for dash_threads_test).
 # COVERAGE=1 builds FFmpeg with gcov too (--coverage): the tests add their
 # counts to the .gcda files of the build dir, which verify/tests/coverage.sh
 # --ffmpeg reads. Use a work dir of its own.
@@ -114,6 +118,7 @@ CASES=(
   "tls_roots_test verify"
   "smb_client_test open missing refused badname nodata dir sum slow-open read-stop read-stop@60 kill-read@60 open-stop open-stop@60 stress open-hang pause-read close-hang"
   "editlist_test fmp4 dash"
+  "dash_threads_test open"
   "seek_test cbr.mp3=quick cbr_48000.mp3=quick cbr_22050.mp3=quick id3.mp3=quick ape.mp3=tail ape_id3v1.mp3=tail ape_vbr.mp3=length cut.mp3 vbr.mp3 no_info.mp3 false_info.mp3 false_info_other.mp3 concat_same.mp3 concat_other.mp3 concat_short.mp3 junk.mp3 free.mp3 damaged.mp3=place damaged.mp3=counted table.flac=quick table_placeholders.flac=quick table_cut.flac no_table.flac table_samples.flac table_places.flac table_order.flac table_start.flac table_empty.flac hls.m3u8=list f.m3u8=list"
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
@@ -208,6 +213,9 @@ fi
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_quick_seek.py" "$SRC" &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_mp3_tail_tags.py" "$SRC" &&
   python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_hls_seek.py" "$SRC" &&
+  if patch_on dash_threads; then
+    python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_dash_threads.py" "$SRC"
+  fi &&
   if patch_on tls_extra_ca; then
     python3 -B "$ROOT/patches/ffmpeg/patch_ffmpeg_tls_extra_ca.py" "$SRC"
   fi &&
@@ -662,9 +670,9 @@ run_segment_gone() {
   done
 }
 
-run_editlist() {
-  local d="$WORK/editlist" m f r log
-  compile editlist_test || return
+# editlist_fixtures <test>: the files of editlist_test and dash_threads_test.
+editlist_fixtures() {
+  local d="$WORK/editlist"
   if [[ ! -f "$d/e.mpd" ]]; then
     rm -rf "$d"; mkdir -p "$d"
     {
@@ -674,9 +682,23 @@ run_editlist() {
         -ac 1 -c:a aac -b:a 128k -f dash -seg_duration 1 -use_template 1 -use_timeline 0 \
         -init_seg_name init.m4s -media_seg_name 'chunk$Number$.m4s' "$d/e.mpd"
     } > "$WORK/logs/editlist_fixtures.log" 2>&1 || {
-      tail -5 "$WORK/logs/editlist_fixtures.log"; echo "FAIL editlist_test: no fixtures"
-      FAILED+=("editlist_test (fixtures)"); return; }
+      tail -5 "$WORK/logs/editlist_fixtures.log"; echo "FAIL $1: no fixtures"
+      FAILED+=("$1 (fixtures)"); return 1; }
   fi
+}
+
+run_dash_threads() {
+  local log="$RUNS/dash_threads_test-open.log" r
+  # shellcheck disable=SC2046
+  compile dash_threads_test $(pkg-config --cflags libxml-2.0) && editlist_fixtures dash_threads_test || return
+  mkdir -p "$RUNS/manifest" && cp "$WORK/editlist/e.mpd" "$RUNS/manifest/"
+  timeout 120 "$BIN/dash_threads_test" "$RUNS/manifest/e.mpd" 3000 > "$log" 2>&1; r=$?
+  report "dash_threads_test open, $(grep -m1 '^libxml2' "$log")" "$r" "$log"
+}
+
+run_editlist() {
+  local d="$WORK/editlist" m f r log
+  compile editlist_test && editlist_fixtures editlist_test || return
   for m in "$@"; do
     case "$m" in fmp4) f="$d/e.m4a" ;; dash) f="$d/e.mpd" ;; esac
     log="$RUNS/editlist_test-$m.log"
@@ -762,6 +784,7 @@ for c in "${CASES[@]}"; do
     read_errors_test) run_read_errors "${modes[@]}" ;;
     segment_gone_test) run_segment_gone "${modes[@]}" ;;
     editlist_test) run_editlist "${modes[@]}" ;;
+    dash_threads_test) run_dash_threads ;;
     seek_test) run_seek "${modes[@]}" ;;
     hls_keepalive_test) run_hls_keepalive "${modes[@]}" ;;
   esac

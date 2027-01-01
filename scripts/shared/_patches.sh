@@ -70,6 +70,10 @@ apply_ffmpeg_patches() {
   # Defect fix, not user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_hls_seek.py" "$ffmpeg_dir"
 
+  # A DASH manifest no longer frees the parser that other threads use, which
+  # crashed two players. Defect fix, not user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_dash_threads.py" "$ffmpeg_dir"
+
   # libsmb2 patch (toggleable): copies libavformat/libsmb2.c and edits
   # configure, Makefile and protocols.c. Idempotent, and every platform
   # extracts a fresh FFmpeg tree, so it runs on every build. When the user
