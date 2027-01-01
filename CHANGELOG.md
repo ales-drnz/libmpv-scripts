@@ -30,6 +30,7 @@
 - An HLS or DASH stream without its first segments starts at the position the playlist gives to what is left, and no longer at 0.
 - An HLS stream of bare AAC or MP3 segments keeps its position when segments are missing, and no sound plays twice.
 - An HLS stream of bare AAC segments with timestamps in their ID3 tags no longer starts at the time of a later segment.
+- An HLS stream of MP3 segments that each begin with a tag no longer gains time at each, and a few milliseconds no longer play twice after a retry.
 - On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
 - With gapless audio, a seek in pause to the last fraction of a second of a file no longer ends it before the resume, and its sound is heard.
 - `time-pos` no longer jumps by up to half a second when the speed changes.

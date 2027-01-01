@@ -52,8 +52,9 @@
 //               the one before: that request is one of the four
 //   hls-aac-skip  raw audio, which has no time of its own: it goes on at the
 //               time of the segment after the one skipped
-//   hls-adts-*  the same in ADTS; hls-id3-* with a tag that gives the time of
-//               each segment
+//   hls-adts-*, hls-mp3-*  the same in ADTS and in MP3, whose segments each
+//               begin with a tag and a frame that are no sound; hls-id3-* ADTS
+//               with a tag that gives the time of each segment
 //   *-firstapart  the first skipped at the open and the third later: every
 //               packet is where the list has it, and so after a seek
 //               (*-firstseek)
@@ -194,6 +195,10 @@ static const struct mode {
     {"hls-adts-firstseek", "r.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "r0.aac", 4, 2.5},
     {"hls-adts-apart", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
     {"hls-adts-next", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
+    {"hls-mp3-firstapart", "m.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 76, "m0.mp3", 4, 5},
+    {"hls-mp3-firstseek", "m.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 73, "m0.mp3", 4, 2.5},
+    {"hls-mp3-apart", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m1.mp3", 4, 5},
+    {"hls-mp3-next", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m1.mp3", 4, 5},
     {"hls-id3-firstapart", "i.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "i0.aac", 4, 5},
     {"hls-id3-firstseek", "i.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "i0.aac", 4, 2.5},
     {"hls-id3-apart", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i1.aac", 4, 5},

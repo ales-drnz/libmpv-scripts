@@ -113,6 +113,12 @@ the option off.
     while packets of the segments before were still to come out of the
     sub-demuxer, which reads ahead to probe: with segments of up to some
     seconds the file started at the time of a later one, and went back.
+  - A segment of raw audio may begin with an ID3 tag without a time, and one of
+    MP3 with the frame that holds the length of a file. Neither is sound.
+    Upstream handed them on after the first segment: the clock of the file
+    gained a frame at each, and a seek back into a segment found its packets at
+    another time than before, so a player that reads on dropped or repeated as
+    many of them.
   - DASH ends with the end of the file, not with an error, when its last
     fragments are not there.
 
@@ -495,9 +501,10 @@ HLS_INIT_DATA_NEW = (
 
 HLS_DATA = '        if (just_opened && v->is_id3_timestamped != 0) {\n'
 
+# A tag without a time is no sound either.
 HLS_DATA_NEW = (
     '        v->mak_seg_given = 1; /* ' + MARKER + ' */\n'
-    + HLS_DATA
+    '        if (just_opened && (v->is_id3_timestamped != 0 || (v->ctx->iformat && mak_packed(v)))) {\n'
 )
 
 HLS_DATA_ID3 = (
@@ -515,7 +522,10 @@ HLS_TIMING = (
 )
 
 HLS_TIMING_NEW = (
-    '                    mak_place(pls); /* ' + MARKER + ' */\n'
+    '                    if (mak_place(pls)) { /* ' + MARKER + ' */\n'
+    '                        av_packet_unref(pls->pkt);\n'
+    '                        continue;\n'
+    '                    }\n'
     + HLS_TIMING
 )
 

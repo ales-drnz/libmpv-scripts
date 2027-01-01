@@ -50,21 +50,45 @@ static void mak_start_segment(struct playlist *pls, const struct mak_mark *m)
         seg->mak_start = ts;
 }
 
-/* MAK_SEGMENT_SKIPS_V5: gives raw audio the time of its segment. */
-static void mak_place(struct playlist *pls)
+/* MAK_SEGMENT_SKIPS_V5: whether a packet of MP3 is the frame with the length of
+ * a file (Xing, Info, VBRI), which every segment of some lists starts with. */
+static int mak_mp3_info(const AVPacket *pkt)
+{
+    /* After the side information, by MPEG version and channels (mp3dec.c). */
+    static const uint8_t at[2][2] = { { 4 + 17, 4 + 9 }, { 4 + 32, 4 + 17 } };
+    enum { VBRI_AT = 4 + 32 };
+    const uint8_t *p = pkt->data;
+    int xing;
+
+    if (pkt->size < VBRI_AT + 4)
+        return 0;
+    xing = at[p[1] >> 3 & 1][p[3] >> 6 == 3];
+    return !memcmp(p + xing, "Xing", 4) || !memcmp(p + xing, "Info", 4) || !memcmp(p + VBRI_AT, "VBRI", 4);
+}
+
+/* MAK_SEGMENT_SKIPS_V5: gives raw audio the time of its segment. Returns 1 for
+ * a packet that is no sound, and takes no time. */
+static int mak_place(struct playlist *pls)
 {
     AVPacket *pkt = pls->pkt;
     struct mak_mark m;
+    int first = 0;
 
     if (pkt->stream_index)
-        return;
+        return 0;
     while (pls->mak_marks && av_fifo_peek(pls->mak_marks, &m, 1, 0) >= 0 && m.pos <= pkt->pos) {
         av_fifo_drain2(pls->mak_marks, 1);
         if (pls->n_main_streams && mak_packed(pls))
             mak_start_segment(pls, &m);
+        first = 1;
+    }
+    if (first && pls->ctx->streams[0]->codecpar->codec_id == AV_CODEC_ID_MP3 && mak_mp3_info(pkt)) {
+        pls->mak_shift -= pkt->duration;
+        return 1;
     }
     if (pls->mak_shift && pkt->dts != AV_NOPTS_VALUE)
         pkt->pts = pkt->dts += pls->mak_shift;
+    return 0;
 }
 
 /* MAK_SEGMENT_SKIPS_V5: the time of the first packet. Raw audio that only the

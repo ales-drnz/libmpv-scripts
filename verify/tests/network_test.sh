@@ -118,7 +118,7 @@ CASES=(
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
-  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-apart hls-apartseek hls-apartback hls-behind hls-last hls-first hls-firstskip hls-firstapart hls-firstseek hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-adts-firstapart hls-adts-firstseek hls-adts-apart hls-adts-next hls-adts-cut hls-id3-firstapart hls-id3-firstseek hls-id3-apart hls-id3-next hls-init hls-initgone hls-fmp4-skip hls-fmp4-firstapart hls-fmp4-firstseek hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-listhtml hls-liveinit hls-livelist hls-listgrown dash-again dash-gone dash-back dash-skip dash-next dash-apart dash-apartseek dash-apartback dash-behind dash-last dash-first dash-firstskip dash-firstapart dash-firstseek dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503 dash-listhtml dash-listlabel dash-liveinit"
+  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-apart hls-apartseek hls-apartback hls-behind hls-last hls-first hls-firstskip hls-firstapart hls-firstseek hls-firsttwo hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-adts-firstapart hls-adts-firstseek hls-adts-apart hls-adts-next hls-adts-cut hls-mp3-firstapart hls-mp3-firstseek hls-mp3-apart hls-mp3-next hls-id3-firstapart hls-id3-firstseek hls-id3-apart hls-id3-next hls-init hls-initgone hls-fmp4-skip hls-fmp4-firstapart hls-fmp4-firstseek hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-listhtml hls-liveinit hls-livelist hls-listgrown dash-again dash-gone dash-back dash-skip dash-next dash-apart dash-apartseek dash-apartback dash-behind dash-last dash-first dash-firstskip dash-firstapart dash-firstseek dash-firsttwo dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503 dash-listhtml dash-listlabel dash-liveinit"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -517,13 +517,15 @@ errors_fixtures() {
       tail -5 "$WORK/logs/errors_fixtures.log"; echo "FAIL $1: no fixtures"
       FAILED+=("$1 (fixtures)"); return 1; }
   fi
-  # Noise, where no two frames are the same, as raw audio: r.m3u8 in ADTS, and
-  # i.m3u8 with the tag that Apple asks for.
+  # Noise, where no two frames are the same, as raw audio: r.m3u8 in ADTS,
+  # m.m3u8 in MP3, whose segments each begin with a tag and an Info frame, and
+  # i.m3u8 in ADTS with the tag that Apple asks for.
   if [[ ! -f "$d/i.m3u8" ]]; then
     local noise=(ffmpeg -nostdin -loglevel error -y -f lavfi
       -i "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=4:seed=1" -ac 2 -b:a 128k
       -f segment -segment_time 1 -segment_list_type m3u8)
     "${noise[@]}" -c:a aac -segment_format adts -segment_list "$d/r.m3u8" "$d/r%d.aac" &&
+      "${noise[@]}" -c:a libmp3lame -segment_format mp3 -segment_list "$d/m.m3u8" "$d/m%d.mp3" &&
       python3 -I "$HERE/id3_segments.py" "$d/r.m3u8" "$d/i" || { FAILED+=("$1 (fixtures)"); return 1; }
   fi
   # Segments that the playlist says are not there (EXT-X-GAP).
@@ -575,6 +577,7 @@ segment_gone_opts() {
     dash-*) seg="chunk%s\.m4s" n=3 ;;
     hls-aac-*) seg="a%s\.aac" ;;
     hls-adts-*) seg="r%s\.aac" ;;
+    hls-mp3-*) seg="m%s\.mp3" ;;
     hls-id3-*) seg="i%s\.aac" ;;
     hls-fmp4-*) seg="f%s\.m4s" ;;
   esac
