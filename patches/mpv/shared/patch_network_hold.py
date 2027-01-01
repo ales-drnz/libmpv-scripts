@@ -117,7 +117,9 @@ is refused now is no missing file:
     when the list is what was refused.
   - A file that could not open for a refused segment is opened once more after
     the on_load_fail hook, also when the hook left the URL alone, and that
-    open may skip one segment. Refused again, it fails as the content.
+    open may skip one segment: one of another URL is asked for as often as the
+    first, and the same URL skips it at its first refusal. Refused again, it
+    fails as the content.
   - An HLS or DASH list whose requests fail is not tried as another format: a
     server that refused the segments had their URLs taken for a playlist of
     files, which replaced the entry in the playlist.
@@ -192,8 +194,8 @@ CORE_OPEN = '    int open_url_flags;\n'
 CORE_OPEN_NEW = CORE_OPEN + (
     '    // ' + MARKER + ': network-hold for the demuxer being opened.\n'
     '    bool mak_open_hold;\n'
-    '    // Set for the one open that may skip a refused segment.\n'
-    '    bool mak_open_may_skip;\n'
+    '    // Set for the one open that may skip a refused segment (demux.h).\n'
+    '    int mak_open_may_skip;\n'
 )
 
 CORE_PROTO = 'void mp_wait_events(struct MPContext *mpctx);\n'
@@ -539,8 +541,10 @@ PARAMS_HOLD = '    bool allow_playlist_create;\n'
 
 PARAMS_HOLD_NEW = PARAMS_HOLD + (
     '    // ' + MARKER + ': network-hold during the open; whether it may skip\n'
-    '    // one segment that the server refuses (HLS, DASH).\n'
-    '    bool mak_hold, mak_may_skip;\n'
+    '    // one segment that the server refuses (HLS, DASH), 2 for the first one\n'
+    '    // at its first refusal: the open before this one asked for it.\n'
+    '    bool mak_hold;\n'
+    '    int mak_may_skip;\n'
 )
 
 DEMUXER_FIELD = '    int mak_read_err;\n} demuxer_t;\n'
@@ -550,9 +554,11 @@ DEMUXER_FIELD_NEW = (
     '    // ' + MARKER + ': network-hold, set by demux.c before each read and\n'
     '    // seek. mak_nested: the demuxer reads from the network by itself, not\n'
     '    // through its stream (HLS, DASH, RTSP). mak_may_skip: the open, or\n'
-    '    // the seek, may skip one refused segment. mak_read_on: the seek goes\n'
-    '    // on from the end of what was read, the segments skipped stay so.\n'
-    '    bool mak_hold, mak_nested, mak_may_skip, mak_read_on;\n'
+    '    // the seek, may skip one refused segment (demuxer_params). mak_read_on:\n'
+    '    // the seek goes on from the end of what was read, the segments skipped\n'
+    '    // stay so.\n'
+    '    bool mak_hold, mak_nested, mak_read_on;\n'
+    '    int mak_may_skip;\n'
     '    // mak_growing: an HLS playlist the server goes on adding to, whose\n'
     '    // duration is that of what was in it at the open.\n'
     '    bool mak_growing;\n'
@@ -813,7 +819,8 @@ OPEN_CAUSE_NEW = OPEN_CAUSE + (
 
 # A server that refuses a segment while the file opens leaves nothing to hold.
 # The hook gives the client its chance of another URL; the one open after it,
-# of the same URL if nobody changed it, may do without one segment.
+# of the same URL if nobody changed it, may do without one segment. That URL
+# refused it four times just now, and is not asked as often again.
 LOAD_FAIL = (
     '        process_hooks(mpctx, "on_load_fail");\n'
     '        if (strcmp(mpctx->stream_open_filename, mpctx->filename) != 0 &&\n'
@@ -828,14 +835,16 @@ LOAD_FAIL_NEW = (
     '        // ' + MARKER + ': a segment was refused, not the file. Opened once\n'
     '        // more in any case, and that open may skip one.\n'
     '        bool mak_gone = mpctx->mak_open_error == AVERROR_MAK_SOURCE_GONE;\n'
+    '        const char *mak_url = mpctx->stream_open_filename; // kept when it is set\n'
     '        process_hooks(mpctx, "on_load_fail");\n'
     '        if ((mak_gone || strcmp(mpctx->stream_open_filename, mpctx->filename) != 0) &&\n'
     '            !mpctx->stop_play)\n'
     '        {\n'
     '            mpctx->error_playing = MPV_ERROR_LOADING_FAILED;\n'
-    '            mpctx->mak_open_may_skip = mak_gone;\n'
+    '            mpctx->mak_open_may_skip = !mak_gone ? 0 :\n'
+    '                strcmp(mpctx->stream_open_filename, mak_url) ? 1 : 2;\n'
     '            open_demux_reentrant(mpctx);\n'
-    '            mpctx->mak_open_may_skip = false;\n'
+    '            mpctx->mak_open_may_skip = 0;\n'
     '        }\n'
 )
 

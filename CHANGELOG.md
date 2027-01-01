@@ -10,7 +10,7 @@
 - With `network-hold`, a refused playlist or manifest that a server is still adding to is asked for in the same way, and the entry waits with `gone`.
 - With `network-hold`, the entry also waits when the server refuses the initialisation section of a live HLS stream.
 - With `network-hold`, a segment that gets a 429 or a 5xx is asked for once, and the entry waits.
-- When a refused segment stops an HLS or DASH stream from opening, it is opened once more after `on_load_fail`, without that segment.
+- When a refused segment stops an HLS or DASH stream from opening, it is opened once more after `on_load_fail`, without that segment, which is asked for once more when the URL is the same.
 - On iOS and tvOS, a mono or stereo file opened paused no longer stops the sound of other apps: the audio session is activated when the sound starts.
 - A reader of an HLS or DASH stream answers `not_kept` as soon as the download stops in the middle, and no longer waits for a retry.
 - The libraries say `mpv v0.42.0+r38`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r37.

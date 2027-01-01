@@ -31,8 +31,8 @@
 //   start     skip on a file opened at the refused place (start=2.3), where
 //             nothing was read yet: the skip reads on from there.
 //   first     the first segment refused while the file opens, on_load_fail
-//             leaves the URL: one more open, which skips it.
-//             The file starts where the list does.
+//             leaves the URL: one more open, which skips it at its first
+//             refusal. The file starts where the list does.
 //   newurl    the same, and on_load_fail sets another URL: that one plays,
 //             with nothing skipped.
 //   dead      every segment refused: two opens and no third, END_FILE error
@@ -371,7 +371,8 @@ int main(int argc, char **argv)
     } else if (M("first")) {
         check_end(1);
         mt_check(s.fails == 1, "one failed open (%d)", s.fails);
-        mt_check(asked(first) == 8, "%s asked for four times by each (%d)", first, asked(first));
+        mt_check(asked(first) == 5, "%s asked for four times, and once by the next open (%d)",
+                 first, asked(first));
     } else if (M("newurl")) {
         check_end(0);
         mt_check(s.fails == 1 && asked("n.flac") >= 1, "one failed open, then the new URL (%d)", s.fails);

@@ -227,8 +227,9 @@ static int mak_segment_skips(const MAKSegments *m, int64_t seq)
  * with *err. A refused one is asked for again (mak_ask_again()); then the
  * source is gone, and the reading stops there. It goes on past the segment only
  * when that is the last of several (last): the count of a manifest is often
- * rounded up; or when the client let this open skip one (*may_skip). Behind
- * what was read nothing is lost: it goes on at the first refusal.
+ * rounded up; or when the client let this open skip one (*may_skip). With 2 it
+ * asked for the first one just before, and that is skipped at the first
+ * refusal. Behind what was read nothing is lost: it goes on at the first too.
  * Returns 1 to open the segment *seq (the same or the next one), -1 to end
  * with *err, 0 when it was not refused. */
 static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
@@ -243,13 +244,14 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
         mak_segment_add(m, (*seq)++);
         return 1;
     }
-    if ((again = mak_ask_again(&m->asked, cb))) {
+    if ((*may_skip < 2 || m->begun) && (again = mak_ask_again(&m->asked, cb))) {
         if (again < 0)
             *err = AVERROR_EXIT;
         return again;
     }
     if (last || *may_skip) {
-        *may_skip = *may_skip && last;
+        if (!last)
+            *may_skip = 0;
         av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, skipping: %s\n",
                *seq, av_err2str(*err));
         mak_segment_add(m, (*seq)++);

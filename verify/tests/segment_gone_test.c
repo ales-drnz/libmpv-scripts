@@ -59,6 +59,9 @@
 //               packet is where the list has it, and so after a seek
 //               (*-firstseek)
 //   hls-adts-cut  the rest of a segment lost to an error that is no network
+//   *-firstonce  mak_may_skip=2, of a client that asked for the first segment
+//               just before: skipped at its first refusal; hls-firstoncetwo the
+//               one after it is asked for as any other
 //   hls-eventlast  the last segment of an EVENT playlist, which may not be
 //               ready yet: a stop, not skipped
 //   hls-live    a live list: skipped at once
@@ -100,8 +103,9 @@
 enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8,
        MIDDLE = 32,   // a seek to 2.1 s once it is open
        NO_END = 16,   // the test ends the reading, at the frames expected
-       TIMES = 64 };  // every packet, one read again too, has the time it has
+       TIMES = 64,    // every packet, one read again too, has the time it has
                       // with nothing refused
+       SKIP_ONCE = 128 }; // mak_may_skip=2
 
 static const struct mode {
     const char *name, *url;
@@ -206,6 +210,9 @@ static const struct mode {
     {"dash-firstapart", "d.mpd", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "chunk1.m4s", 4, 5},
     {"dash-firstseek", "d.mpd", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "chunk1.m4s", 4, 2.5},
     {"hls-adts-cut", "r.m3u8", HOLD | TIMES, "", 0, 0, AVERROR_EOF, 1, 152, "r1.aac", 1, 0},
+    {"hls-firstonce", "hls.m3u8", HOLD | SKIP_ONCE | TIMES, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 1, 0},
+    {"hls-firstoncetwo", "hls.m3u8", HOLD | SKIP_ONCE, "", 0, 0, GONE, -1, 0, "seg1.ts", 4, 2.5},
+    {"dash-firstonce", "d.mpd", HOLD | SKIP_ONCE | TIMES, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 1, 0},
     {0},
 };
 
@@ -333,8 +340,8 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, m->url);
     if (m->flags & HOLD)
         av_dict_set(&opts, "mak_network_hold", "1", 0);
-    if (m->flags & MAY_SKIP)
-        av_dict_set(&opts, "mak_may_skip", "1", 0);
+    if (m->flags & (MAY_SKIP | SKIP_ONCE))
+        av_dict_set(&opts, "mak_may_skip", m->flags & SKIP_ONCE ? "2" : "1", 0);
     if (m->flags & RETRIES)
         av_dict_set(&opts, "seg_max_retry", "4", 0);
     if (m->flags & ABORT) {

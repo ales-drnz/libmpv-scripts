@@ -91,9 +91,10 @@ the option off.
     mak_read_on, which reads on from where the reading stopped, passes over
     what was skipped with no request, and over what is refused behind the
     place it reached at the first refusal; any other asks for all. Set for the
-    open, mak_may_skip skips one segment refused there. The last of several in
-    a finished list is skipped with no question: the count of a manifest is
-    often rounded up. A live list goes on past it, as before.
+    open, mak_may_skip skips one segment refused there; set to 2, the first one
+    at its first refusal, for a caller that asked for it just before. The last
+    of several in a finished list is skipped with no question: the count of a
+    manifest is often rounded up. A live list goes on past it, as before.
   - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
     end) the reading ends at the first one, whatever seg_max_retry says, and
     a request refused on a connection kept open is not sent again on a new
@@ -166,8 +167,8 @@ OPTION = (
     '    /* ' + MARKER + ' */\n'
     '    {"mak_network_hold", "Hand on the error of what the network lost instead of skipping it",\n'
     '        OFFSET(mak_network_hold), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
-    '    {"mak_may_skip", "Skip one refused segment: at the open, or the one a seek goes back to",\n'
-    '        OFFSET(mak_may_skip), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
+    '    {"mak_may_skip", "Skip one refused segment: at the open (2: the first one at once), or the one a seek goes back to",\n'
+    '        OFFSET(mak_may_skip), AV_OPT_TYPE_INT, {.i64 = 0}, 0, 2, FLAGS},\n'
     '    {"mak_read_on", "A seek reads on from where the reading stopped: what was skipped stays so",\n'
     '        OFFSET(mak_read_on), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
     '    {"skipped_segments", "Segments lost to an error, in whole or in part (exported)",\n'
