@@ -117,10 +117,11 @@ is refused now is no missing file:
     when the list is what was refused.
   - The HLS and DASH demuxers ask how much is left to play (mak_demux_left(),
     through control_message_cb), and stop to ask the server again for a segment
-    it refuses before that makes a silence.
+    it refuses before that makes a silence, at once after a seek that read
+    nothing yet.
   - A file that could not open for a refused segment is opened once more after
     the on_load_fail hook, also when the hook left the URL alone, and that
-    open may skip the first segments, up to five. With none of them there it
+    open may skip the first segments, up to fifty. With none of them there it
     fails as the content.
   - An HLS or DASH list whose requests fail is not tried as another format: a
     server that refused the segments had their URLs taken for a playlist of

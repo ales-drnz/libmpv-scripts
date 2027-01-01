@@ -74,9 +74,10 @@ void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold)
 }
 
 /* MAK_NETWORK_HOLD_PATCH_V4 ─── the seconds of sound that were read and that
- * the decoder has not taken, or -1 when that is not known: nothing was read
- * since a seek, or nobody reads yet (a file opened ahead). For the thread that
- * reads, which does not hold the lock meanwhile. */
+ * the decoder has not taken, or -1 when that is not known: nobody reads yet (a
+ * file opened ahead). None when nothing was read since a seek: who made it
+ * hears nothing until then. For the thread that reads, which does not hold the
+ * lock meanwhile. */
 double mak_demux_left(struct demuxer *demuxer)
 {
     struct demux_internal *in = demuxer->in;
@@ -86,8 +87,11 @@ double mak_demux_left(struct demuxer *demuxer)
     for (int n = 0; n < in->num_streams; n++) {
         struct demux_stream *ds = in->streams[n]->ds;
         double end = ds->queue->last_ts;
-        if (ds->type == STREAM_AUDIO && ds->selected && ds->base_ts != MP_NOPTS_VALUE &&
-            end != MP_NOPTS_VALUE && ds->base_ts <= end)
+        if (ds->type != STREAM_AUDIO || !ds->selected)
+            continue;
+        if (end == MP_NOPTS_VALUE)
+            left = MPMAX(left, 0);
+        else if (ds->base_ts != MP_NOPTS_VALUE && ds->base_ts <= end)
             left = MPMAX(left, end - ds->base_ts);
     }
     mp_mutex_unlock(&in->lock);

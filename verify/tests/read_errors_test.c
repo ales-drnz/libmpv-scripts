@@ -161,7 +161,10 @@
 //                 for 3 s: the read fails, no AVERROR_EOF, and the reads
 //                 after it go on from the segment that failed, with no hole
 //                 (V2: the reload of the playlist that failed ended the
-//                 stream). hls-live-fmp4 the same with an init section.
+//                 stream). hls-live-fmp4 the same with an init section,
+//                 hls-live-adts with raw audio, whose clock the client
+//                 counts: each attempt of several goes on from it (r38 in
+//                 preparation began again at 0 after the second one).
 //   hls-live-503  its segments get 503 for 2 s: the same.
 //   hls-live-403  its playlist gets 403 for 2 s: the same, with the 403.
 //   dash-ok, dash-404, dash-cut  the same with d.mpd, whose third fragment
@@ -361,6 +364,8 @@ static int demux_live(const char *url, double secs, double *secs_read, int *erro
     if (r < 0)
         return r;
     AVPacket *pkt = av_packet_alloc();
+    // As mpv does: raw audio has no duration, and so no clock, without.
+    r = avformat_find_stream_info(fc, NULL);
     int64_t start = AV_NOPTS_VALUE, last = AV_NOPTS_VALUE;
     int64_t end = av_gettime_relative() + (int64_t)(secs * 1e6);
     while (av_gettime_relative() < end) {
@@ -373,11 +378,14 @@ static int demux_live(const char *url, double secs, double *secs_read, int *erro
             *err = r;
             r = 0;
             av_usleep(400000);
+            // As mpv tries again. A live playlist refuses the seek, but the
+            // clocks of the streams start over.
+            av_seek_frame(fc, -1, last == AV_NOPTS_VALUE ? 0 : last, AVSEEK_FLAG_BACKWARD);
             continue;
         }
         r = 0;
-        int64_t t = av_rescale_q(pkt->pts, fc->streams[pkt->stream_index]->time_base,
-                                 AV_TIME_BASE_Q);
+        int64_t t = av_rescale_q(pkt->pts == AV_NOPTS_VALUE ? pkt->dts : pkt->pts,
+                                 fc->streams[pkt->stream_index]->time_base, AV_TIME_BASE_Q);
         av_packet_unref(pkt);
         if (last != AV_NOPTS_VALUE && t <= last)
             continue; // read again
@@ -525,7 +533,7 @@ int main(int argc, char **argv)
         double secs;
         int64_t skipped;
         snprintf(url, sizeof url, "http://127.0.0.1:%s/live%s.m3u8", argv[2],
-                 strstr(mode, "fmp4") ? "f" : "");
+                 strstr(mode, "fmp4") ? "f" : strstr(mode, "adts") ? "a" : "");
         int r = demux_live(url, 12, &secs, &errors, &err, &holes, &skipped);
         printf("%.1f s, %d errors, %d holes, skipped_segments %lld, ended with %s\n", secs,
                errors, holes, (long long)skipped, r ? av_err2str(r) : "the time");

@@ -66,7 +66,7 @@ the player of mpv_audio_kit builds its recovery on them:
   in any other state. A retry or a skip asks for no segment that was skipped
   before; a seek of the player does. When a refused segment fails the open,
   the file is opened once more after `on_load_fail`, and that open starts at
-  the first segment that is there, up to five further on. One retry runs at a time: `demuxer-read-retry` reads yes and refuses
+  the first segment that is there, up to fifty further on. One retry runs at a time: `demuxer-read-retry` reads yes and refuses
   another until it ends. `demuxer-read-cause` and `demuxer-retry-after` tell
   the client why it waits and how long the server asked it to. A failed open
   leaves the core idle on the playlist instead of moving on. A client that gives the URL of a file in its

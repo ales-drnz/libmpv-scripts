@@ -98,7 +98,7 @@ the option off.
     reading ends at once, and the caller may open the source again where the
     first one was missing. A read on with no skip asks four times there. A
     first segment refused fails the open at once. With mak_may_skip the open
-    looks for the first one that is there, up to five further on, and skips
+    looks for the first one that is there, up to fifty further on, and skips
     those before it: a track without its beginning starts with no wait. With
     none there it asks for the first one again, as above, since the server may
     still be making the track. So it does for an init section in any open.
@@ -767,6 +767,7 @@ DASH_REP = '    int is_restart_needed;\n'
 DASH_REP_NEW = DASH_REP + (
     '    int read_error_counted;  /* ' + MARKER + ' */\n'
     '    MAKSegments mak;         /* ' + MARKER + ' */\n'
+    '    int mak_ended;           /* ' + MARKER + ': read to its end */\n'
     '    int64_t mak_before;      /* ' + MARKER + ': what the manifest has before\n'
     '                              * the first fragment read (AV_TIME_BASE) */\n'
 )
@@ -975,8 +976,15 @@ DASH_READ_SEEK_NEW = (
     'static int mak_seek(AVFormatContext *s, struct representation *pls, int64_t seek_pos_msec, int flags)\n'
     '{\n'
     '    DASHContext *c = s->priv_data;\n'
-    '    int dry_run = !pls->ctx && !pls->mak.error;\n'
+    '    int dry_run = !pls->ctx && !pls->mak.error && !pls->mak_ended;\n'
     '\n'
+    '    /* Its end closed it and had its streams discarded, by nobody\'s choice:\n'
+    '     * a seek back found no stream, and the end again. */\n'
+    '    if (pls->mak_ended) {\n'
+    '        pls->mak_ended = 0;\n'
+    '        for (int i = 0; i < pls->nb_assoc_stream; i++)\n'
+    '            pls->assoc_stream[i]->discard = AVDISCARD_DEFAULT;\n'
+    '    }\n'
     '    if (pls->mak.error)\n'
     '        mak_forget_error(pls);\n'
     '    else\n'
@@ -987,6 +995,13 @@ DASH_READ_SEEK_NEW = (
     + DASH_READ_SEEK
 )
 
+
+DASH_ENDED = '            // prevent recheck_discard_flags() from re-enabling the component\n'
+
+DASH_ENDED_NEW = (
+    '            cur->mak_ended = 1; /* ' + MARKER + ' */\n'
+    + DASH_ENDED
+)
 
 HLS_LIVE_START = (
     '        if (c->live_start_index < 0)\n'
@@ -1108,6 +1123,7 @@ def apply(p):
         ('dash_read_packet', DASH_READ_PACKET, errors + DASH_READ_PACKET),
         ('packet of a representation', DASH_PACKET, DASH_PACKET_NEW),
         ('streams checked', DASH_RECHECKED, DASH_RECHECKED_NEW),
+        ('end of a representation', DASH_ENDED, DASH_ENDED_NEW),
         ('end of the sub-demuxer', DASH_SUB_READ, DASH_SUB_READ_NEW),
         ('fragment opened again', DASH_REOPENED, DASH_REOPENED_NEW),
         ('seek in a single fragment', DASH_SEEK_SINGLE, DASH_SEEK_SINGLE_NEW),

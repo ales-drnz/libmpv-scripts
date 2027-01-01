@@ -259,13 +259,13 @@ static int mak_segment_follows(const MAKSegments *m, int64_t seq)
 }
 
 /* With nothing read yet segment *seq is refused. The client opens the file again
- * with may_skip: that open looks for the first one that is there, up to five
- * further on, as a server that is still making the track has none of them.
+ * with may_skip: that open looks for the first one that is there. It ends at
+ * some point, as a server that is still making the track has none of them.
  * Without, this open fails at once. Returns 1 for the next one, 0 when there is
  * none, with *seq the first refused again. more: the list has another one. */
 static int mak_segment_search(MAKSegments *m, int more, int64_t *seq)
 {
-    enum { HOLES = 5 };
+    enum { HOLES = 50 };
 
     if (!m->tried)
         m->first = *seq;

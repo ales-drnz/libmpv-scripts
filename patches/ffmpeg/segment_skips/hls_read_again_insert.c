@@ -131,7 +131,12 @@ static void mak_seek_clock(struct playlist *pls, int64_t est)
 static void mak_read_again(struct playlist *pls)
 {
     AVIOContext *const pb = &pls->pb.pub;
+    /* A place that no packet went on from yet stays: a seek refused in between
+     * flushed the streams of the caller, whose clock is no longer one. */
+    int64_t base = pls->mak_base;
 
+    if (base == AV_NOPTS_VALUE)
+        base = pls->mak_seg_given && pls->mak_start_seq == pls->cur_seq_no ? pls->mak_start : pls->mak_clock;
     ff_format_io_close(pls->parent, &pls->input);
     pls->input_read_done = 0;
     ff_format_io_close(pls->parent, &pls->input_next);
@@ -142,15 +147,14 @@ static void mak_read_again(struct playlist *pls)
     /* With an init section also a segment that never opened: the mov demuxer
      * that met the end looks for a fragment again only from position 0. */
     if (!pls->mak_seg_given && !pls->n_init_sections) {
-        /* A seek refused in between flushed the streams of the caller. */
-        pls->mak_base = pls->mak_clock;
+        pls->mak_base = base;
         return;
     }
     pls->mak_seg_given = 0;
     pb->buf_end = pb->buf_ptr = pb->buffer;
     pb->pos = 0;
     pls->cur_init_section = NULL;
-    pls->mak_passed = mak_start_over(pls, pls->mak_start_seq == pls->cur_seq_no ? pls->mak_start : pls->mak_clock);
+    pls->mak_passed = mak_start_over(pls, base);
     if (pls->ctx)
         ff_read_frame_flush(pls->ctx);
 }

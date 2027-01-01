@@ -13,7 +13,8 @@
 //
 // Each mode below names its file, what the client does at each stop (s skip, r
 // read again, b a seek of the user to the same place, B the same once it has 60
-// frames, with no stop, u the server has it from now on, then read again) and
+// frames, with no stop, u the server has it from now on, then read again, e a
+// seek to the start once it ended) and
 // what must come of it. The files last 4 s: 173 packets of AAC, 43 a second.
 //   *-again     refused twice, then served: nothing is lost
 //   *-gone      refused for good: one stop, and the same again when read again
@@ -37,6 +38,8 @@
 //   *-firstskip the same, with mak_may_skip: the open skips it with no wait,
 //               *-firsttwo and two of them; *-firstnone with none there the
 //               first one is asked for as any other, *-firstlate and can come
+//   dash-again-end  nothing refused: read to its end, then again from the
+//               start after a seek
 //   *-init      the init section, refused twice, then served; *-initgone for
 //               good
 //   *-lost      an outage first, and the refusal once the server is back
@@ -172,6 +175,7 @@ static const struct mode {
     {"hls-list503", "event.m3u8", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 258, "event.m3u8", 2, 1},
     {"hls-listhtml", "event.m3u8", HOLD, "ru", 2, AVERROR_HTTP_FORBIDDEN, AVERROR_EOF, 0, 345, "event.m3u8", 4, 1},
     {"dash-again", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "chunk3.m4s", 3, 1.5},
+    {"dash-again-end", "d.mpd", HOLD, "e", 0, 0, AVERROR_EOF, 0, 346, "chunk3.m4s", 2, 0},
     {"dash-gone", "d.mpd", HOLD, "r", 2, GONE, GONE, 0, 86, "chunk3.m4s", 8, 5},
     {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
     {"dash-skip", "d.mpd", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "chunk3.m4s", 4, 2.5},
@@ -382,6 +386,12 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
     for (;;) {
         int back = *does == 'B' && *packets >= 60;
         r = back || (m->flags & NO_END && *packets >= m->packets) ? AVERROR_EOF : av_read_frame(fc, pkt);
+        if (r == AVERROR_EOF && *does == 'e') {
+            does++;
+            last = AV_NOPTS_VALUE;
+            avformat_seek_file(fc, -1, INT64_MIN, 0, 0, 0);
+            continue;
+        }
         if (r < 0) {
             if ((r == AVERROR_EOF && !back) || r == AVERROR_EXIT)
                 break;
