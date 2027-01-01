@@ -126,9 +126,11 @@ is refused now is no missing file:
     that stopped answering while it converted a track ended the entry.
   - A cause that changes while the entry is held is notified: a server that
     is back without what it served.
-  - The analysis ends at a source that is gone, as at a hole: a player that is
-    paused is never held, so nobody may read on. A reader of HLS or DASH ends
-    wherever the reading waits, as a retry begins another stretch.
+  - The analysis ends where the reading waits and nobody will read on
+    (mak_no_more): the source is gone, or no player that plays has the demuxer,
+    as the client tries again for that one alone (mak_attended). It is the
+    paused one, which is never held, and an entry opened ahead. A reader of HLS
+    or DASH ends wherever the reading waits, as a retry begins another stretch.
   - A retry of a stream whose times go back (EXT-X-DISCONTINUITY) finds the
     end of what it had by the packets themselves. mpv goes by the times or the
     positions, gave up there, and played seconds of sound again.
@@ -158,7 +160,9 @@ Usage: patch_network_hold.py <mpv source dir>
 """
 from __future__ import annotations
 
+import re
 import sys
+import textwrap
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -214,6 +218,8 @@ DEMUX_PROTO_NEW = DEMUX_PROTO + (
     'bool mak_demux_read_retry(struct demuxer *demuxer, bool skip);\n'
     '// ' + MARKER + ': a read error waits (hold) instead of ending the file.\n'
     'void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold);\n'
+    '// Whether the demuxer is that of the player, and it is not paused.\n'
+    'void mak_demux_set_attended(struct demuxer *demuxer, bool attended);\n'
 )
 
 READER_FIELD = (
@@ -254,6 +260,8 @@ DEMUX_FIELDS_NEW = (
     '    // known length (a live stream) in its last second.\n'
     '    bool mak_hold, mak_stalled;\n'
     '    double mak_open_len;\n'
+    '    // Somebody will try again a reading that stopped: mak_demux_set_attended.\n'
+    '    bool mak_attended;\n'
     '    // An attempt to read again has not given a packet or failed yet. The\n'
     '    // queued seek (mak_resume) goes on from the end of the current range,\n'
     '    // skipping what is there; the analysis feed has every packet up to it\n'
@@ -330,7 +338,7 @@ READ_EOF_NEW = (
     '                    mp_cond_signal(&in->wakeup);\n'
     '                }\n'
     '                in->mak_stalled = in->mak_feed_whole = true;\n'
-    '@FEED@'
+    '                @FEED@\n'
     '                in->eof = false;\n'
     '                in->reading = false;\n'
     '                in->mak_skipped_segments = demux->mak_skipped_segments;\n'
@@ -345,12 +353,19 @@ DEMUX_COPY = '    dst->seekable = src->seekable;\n'
 
 DEMUX_COPY_NEW = DEMUX_COPY + '    dst->mak_growing = src->mak_growing; // ' + MARKER + '\n'
 
-# With bulk_analysis: nobody may ever read on from a source that is gone (a
-# paused player has nothing to wait for), so the analysis ends there.
-FEED_GONE = (
-    '                if (mak_source_gone(in))\n'
-    '                    mak_feed_end(in);\n'
+# With bulk_analysis: the scan ends where nobody will read on, when the reading
+# stops and when the player is paused after that (demux_read_retry_insert.c).
+FEED_OVER = (
+    'if (mak_no_more(in))\n'
+    '    mak_feed_end(in);\n'
 )
+
+
+def feed_over(text, feed):
+    """[text] with FEED_OVER, or nothing, in place of its line @FEED@."""
+    return re.sub(r'^( *)@FEED@\n', lambda m: textwrap.indent(FEED_OVER, m[1])
+                  if feed else '', text, flags=re.M)
+
 
 OPEN_LEN = (
     '        in->duration = in->d_thread->duration;\n'
@@ -489,10 +504,12 @@ PROTOS_NEW = PROTOS + (
     'static int mak_open_cause(int err, bool net, bool page);\n'
     '#define MAK_READ_CAUSE_CONTENT 2\n'
     '#define MAK_READ_CAUSE_GONE 5\n'
-    '// Whether the reading waits for what the source no longer has.\n'
-    'static bool mak_source_gone(const struct demux_internal *in)\n'
+    '// Whether the reading waits and nobody will read on: the source no longer\n'
+    '// has the rest, or nobody tries again. The analysis ends there.\n'
+    'static bool mak_no_more(const struct demux_internal *in)\n'
     '{\n'
-    '    return in->mak_stalled && in->mak_read_cause == MAK_READ_CAUSE_GONE;\n'
+    '    return in->mak_stalled && !in->seeking &&\n'
+    '           (in->mak_read_cause == MAK_READ_CAUSE_GONE || !in->mak_attended);\n'
     '}\n'
 )
 
@@ -728,6 +745,13 @@ RESET_STATE_NEW = (
     + RESET_STATE
 )
 
+PAUSE = '    opts->pause = user_pause;\n'
+
+PAUSE_NEW = PAUSE + (
+    '    if (mpctx->demuxer)\n'
+    '        mak_demux_set_attended(mpctx->demuxer, !user_pause); // ' + MARKER + '\n'
+)
+
 CACHE_HELD = '    mpctx->demux_underrun |= s.underrun;\n'
 
 CACHE_HELD_NEW = (
@@ -775,6 +799,7 @@ ADOPT = (
 ADOPT_NEW = ADOPT + (
     '        // ' + MARKER + ': network-hold may have changed while it opened.\n'
     '        mak_demux_set_network_hold(mpctx->demuxer, mpctx->mak_network_hold);\n'
+    '        mak_demux_set_attended(mpctx->demuxer, !mpctx->opts->pause);\n'
 )
 
 OPEN_CAUSE = (
@@ -922,7 +947,7 @@ def apply(p):
         ('read_packet wait', READ_GATE, READ_GATE_NEW),
         ('read_packet call', READ_CALL, READ_CALL_NEW),
         ('read_packet read error', READ_EOF,
-         READ_EOF_NEW.replace('@FEED@', FEED_GONE if feed else '')),
+         feed_over(READ_EOF_NEW, feed)),
         ('execute_seek', SEEK_CLEAR, SEEK_CLEAR_NEW),
         ('add_packet_locked', REFRESH_PACKET,
          p.asset('network_hold/demux_find_packet_insert.c').lstrip('\n') + '\n' + REFRESH_PACKET),
@@ -937,7 +962,8 @@ def apply(p):
         ('demux_open loop', OPEN_LOOP, OPEN_LOOP_NEW),
         ('reader state', READER_STATE, READER_STATE_NEW),
         ('mak_demux_read_retry', DEMUX_FUNC,
-         p.asset('network_hold/demux_read_retry_insert.c').lstrip('\n') + '\n' + DEMUX_FUNC),
+         feed_over(p.asset('network_hold/demux_read_retry_insert.c'), feed).lstrip('\n') +
+         '\n' + DEMUX_FUNC),
         ('demux_copy', DEMUX_COPY, DEMUX_COPY_NEW),
     ] + ([('execute_seek analysis', FEED_SEEK, FEED_SEEK_NEW)] if feed else []))
     p.edits('demux/demux_lavf.c', [
@@ -954,6 +980,7 @@ def apply(p):
     p.edits('player/playloop.c', [
         ('helpers', WAIT_EVENTS, WAIT_EVENTS_NEW),
         ('reset_playback_state', RESET_STATE, RESET_STATE_NEW),
+        ('set_pause_state', PAUSE, PAUSE_NEW),
         ('handle_update_cache', CACHE_HELD, CACHE_HELD_NEW),
     ])
     p.edits('player/loadfile.c', [

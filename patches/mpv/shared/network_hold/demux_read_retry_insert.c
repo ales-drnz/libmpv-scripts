@@ -72,3 +72,15 @@ void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold)
     }
     mp_mutex_unlock(&in->lock);
 }
+
+/* MAK_NETWORK_HOLD_PATCH_V4 ─── whether somebody will try again a reading that
+ * stopped, for the analysis, which ends where nobody will (mak_no_more). */
+void mak_demux_set_attended(struct demuxer *demuxer, bool attended)
+{
+    struct demux_internal *in = demuxer->in;
+
+    mp_mutex_lock(&in->lock);
+    in->mak_attended = attended;
+    @FEED@
+    mp_mutex_unlock(&in->lock);
+}

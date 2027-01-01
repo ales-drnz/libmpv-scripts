@@ -40,8 +40,8 @@ struct mak_demux_feed *mak_demux_feed_attach(struct demuxer *demuxer,
     usable &= in->mak_skipped_segments == 0;
 #endif
 #ifdef MAK_DEMUX_NETWORK_HOLD
-    /* And nothing follows where the source is gone. */
-    usable &= !mak_source_gone(in);
+    /* And nothing follows where nobody reads on. */
+    usable &= !mak_no_more(in);
 #endif
     bool has_bof = usable && q && q->range == in->current_range &&
                    (q->is_bof || (!q->head && in->after_seek_to_start)) &&

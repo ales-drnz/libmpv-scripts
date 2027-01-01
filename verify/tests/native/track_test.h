@@ -3,7 +3,11 @@
 // Use of this source code is governed by BSD 3-Clause license that can be found in the LICENSE file.
 
 // The commands mak-track-* and their answers, for the tests of the reader.
+#include <arpa/inet.h>
 #include <math.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include "analysis_test.h"
 
 struct reply {
@@ -267,6 +271,20 @@ static mpv_handle *player(const char *url)
 
 // The <tmpdir> of the test: the log of slow_http.py is next to it.
 static const char *log_path;
+
+// Ends what the server does until a request for /up (slow_http.py).
+static inline void up(void)
+{
+    static const char ask_up[] = "GET /up HTTP/1.0\r\n\r\n";
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(atoi(getenv("HTTP_PORT")))};
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    char buf[64];
+    mt_check(connect(fd, (struct sockaddr *)&a, sizeof a) == 0 &&
+             write(fd, ask_up, strlen(ask_up)) > 0 && read(fd, buf, sizeof buf) > 0,
+             "the server is back");
+    close(fd);
+}
 
 // The lines of the server's log that start with [what].
 static int logged(const char *what)

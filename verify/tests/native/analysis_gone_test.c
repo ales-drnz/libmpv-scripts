@@ -4,7 +4,7 @@
 
 // analysis_gone_test <mode> <fixtures> <tmpdir>: the analysis of a source
 // that stops in the middle, in a player that is paused and so never held
-// (network-held stays no): nobody may ever read on. hls.m3u8 (5 segments, 4 s)
+// (network-held stays no): nobody will read on. hls.m3u8 (5 segments, 4 s)
 // or d.mpd from slow_http.py on $HTTP_PORT (run.sh), network-hold yes. Each
 // mode but file ends with "dash" for the DASH one.
 //   gone      the third segment refused for good: a reader, a measure and its
@@ -16,14 +16,28 @@
 //   late      the analysis is turned on once the reading waits there.
 //   back      refused four times, then there: after the retry the reader and
 //             the loudness still end where they did.
-//   blocked   refused once with a 403: the reader ends there, as the retry
-//             can give another encode. The scan waits for the retry, and is
-//             that of the whole.
+//   blocked   refused once with a 403 while it plays: the reader ends there,
+//             as the retry can give another encode. The scan waits for the
+//             retry, and is that of the whole.
+//   paused    the same in the paused player: the scan ends too, and the retry
+//             gives no whole one.
 //   off       network-hold no, which skips the segment at once: no loudness of
 //             the others, and no waveform that claims to be whole. That
 //             segment is 1 s, no longer than a jump of the timestamps may be.
 //   file      n.flac cut, then 410 to every resume: the reader gives what is
 //             before the cut, then "failed", and the loudness ends.
+//   file403, file503, filedown
+//             the same with another refusal, or no answer
+//   filepause n.flac cut while it plays, and a server that is back since:
+//             the reader waits, as the player can try again. Paused, it goes
+//             on to the end in the file, and the loudness is that of the whole.
+//   fileplay  cut while paused: a retry and play go on where the download
+//             stopped, and a new reader has every sample once
+//   oncepause the same from a server that cannot seek: one request in all,
+//             and "failed" once paused, with no loudness
+//   next, oncenext
+//             the entry that comes next, prefetched while the first plays,
+//             stops: nobody tries that one again
 #include "track_test.h"
 
 static mpv_handle *h;
@@ -39,8 +53,8 @@ static int is(const char *name, const char *value)
 static void wait_cause(const char *cause)
 {
     mt_wait_until(20, is("demuxer-read-cause", cause), an_pump(h, 0.02, 0));
-    mt_check(is("demuxer-read-cause", cause) && is("network-held", "no"),
-             "the reading stopped (%s), and the player is not held", cause);
+    mt_check(is("demuxer-read-cause", cause) && (is("pause", "no") || is("network-held", "no")),
+             "the reading stopped (%s), and a paused player is not held", cause);
 }
 
 // Reads from the start to where it ends: the samples, and the status there.
@@ -91,6 +105,109 @@ static void check_same(int64_t id, const float *ref, int64_t n, const char *when
     free(all);
 }
 
+// Reads on from the samples [at] until the status is another than "ok" for
+// good: "pending" for [secs] is one.
+static int64_t read_until_still(int64_t id, int64_t at, double secs, char *status)
+{
+    double t0 = mt_now();
+    strcpy(status, "ok");
+    while (mt_now() - t0 < mt_ceil(20)) {
+        struct reply r = t_read(h, id, at, 20000);
+        free(r.data);
+        at += r.count;
+        snprintf(status, 32, "%s", r.status);
+        if (r.end || (strcmp(status, "ok") && strcmp(status, "pending")))
+            break;
+        if (r.count)
+            t0 = mt_now();
+        else if (mt_now() - t0 > secs)
+            break;
+        usleep(20000);
+    }
+    return at;
+}
+
+// filepause, oncepause and fileplay: the download of a file stopped.
+static void stopped_file(const char *mode, const char *dir)
+{
+    int once = !strncmp(mode, "once", 4), play = !strcmp(mode, "fileplay");
+    char status[32], path[1100];
+    struct reply o = t_open(h, "yes");
+    mt_check(!strcmp(o.status, "ok"), "a reader opens (%s)", o.status);
+    wait_cause("network");
+    if (!play) {
+        int64_t n = read_until_still(o.id, 0, 1, status);
+        struct an_loud l;
+        an_loud_read(h, &l);
+        mt_check(n > 0 && !strcmp(status, "pending") && (once || !strcmp(l.state, "scanning")),
+                 "while it plays the reader waits (%lld, %s), and the scan (%s)",
+                 (long long)n, status, l.state);
+        if (!once)
+            up();
+        mpv_set_property_string(h, "pause", "yes");
+        int64_t all = read_until_still(o.id, n, 3, status);
+        if (once) {
+            mt_check(all == n && !strcmp(status, "failed"), "paused, it is told (%lld, %s)",
+                     (long long)all, status);
+            check_scan("unavailable", 0);
+            mt_check(logged("GET /n.flac") == 1, "one request (%d)", logged("GET /n.flac"));
+        } else {
+            mt_check(all == 4 * 44100 && !strcmp(status, "ok"),
+                     "paused, it goes on in the file (%lld, %s)", (long long)all, status);
+            check_scan("ready", 1);
+        }
+        return;
+    }
+    int64_t n = read_until_still(o.id, 0, 3, status);
+    mt_check(n > 0 && n < 4 * 44100 && !strcmp(status, "failed"),
+             "paused, the reader ends (%lld, %s)", (long long)n, status);
+    up();
+    mpv_set_property_string(h, "pause", "no");
+    mt_check(mpv_set_property_string(h, "demuxer-read-retry", "yes") >= 0, "a retry");
+    double end = -1;
+    mt_wait_until(20, mt_double(h, "demuxer-cache-time", &end) >= 0 && end > 3.8,
+                  an_pump(h, 0.05, 0));
+    mpv_set_property_string(h, "pause", "yes");
+    // The samples of the same file, read from the disk.
+    snprintf(path, sizeof path, "%s/n.flac", dir);
+    mpv_handle *other = player(path), *mine = h;
+    int64_t want, got;
+    h = other;
+    float *ref = read_all(t_open(h, "yes").id, &want, status);
+    h = mine;
+    int asked = logged("GET /n.flac");
+    float *all = read_all(t_open(h, "yes").id, &got, status);
+    mt_check(want == 4 * 44100 && got == want && !memcmp(all, ref, want * 2 * sizeof *all),
+             "every sample once (%lld of %lld, %s)", (long long)got, (long long)want, status);
+    mt_check(logged("GET /n.flac") == asked, "from what the player has");
+    free(ref);
+    free(all);
+    mpv_terminate_destroy(other);
+}
+
+// The entry after the one that plays stops while it is opened ahead.
+static void stopped_next(const char *dir, const char *url)
+{
+    char path[1100], status[32];
+    snprintf(path, sizeof path, "%s/na.m4a", dir);
+    mt_cmd(h, "loadfile", path, NULL, NULL);
+    mt_check(an_wait_event(h, MPV_EVENT_FILE_LOADED, 15), "the first one loaded");
+    mt_cmd(h, "loadfile", url, "append", NULL);
+    mt_wait_until(20, is("prefetch-state", "ready"), an_pump(h, 0.02, 0));
+    mt_check(is("prefetch-state", "ready"), "the next one is open");
+    int64_t entry = 0;
+    mpv_get_property(h, "playlist/1/id", MPV_FORMAT_INT64, &entry);
+    struct reply o = {0};
+    mt_wait_until(20, (o = t_open_entry(h, entry, ""), !strcmp(o.status, "ok")), usleep(20000));
+    mt_check(!strcmp(o.status, "ok"), "a reader of the next one opens (%s)", o.status);
+    int64_t n = read_until_still(o.id, 0, 3, status);
+    int64_t pos = -1;
+    mpv_get_property(h, "playlist-playing-pos", MPV_FORMAT_INT64, &pos);
+    mt_check(n > 0 && n < 4 * 44100 && !strcmp(status, "failed") && pos == 0,
+             "it ends, while the first plays (%lld, %s, %lld)", (long long)n, status,
+             (long long)pos);
+}
+
 int main(int argc, char **argv)
 {
     const char *port = getenv("HTTP_PORT");
@@ -103,15 +220,26 @@ int main(int argc, char **argv)
     if (dash)
         *suffix = 0;
 #define M(name) (!strcmp(mode, name))
+    int next = strstr(mode, "next") != NULL;
+    int file = next || !strncmp(mode, "file", 4) || M("oncepause");
+    int refused = M("file") || M("file403") || M("file503") || M("filedown");
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port,
-             M("file") ? "n.flac" : dash ? "d.mpd" : "hls.m3u8");
+             file ? "n.flac" : dash ? "d.mpd" : "hls.m3u8");
 
     log_path = argv[3];
     h = an_create();
     mpv_set_option_string(h, "stream-lavf-o", "reconnect=0");
     mpv_initialize(h);
     mpv_set_property_string(h, "network-hold", M("off") ? "no" : "yes");
-    mpv_set_property_string(h, "pause", "yes");
+    int plays = next || M("blocked") || M("filepause") || M("oncepause");
+    mpv_set_property_string(h, "pause", plays ? "no" : "yes");
+    if (next) {
+        mpv_set_property_string(h, "prefetch-playlist", "yes");
+        mpv_set_property_string(h, "cache", "yes");
+        stopped_next(argv[2], url);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
     an_flag(h, "waveform-enabled", !M("late"));
     an_flag(h, "loudness-scan-enabled", !M("late"));
     mt_cmd(h, "loadfile", url, NULL, NULL);
@@ -123,17 +251,24 @@ int main(int argc, char **argv)
         return mt_result();
     }
 
+    if (file && !refused) {
+        stopped_file(mode, argv[2]);
+        mpv_terminate_destroy(h);
+        return mt_result();
+    }
+
     struct reply o = t_open(h, "yes");
     mt_check(!strcmp(o.status, "ok") && o.channels == 2, "a reader opens (%s)", o.status);
-    if (M("file")) {
+    if (refused)
         wait_cause("network");
+    if (refused && !M("filedown")) {
         mt_check(mpv_set_property_string(h, "demuxer-read-retry", "yes") >= 0, "a retry");
-        wait_cause("gone");
+        wait_cause(M("file") ? "gone" : M("file403") ? "blocked" : "server");
     }
     int64_t n;
     float *ref = read_all(o.id, &n, status);
     double secs = n / 44100.0;
-    if (M("file")) {
+    if (refused) {
         mt_check(n > 0 && secs < 4 && !strcmp(status, "failed"),
                  "%.3f s, then failed (%s)", secs, status);
         struct an_loud l = {0};
@@ -154,7 +289,7 @@ int main(int argc, char **argv)
     mt_check(!strcmp(m.status, "not_kept") && !m.end && m.samples == n,
              "a measure of what is there (%s, %lld)", m.status, (long long)m.samples);
 
-    wait_cause(M("blocked") ? "blocked" : "gone");
+    wait_cause(M("blocked") || M("paused") ? "blocked" : "gone");
     if (M("blocked")) {
         struct an_loud l;
         an_loud_read(h, &l);
@@ -174,6 +309,8 @@ int main(int argc, char **argv)
         mt_check(mpv_set_property_string(h, "demuxer-read-skip", "yes") >= 0, "a skip");
     } else if (!M("late")) {
         mt_check(mpv_set_property_string(h, "demuxer-read-retry", "yes") >= 0, "a retry");
+        // An attempt is under way: a pause ends nothing.
+        mpv_set_property_string(h, "pause", "yes");
     }
     if (!M("late")) {
         double end = -1;

@@ -29,6 +29,7 @@
 - A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
 - On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
 - `time-pos` no longer jumps by up to half a second when the speed changes.
+- With `network-hold`, the readers, the waveform and the loudness scan no longer wait for ever when a download stops while the player is paused, or while an entry is opened ahead.
 - After a seek away from a download that had less than about a second and a seek back, the cache still holds the start of the track, and a reader still opens.
 - `source-live` says yes for an HLS playlist of type `EVENT` that is still on the air.
 - The waveform and the loudness scan of an HLS or DASH stream with a lost segment of a second or less no longer say they are ready.
