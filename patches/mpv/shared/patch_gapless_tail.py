@@ -88,6 +88,17 @@ and what it held goes (upstream as well).
     paused in hardware also when its callback read the last sample, and
     end_time_ns waits again for the rest.
 
+A file ended in pause. STATUS_EOF comes as soon as the decoder is done, in
+pause too: a seek in pause to the last part of a file, as long as the output
+holds (audio-buffer, or the buffer of the device where that is longer), ended
+it at once. The player went to the next entry with no one to play it, or to
+idle, where the output of a paused player closes with no drain and the tail
+goes (upstream as well).
+
+  - player/audio.c fill_audio_out_buffers(): in pause STATUS_DRAINING stays
+    while ao_played_out() says that something is left for the resume. A seek
+    to the very end leaves nothing, and still ends the file.
+
 The delay a push output saved at a pause outlived the samples it counted. A
 seek in pause empties the device and the queue, but prepause_state stayed,
 and ao_get_delay() took it off the target: time-pos read 0.19 s before it on
@@ -268,6 +279,16 @@ AUDIO_C = [
         '\n'
         '        if (ao_c->out_eof && !mp_async_queue_get_frames(ao_c->ao_queue) &&\n'
         f'            !ao_has_queued_audio(ao_c->ao)) /* {MARKER} */\n'
+        '        {\n',
+    ),
+    (
+        '        if (!ao_c->ao || (!ao_is_playing(ao_c->ao) || opts->gapless_audio))\n'
+        '        {\n',
+        f'        // {MARKER}: but not in pause, where it does not\n'
+        '        // play: what is left waits for the resume.\n'
+        '        if (!ao_c->ao || !ao_is_playing(ao_c->ao) ||\n'
+        '            (opts->gapless_audio &&\n'
+        '             (!mpctx->paused || ao_played_out(ao_c->ao, NULL))))\n'
         '        {\n',
     ),
     (

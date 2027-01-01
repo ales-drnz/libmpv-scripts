@@ -247,7 +247,7 @@ CASES=(
   "tizen ao_tizen_test - - play pause seek underrun delay race seekrace seeklag refuse fast slow dead noresume short busy clock format"
   "ohos ao_ohaudio_test - - play pause seek seekrace delay resume keep route fast slow interrupt stop shared error dead nostart release clock stale format"
   "lib pcm_tap_test playback - ch up rate idle"
-  "lib gapless_tail_test playback - park gyes last idle nogapless realtime pull tap start failed failedstop failedpause failedload failedquit skip startpos"
+  "lib gapless_tail_test playback - paused pausednext park gyes last idle nogapless realtime pull tap start failed failedstop failedpause failedload failedquit skip startpos"
   "lib gapless_chain_test playback - none lowpass equalizer alimiter afir two fail prefetch dynaudnorm last rate stop timepos"
   "lib gapless_range_test playback - none lowpass equalizer alimiter afir two superequalizer skipped ahead past prefetch fail short block round last endset endback endclear speed abloop loopfile keepopen seek timepos fadeout fadein enable rate fadecut added"
   "lib exclusive_output_test playback - property observe"

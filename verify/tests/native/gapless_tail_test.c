@@ -40,8 +40,14 @@
 //   startpos   the same two entries: the position of the second never reads
 //              under its start, not even while the end of the first plays
 //              (2.7 before the entry held it at its start)
+//   paused     a seek in pause to 0.5 s from the end, which the output holds
+//              whole: the file does not end before the resume, and that 0.5 s
+//              is heard (red on r37: it ended in pause, and the output closed)
+//   pausednext the same with another entry after it: the player stays in the
+//              first (red on r37: it went to the second in pause)
 //   skip       playlist-next in the first entry of start leaves it at once
 //              (control)
+#include <math.h>
 #include <stdlib.h>
 
 #include "playback_test.h"
@@ -184,6 +190,30 @@ static void check_time(mpv_handle *h, struct pb_ev *ev, double want, int skip)
         mt_check(took < want + 0.25, "%.3f s, %.3f after the skip at 0.3", took, want);
 }
 
+// A seek in pause to 1.5 of an entry that ends at 2. [next]: a second of
+// another entry after it. ao_pcm takes all it gets at once: what it wrote is
+// what was heard.
+static void check_paused(mpv_handle *h, struct pb_ev *ev, const char *out, int next)
+{
+    pb_restarted(h);
+    mt_cmd(h, "seek", "1.5", "absolute+exact", NULL);
+    pb_restarted(h);
+    pb_pump(h, 500, ev);
+    int64_t entry = -1;
+    mt_int(h, "playlist-pos", &entry);
+    mt_check(!ev->end_files && entry == 0, "it does not end in pause (%d ended, entry %lld)",
+             ev->end_files, (long long)entry);
+    mpv_set_property_string(h, "pause", "no");
+    mt_check(wait_end(h, ev) == 2, "the playlist ended in idle");
+    mpv_terminate_destroy(h);
+    FILE *f = fopen(out, "rb");
+    long bytes = f && !fseek(f, 0, SEEK_END) ? ftell(f) : 0;
+    if (f)
+        fclose(f);
+    double heard = bytes / (48000.0 * sizeof(float));
+    mt_check(fabs(heard - (next ? 1.5 : 0.5)) < 0.001, "%.3f s heard", heard);
+}
+
 // The lowest time-pos read while the second entry plays.
 static void check_start(mpv_handle *h, struct pb_ev *ev, double start)
 {
@@ -214,8 +244,9 @@ int main(int argc, char **argv)
         m_pull = !strcmp(mode, "pull"), m_tap = !strcmp(mode, "tap"),
         m_start = !strcmp(mode, "start"), m_failed = !strncmp(mode, "failed", 6),
         m_skip = !strcmp(mode, "skip"), m_pos = !strcmp(mode, "startpos"),
+        m_paused = !strncmp(mode, "paused", 6), m_next = !strcmp(mode, "pausednext"),
         m_time = m_start || m_failed || m_skip || m_pos;
-    if (!(m_time || m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
+    if (!(m_time || m_paused || m_tap || m_park || m_gyes || m_last || m_idle || m_nogap || m_rt || m_pull)) {
         printf("unknown mode %s\n", mode);
         return 2;
     }
@@ -227,13 +258,24 @@ int main(int argc, char **argv)
     mpv_handle *h = pb_create();
     if (m_pull)
         mpv_set_option_string(h, "ao", "sdl");
-    mpv_set_option_string(h, "keep-open", m_idle || m_time ? "no" : "yes");
+    mpv_set_option_string(h, "keep-open", m_idle || m_time || m_paused ? "no" : "yes");
     mpv_set_option_string(h, "idle", "yes");
     mpv_set_option_string(h, "ao-null-speed", m_rt || m_pull || m_tap || m_time ? "1" : "5");
     if (m_gyes)
         mpv_set_option_string(h, "gapless-audio", "yes");
     if (m_nogap)
         mpv_set_option_string(h, "gapless-audio", "no");
+    char out[4096];
+    snprintf(out, sizeof out, "%s/heard.raw", argv[3]);
+    if (m_paused) {
+        mpv_set_option_string(h, "ao", "pcm");
+        mpv_set_option_string(h, "ao-pcm-file", out);
+        mpv_set_option_string(h, "ao-pcm-waveheader", "no");
+        mpv_set_option_string(h, "audio-format", "float");
+        mpv_set_option_string(h, "audio-channels", "mono");
+        mpv_set_option_string(h, "audio-samplerate", "48000");
+        mpv_set_option_string(h, "pause", "yes");
+    }
     if (m_tap)
         mpv_set_option_string(h, "af", "@t:lavfi=[volume=1]");
     if (mpv_initialize(h) < 0)
@@ -243,6 +285,16 @@ int main(int argc, char **argv)
     mpv_request_log_messages(h, "v");
     struct pb_ev ev = {.end_reason = -1,
                        .needle = {"draining left over audio", NULL}};
+
+    if (m_paused) {
+        const char *a[] = {"loadfile", path, "replace", "-1", "end=2", NULL};
+        const char *b[] = {"loadfile", path, "append", "-1", "start=3,end=4", NULL};
+        mpv_command(h, a);
+        if (m_next)
+            mpv_command(h, b);
+        check_paused(h, &ev, out, m_next);
+        return mt_result();
+    }
 
     if (m_time) {
         const char *a[] = {"loadfile", path, "replace", "-1", "end=1", NULL};

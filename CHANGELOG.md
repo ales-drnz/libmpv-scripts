@@ -28,6 +28,7 @@
 - A 401 while a file is read again is reported as `blocked`, and the login in the URL is sent.
 - A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
 - On iOS and tvOS, an output that played nothing no longer deactivates the audio session of the app as it closes.
+- With gapless audio, a seek in pause to the last fraction of a second of a file no longer ends it before the resume, and its sound is heard.
 - `time-pos` no longer jumps by up to half a second when the speed changes.
 - With `network-hold`, the readers, the waveform and the loudness scan no longer wait for ever when a download stops while the player is paused, or while an entry is opened ahead.
 - After a seek away from a download that had less than about a second and a seek back, the cache still holds the start of the track, and a reader still opens.
