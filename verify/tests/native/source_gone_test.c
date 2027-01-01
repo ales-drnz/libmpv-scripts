@@ -31,11 +31,13 @@
 //             the file again there: what the list has after 2.5 s plays.
 //   jump      the same for jump.m3u8, whose timestamps go back half way, with
 //             the segment before its last one refused.
+//   soon      the second segment refused, with a second of sound before it:
+//             gone while that still plays, so a skip at once leaves no hold
+//             and no silence. Asked for again only as long as that lasts.
 //   start     skip on a file opened at the refused place (start=2.3), where
 //             nothing was read yet: the skip reads on from there.
 //   first     the first segment refused while the file opens, on_load_fail
-//             leaves the URL: one more open, which skips it at its first
-//             refusal. The file starts where the list does.
+//             leaves the URL: one more open, which skips it with no wait. The file starts where the list does.
 //   newurl    the same, and on_load_fail sets another URL: that one plays,
 //             with nothing skipped.
 //   dead      every segment refused: two opens and no third, END_FILE error
@@ -318,21 +320,25 @@ int main(int argc, char **argv)
         check_held("gone");
         int before = asked(seg);
         // The search of the start opens it on its own first.
-        mt_check(before == 4 || (M("start") && before <= 8), "%s asked for four times (%d)", seg, before);
-        pump(200);
+        mt_check(M("start") ? before >= 1 && before <= 8 : before >= 2 && before <= 4,
+                 "%s asked for a few times (%d)", seg, before);
+        // What the output has of it still plays when the hold is told.
         double at = -1;
-        mt_double(h, "time-pos", &at);
+        mt_wait_until(M("start") ? 0.2 : 1, at > 1.8, (pump(50), mt_double(h, "time-pos", &at)));
         mt_check(M("start") || at > 1.8, "all before it played (%.3f)", at);
         if (M("skip")) {
             mt_check(again("demuxer-read-retry") >= 0, "a retry is accepted");
-            mt_wait_until(10, asked(seg) >= 8, pump(50));
+            mt_wait_until(10, asked(seg) > before, pump(50));
             pump(500);
             mt_check(s.held && !s.ends, "gone again after it");
+            mt_check(asked(seg) == before + 1, "asked for once more with nothing left to play (%d)",
+                     asked(seg));
+            before = asked(seg);
         }
         mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
         check_end(1);
         mt_check(s.released == 1 + M("skip"), "released by each (%d)", s.released);
-        mt_check(asked(seg) <= before + 4, "not asked for by the skip (%d)", asked(seg));
+        mt_check(asked(seg) == before, "not asked for by the skip (%d)", asked(seg));
     } else if (M("next")) {
         check_held("gone");
         double first_hole = -1, hole = -1;
@@ -341,6 +347,7 @@ int main(int argc, char **argv)
         const char *after = dash ? "chunk3.m4s" : "seg3.ts";
         if (dash)
             snprintf(seg, sizeof seg, "chunk2.m4s");
+        int before = asked(seg);
         mt_wait_until(10, refused_again(), usleep(20000));
         mt_check(refused_again() && asked(after) == 1, "refused again, the second one (%d)", asked(after));
         check_held("gone");
@@ -349,30 +356,45 @@ int main(int argc, char **argv)
         mt_double(h, "demuxer-cache-time", &hole);
         mt_check(first_hole > 0.9 && first_hole < 2.1 && fabs(hole - first_hole) < 0.001,
                  "the cache ends at the first one (%.3f, %.3f)", first_hole, hole);
-        mt_check(asked(seg) == 4, "the first one not asked for again (%d)", asked(seg));
+        mt_check(before >= 1 && before <= 4 && asked(seg) == before,
+                 "the first one not asked for again (%d, then %d)", before, asked(seg));
         mt_check(again("demuxer-read-skip") >= 0, "the next skip is accepted");
         mt_wait_until(20, s.ends, pump(20));
         mt_check(s.ends && !s.end[0].mak_read_error && s.end[0].mak_skipped_segments == 2,
                  "to the end, 2 segments skipped (%lld)", (long long)s.end[0].mak_skipped_segments);
+    } else if (M("soon")) {
+        const char *second = dash ? "chunk2.m4s" : "seg1.ts";
+        mt_wait_until(10, !strcmp(s.cause, "gone") || s.ends, pump(5));
+        double at = -1;
+        mt_double(h, "time-pos", &at);
+        mt_check(!strcmp(s.cause, "gone") && !s.held, "gone before the hold (at %.3f)", at);
+        mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
+        check_end(1);
+        mt_check(!s.held && !s.released, "never held");
+        mt_check(asked(second) >= 1 && asked(second) < 4, "asked for while there was time (%d)",
+                 asked(second));
     } else if (M("near")) {
         const char *second = "seg1.ts", *fourth = "seg3.ts";
         check_held("gone");
+        int before = asked(second);
         mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
-        mt_wait_until(10, asked(fourth) >= 4, pump(50));
+        mt_wait_until(10, asked(fourth) >= 1, pump(50));
         pump(500);
         check_held("gone");
+        int then = asked(fourth);
         mt_check(again("demuxer-read-skip") >= 0, "the next skip is accepted");
         check_end(2);
-        mt_check(asked(second) == 4 && asked(fourth) == 4, "each asked for four times (%d, %d)",
-                 asked(second), asked(fourth));
+        mt_check(asked(second) == before && before <= 4 && asked(fourth) == then && then <= 4,
+                 "neither asked for again (%d, %d)", asked(second), asked(fourth));
     } else if (M("samples") || M("jump")) {
         if (M("jump"))
             snprintf(seg, sizeof seg, "jump2.ts");
         else if (!dash && !mp3)
             snprintf(seg, sizeof seg, kind->segment, 3);
         check_held("gone");
+        int before = asked(seg);
         mt_check(again("demuxer-read-retry") >= 0, "the retry is accepted");
-        mt_wait_until(10, asked(seg) >= 8, pump(50));
+        mt_wait_until(10, asked(seg) > before, pump(50));
         pump(500);
         check_held("gone");
         mt_check(again("demuxer-read-skip") >= 0, "the skip is accepted");
@@ -392,12 +414,12 @@ int main(int argc, char **argv)
     } else if (M("first")) {
         check_end(1);
         mt_check(s.fails == 1, "one failed open (%d)", s.fails);
-        mt_check(asked(first) == 5, "%s asked for four times, and once by the next open (%d)",
+        mt_check(asked(first) == 2, "%s asked for once by each open (%d)",
                  first, asked(first));
     } else if (M("newurl")) {
         check_end(0);
         mt_check(s.fails == 1 && asked("n.flac") >= 1, "one failed open, then the new URL (%d)", s.fails);
-        mt_check(asked(first) == 4, "%s asked for four times (%d)", first, asked(first));
+        mt_check(asked(first) == 1, "%s asked for once (%d)", first, asked(first));
     } else if (M("dead")) {
         double t0 = mt_now();
         mt_wait_until(30, s.loaded, pump(20));

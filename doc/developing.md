@@ -65,8 +65,8 @@ the player of mpv_audio_kit builds its recovery on them:
   and again. `demuxer-read-skip` reads on after such a segment, and is refused
   in any other state. A retry or a skip asks for no segment that was skipped
   before; a seek of the player does. When a refused segment fails the open,
-  the file is opened once more after `on_load_fail`, and that open may skip
-  one. One retry runs at a time: `demuxer-read-retry` reads yes and refuses
+  the file is opened once more after `on_load_fail`, and that open starts at
+  the first segment that is there, up to five further on. One retry runs at a time: `demuxer-read-retry` reads yes and refuses
   another until it ends. `demuxer-read-cause` and `demuxer-retry-after` tell
   the client why it waits and how long the server asked it to. A failed open
   leaves the core idle on the playlist instead of moving on. A client that gives the URL of a file in its
@@ -80,8 +80,10 @@ the player of mpv_audio_kit builds its recovery on them:
 - `patch_ffmpeg_segment_skips.py`: an HLS or DASH segment lost to the
   network ends the reading with the error instead of being skipped, when
   the option `mak_network_hold` of the demuxer is on: `network-hold` sets
-  it. A segment the server refuses is asked for four times in 2.5 s, then
-  the reading ends before it (`AVERROR_MAK_SOURCE_GONE`). A playlist or a
+  it. A segment the server refuses is asked for four times in 2.5 s, or
+  until mpv has less than half a second left to play, which it tells through
+  `control_message_cb`. Then the reading ends before it
+  (`AVERROR_MAK_SOURCE_GONE`). A playlist or a
   manifest that is loaded again, and the init section of a live list, follow
   the same steps, and end with the 404 of a file, since there is nothing to
   skip. The rule is one for

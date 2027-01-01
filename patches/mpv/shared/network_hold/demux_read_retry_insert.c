@@ -73,6 +73,27 @@ void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold)
     mp_mutex_unlock(&in->lock);
 }
 
+/* MAK_NETWORK_HOLD_PATCH_V4 ─── the seconds of sound that were read and that
+ * the decoder has not taken, or -1 when that is not known: nothing was read
+ * since a seek, or nobody reads yet (a file opened ahead). For the thread that
+ * reads, which does not hold the lock meanwhile. */
+double mak_demux_left(struct demuxer *demuxer)
+{
+    struct demux_internal *in = demuxer->in;
+    double left = -1;
+
+    mp_mutex_lock(&in->lock);
+    for (int n = 0; n < in->num_streams; n++) {
+        struct demux_stream *ds = in->streams[n]->ds;
+        double end = ds->queue->last_ts;
+        if (ds->type == STREAM_AUDIO && ds->selected && ds->base_ts != MP_NOPTS_VALUE &&
+            end != MP_NOPTS_VALUE && ds->base_ts <= end)
+            left = MPMAX(left, end - ds->base_ts);
+    }
+    mp_mutex_unlock(&in->lock);
+    return left;
+}
+
 /* MAK_NETWORK_HOLD_PATCH_V4 ─── whether somebody will try again a reading that
  * stopped, for the analysis, which ends where nobody will (mak_no_more). */
 void mak_demux_set_attended(struct demuxer *demuxer, bool attended)

@@ -11,20 +11,22 @@ static int mak_hold(struct representation *v, DASHContext *c, int *err, int open
            mak_segment_hold(&v->mak, !c->is_live && !mak_last(v), v->cur_seq_no, err, open);
 }
 
-static int mak_refused(struct representation *v, DASHContext *c, int *err)
+static int mak_refused(struct representation *v, DASHContext *c, int init, int *err)
 {
+    int more = v->cur_seq_no < v->last_seq_no;
+
     if (!c->mak_network_hold || c->is_live)
         return 0;
-    return mak_segment_refused(v->parent, &v->mak, mak_last(v), &c->mak_may_skip,
-                               &v->cur_seq_no, &c->skipped_segments, err,
-                               c->interrupt_callback);
+    return mak_segment_refused(v->parent, &v->mak, mak_last(v), init ? -1 : more,
+                               &c->mak_may_skip, &v->cur_seq_no, &c->skipped_segments,
+                               err, c->interrupt_callback);
 }
 
 /* The same for its init section. */
 static int mak_init_refused(struct representation *v, DASHContext *c, int *err)
 {
     if (!c->mak_network_hold || !c->is_live)
-        return mak_refused(v, c, err);
+        return mak_refused(v, c, 1, err);
     return mak_needed_failed(v->parent, "init section", &v->mak, &v->mak.asked, err,
                              c->interrupt_callback);
 }
@@ -48,6 +50,7 @@ static void mak_opened(struct representation *v, DASHContext *c)
 {
     int64_t skipped = v->cur_seq_no - v->first_seq_no;
 
+    mak_segment_found(v->parent, &v->mak, v->cur_seq_no, &c->mak_may_skip, &c->skipped_segments);
     if (!v->mak.begun && !c->is_live && skipped > 0 && v->fragment_timescale > 0)
         v->mak_before = av_rescale(v->n_timelines ?
                                    get_segment_start_time_based_on_timeline(v, v->cur_seq_no) -

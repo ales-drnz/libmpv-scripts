@@ -24,6 +24,8 @@
 //               *-nextseek and so is the first after a seek of the user
 //   *-nextlast  the next one is the last of the list: skipped with no stop,
 //               at its first refusal too
+//   *-rest      the last three: the third stops the reading with the error of a
+//               file, as it is the rest of the track and not a count rounded up
 //   *-apart     two with a good one between them: the second is skipped with no
 //               more requests for the first, which the seek back meets again
 //   *-apartseek a seek of the user there asks for the first again
@@ -31,9 +33,10 @@
 //   *-behind    the same two, and the reading starts between them: the first,
 //               behind what was read, is passed over at its first refusal
 //   *-last      the last of the list: skipped with no stop
-//   *-first     refused while the demuxer opens: the open fails
-//   *-firstskip the same, with mak_may_skip: the open skips it, *-firsttwo
-//               and fails on a second one
+//   *-first     refused while the demuxer opens: the open fails at once
+//   *-firstskip the same, with mak_may_skip: the open skips it with no wait,
+//               *-firsttwo and two of them; *-firstnone with none there the
+//               first one is asked for as any other, *-firstlate and can come
 //   *-init      the init section, refused twice, then served; *-initgone for
 //               good
 //   *-lost      an outage first, and the refusal once the server is back
@@ -63,9 +66,6 @@
 //               packet is where the list has it, and so after a seek
 //               (*-firstseek)
 //   hls-adts-cut  the rest of a segment lost to an error that is no network
-//   *-firstonce  mak_may_skip=2, of a client that asked for the first segment
-//               just before: skipped at its first refusal; hls-firstoncetwo the
-//               one after it is asked for as any other
 //   hls-eventlast  the last segment of an EVENT playlist, which may not be
 //               ready yet: a stop, not skipped
 //   hls-live    a live list: skipped at once
@@ -109,7 +109,6 @@ enum { HOLD = 1, MAY_SKIP = 2, RETRIES = 4, ABORT = 8,
        NO_END = 16,   // the test ends the reading, at the frames expected
        TIMES = 64,    // every packet, one read again too, has the time it has
                       // with nothing refused
-       SKIP_ONCE = 128,  // mak_may_skip=2
        NO_TAIL = 256 };  // the last second is not there
 
 static const struct mode {
@@ -131,14 +130,17 @@ static const struct mode {
     {"hls-nextread", "hls.m3u8", HOLD, "sr", 3, GONE, GONE, 1, 43, "seg2.ts", 5, 5},
     {"hls-nextseek", "hls.m3u8", HOLD, "sb", 3, GONE, GONE, 1, 43, "seg1.ts", 8, 5},
     {"hls-nextlast", "hls.m3u8", HOLD | NO_TAIL, "s", 1, GONE, AVERROR_EOF, 2, 129, "seg4.ts", 1, 2.5},
+    {"hls-rest", "hls.m3u8", HOLD, "ss", 3, 0, AVERROR_HTTP_NOT_FOUND, 2, 86, "seg4.ts", 1, 2.5},
     {"hls-apart", "hls.m3u8", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "seg1.ts", 4, 5},
     {"hls-apartseek", "hls.m3u8", HOLD, "sb", 3, GONE, GONE, 1, 87, "seg1.ts", 8, 7.5},
     {"hls-apartback", "hls.m3u8", HOLD, "sB", 2, GONE, GONE, 1, 60, "seg1.ts", 8, 5},
     {"hls-behind", "hls.m3u8", HOLD | MIDDLE, "s", 1, GONE, AVERROR_EOF, 1, 44, "seg1.ts", 1, 2.5},
     {"hls-last", "hls.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 1, 172, "seg4.ts", 4, 2.5},
-    {"hls-first", "hls.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "seg0.ts", 4, 2.5},
-    {"hls-firstskip", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 4, 2.5},
-    {"hls-firsttwo", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "seg1.ts", 4, 5},
+    {"hls-first", "hls.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "seg0.ts", 1, 0},
+    {"hls-firstskip", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 1, 0},
+    {"hls-firsttwo", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 2, 87, "seg1.ts", 1, 0},
+    {"hls-firstnone", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "seg0.ts", 4, 2.5},
+    {"hls-firstlate", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 0, 173, "seg0.ts", 2, 0.5},
     {"hls-400", "hls.m3u8", HOLD | RETRIES, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},
     {"hls-ahead", "hls.m3u8", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2},
     {"hls-403", "hls.m3u8", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "seg2.ts", 1, 0},
@@ -177,14 +179,17 @@ static const struct mode {
     {"dash-nextread", "d.mpd", HOLD, "sr", 3, GONE, GONE, 1, 43, "chunk3.m4s", 5, 5},
     {"dash-nextseek", "d.mpd", HOLD, "sb", 3, GONE, GONE, 1, 43, "chunk2.m4s", 8, 5},
     {"dash-nextlast", "d.mpd", HOLD | NO_TAIL, "s", 1, GONE, AVERROR_EOF, 2, 129, "chunk5.m4s", 1, 2.5},
+    {"dash-rest", "d.mpd", HOLD, "ss", 3, 0, AVERROR_HTTP_NOT_FOUND, 2, 86, "chunk5.m4s", 1, 2.5},
     {"dash-apart", "d.mpd", HOLD, "ss", 2, GONE, AVERROR_EOF, 2, 87, "chunk2.m4s", 4, 5},
     {"dash-apartseek", "d.mpd", HOLD, "sb", 3, GONE, GONE, 1, 87, "chunk2.m4s", 8, 7.5},
     {"dash-apartback", "d.mpd", HOLD, "sB", 2, GONE, GONE, 1, 60, "chunk2.m4s", 8, 5},
     {"dash-behind", "d.mpd", HOLD | MIDDLE, "s", 1, GONE, AVERROR_EOF, 1, 44, "chunk2.m4s", 1, 2.5},
     {"dash-last", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 1, 173, "chunk5.m4s", 4, 2.5},
-    {"dash-first", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 4, 2.5},
-    {"dash-firstskip", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 4, 2.5},
-    {"dash-firsttwo", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "chunk2.m4s", 4, 5},
+    {"dash-first", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 1, 0},
+    {"dash-firstskip", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 1, 0},
+    {"dash-firsttwo", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 2, 87, "chunk2.m4s", 1, 0},
+    {"dash-firstnone", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 4, 2.5},
+    {"dash-firstlate", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 0, 173, "chunk1.m4s", 2, 0.5},
     {"dash-403", "d.mpd", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "chunk3.m4s", 1, 0},
     {"dash-503", "d.mpd", HOLD, "", 1, AVERROR_HTTP_SERVER_ERROR, AVERROR_HTTP_SERVER_ERROR, 0, 86, "chunk3.m4s", 1, 0},
     {"dash-html", "d.mpd", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "chunk3.m4s", 1, 0},
@@ -202,28 +207,25 @@ static const struct mode {
     {"dash-listhtml", "dyn.mpd", HOLD | NO_END, "u", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_EOF, 0, 170, "dyn.mpd", 7, 0},
     {"dash-liveinit", "dyn.mpd", HOLD, "", 0, 0, AVERROR_HTTP_NOT_FOUND, -1, 0, "init.m4s", 4, 2.5},
     {"dash-listlabel", "dyn.mpd", HOLD | NO_END, "", 0, 0, AVERROR_EOF, 0, 170, "dyn.mpd", 5, 0},
-    {"hls-firstapart", "hls.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "seg0.ts", 4, 5},
-    {"hls-firstseek", "hls.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "seg0.ts", 4, 2.5},
-    {"hls-fmp4-firstapart", "f.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "f0.m4s", 4, 5},
-    {"hls-fmp4-firstseek", "f.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "f0.m4s", 4, 2.5},
-    {"hls-adts-firstapart", "r.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "r0.aac", 4, 5},
-    {"hls-adts-firstseek", "r.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "r0.aac", 4, 2.5},
+    {"hls-firstapart", "hls.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "seg0.ts", 1, 2.5},
+    {"hls-firstseek", "hls.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "seg0.ts", 1, 0},
+    {"hls-fmp4-firstapart", "f.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "f0.m4s", 1, 2.5},
+    {"hls-fmp4-firstseek", "f.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "f0.m4s", 1, 0},
+    {"hls-adts-firstapart", "r.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "r0.aac", 1, 2.5},
+    {"hls-adts-firstseek", "r.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "r0.aac", 1, 0},
     {"hls-adts-apart", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r1.aac", 4, 5},
     {"hls-adts-next", "r.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "r2.aac", 1, 2.5},
-    {"hls-mp3-firstapart", "m.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 76, "m0.mp3", 4, 5},
-    {"hls-mp3-firstseek", "m.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 73, "m0.mp3", 4, 2.5},
+    {"hls-mp3-firstapart", "m.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 76, "m0.mp3", 1, 2.5},
+    {"hls-mp3-firstseek", "m.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 73, "m0.mp3", 1, 0},
     {"hls-mp3-apart", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m1.mp3", 4, 5},
     {"hls-mp3-next", "m.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 76, "m2.mp3", 1, 2.5},
-    {"hls-id3-firstapart", "i.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "i0.aac", 4, 5},
-    {"hls-id3-firstseek", "i.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "i0.aac", 4, 2.5},
+    {"hls-id3-firstapart", "i.m3u8", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "i0.aac", 1, 2.5},
+    {"hls-id3-firstseek", "i.m3u8", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 82, "i0.aac", 1, 0},
     {"hls-id3-apart", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i1.aac", 4, 5},
     {"hls-id3-next", "i.m3u8", HOLD | TIMES, "ss", 2, GONE, AVERROR_EOF, 2, 87, "i2.aac", 1, 2.5},
-    {"dash-firstapart", "d.mpd", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "chunk1.m4s", 4, 5},
-    {"dash-firstseek", "d.mpd", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "chunk1.m4s", 4, 2.5},
+    {"dash-firstapart", "d.mpd", HOLD | MAY_SKIP | TIMES, "s", 1, GONE, AVERROR_EOF, 2, 87, "chunk1.m4s", 1, 2.5},
+    {"dash-firstseek", "d.mpd", HOLD | MAY_SKIP | MIDDLE | TIMES, "", 0, 0, AVERROR_EOF, 1, 87, "chunk1.m4s", 1, 0},
     {"hls-adts-cut", "r.m3u8", HOLD | TIMES, "", 0, 0, AVERROR_EOF, 1, 152, "r1.aac", 1, 0},
-    {"hls-firstonce", "hls.m3u8", HOLD | SKIP_ONCE | TIMES, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 1, 0},
-    {"hls-firstoncetwo", "hls.m3u8", HOLD | SKIP_ONCE, "", 0, 0, GONE, -1, 0, "seg1.ts", 4, 2.5},
-    {"dash-firstonce", "d.mpd", HOLD | SKIP_ONCE | TIMES, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 1, 0},
     {0},
 };
 
@@ -351,8 +353,8 @@ static int demux(const struct mode *m, int *packets, int *stops, int64_t *skippe
     snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, m->url);
     if (m->flags & HOLD)
         av_dict_set(&opts, "mak_network_hold", "1", 0);
-    if (m->flags & (MAY_SKIP | SKIP_ONCE))
-        av_dict_set(&opts, "mak_may_skip", m->flags & SKIP_ONCE ? "2" : "1", 0);
+    if (m->flags & MAY_SKIP)
+        av_dict_set(&opts, "mak_may_skip", "1", 0);
     if (m->flags & RETRIES)
         av_dict_set(&opts, "seg_max_retry", "4", 0);
     if (m->flags & ABORT) {

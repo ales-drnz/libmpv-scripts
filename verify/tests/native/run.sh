@@ -304,6 +304,8 @@ CASES=(
   "lib source_gone_test readerror 2000000::deny=404:seg[23].ts next"
   "lib source_gone_test readerror 2000000::deny=404:chunk[23].m4s nextdash"
   "lib source_gone_test readerror 2000000::deny=404:seg[13].ts near"
+  "lib source_gone_test readerror 2000000::deny=404:seg1.ts soon"
+  "lib source_gone_test readerror 2000000::deny=404:chunk2.m4s soondash"
   "lib source_gone_test readerror 2000000::deny=404:seg3.ts samples"
   "lib source_gone_test readerror 2000000::deny=404:adts3.aac samplesadts"
   "lib source_gone_test readerror 2000000::deny=404:mp32.mp3 samplesmp3"
@@ -368,7 +370,7 @@ fi
 PATCHED=(
   # A refused segment or list: patch_ffmpeg_segment_skips.py and
   # patch_ffmpeg_open_errors.py.
-  "source_gone_test once oncedash skip skipdash next nextdash near samples samplesdash samplesadts samplesmp3 samplesfirst samplesfirstdash samplesfirstadts samplesfirstmp3 jump start startdash first firstdash firstadts firstmp3 newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
+  "source_gone_test once oncedash skip skipdash next nextdash near soon soondash samples samplesdash samplesadts samplesmp3 samplesfirst samplesfirstdash samplesfirstadts samplesfirstmp3 jump start startdash first firstdash firstadts firstmp3 newurl newurldash dead deaddash back backdash seek seekdash stop stopdash quit quitdash off offdash growing growingdash growing503 growingpage growingpagedash liveinit login loginurl file410 +manifest +manifestdash +list +backfile"
   "analysis_gone_test gone gonedash goneadts gonemp3 late latedash off offdash offadts offmp3 gap gapadts first firstdash firstadts firstmp3 back backdash blocked blockeddash paused pauseddash file file403 file503 +filedown +filepause +fileplay +oncepause next +oncenext"
   # An EVENT playlist that a server still adds to says so: mak_growing.
   "source_live_test event"

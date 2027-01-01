@@ -15,6 +15,7 @@
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/time.h"
+#include "avformat.h"
 #include "avio_internal.h"
 #include "url.h"
 
@@ -40,6 +41,10 @@ typedef struct MAKSegments {
     /* The number of the segment that stopped the reading, and of the furthest
      * one that did, up to which a seek that reads on finds what was read. */
     int64_t stopped, reached;
+    /* Before any opened, the first refused, and how many were tried after it;
+     * -1 once those are refused too (mak_segment_search()). */
+    int64_t first;
+    int tried;
     /* The last one skipped; bit n of skips is the segment n before that one. */
     int64_t skipped;
     uint64_t skips;
@@ -149,9 +154,24 @@ static int mak_segment_hold(MAKSegments *m, int fixed, int64_t seq, int *err, in
     return 1;
 }
 
-/* Waits ms milliseconds; 0 when the caller interrupts it. Not
+/* Whether the client is about to have nothing left to play of what it took,
+ * which it tells in milliseconds (control_message_cb of demux_lavf.c of mpv,
+ * patch_network_hold.py). Not when it does not tell. */
+#define MAK_MESSAGE_LEFT MKTAG('m', 'k', 'l', 'f')
+static int mak_plays_out(AVFormatContext *s)
+{
+    enum { LEFT_MS = 500 };
+    int64_t left = INT64_MAX;
+
+    return s->control_message_cb &&
+           s->control_message_cb(s, MAK_MESSAGE_LEFT, &left, sizeof(left)) >= 0 &&
+           left < LEFT_MS;
+}
+
+/* Waits ms milliseconds: 1 then, -1 when the caller interrupts it, 0 when s,
+ * which can be NULL, has no time left for it (mak_plays_out()). Not
  * ff_network_sleep_interruptible(): the web build has no network.c. */
-static int mak_segment_wait(int ms, AVIOInterruptCB *cb)
+static int mak_segment_wait(AVFormatContext *s, int ms, AVIOInterruptCB *cb)
 {
     int64_t end = av_gettime_relative() + ms * INT64_C(1000);
 
@@ -159,22 +179,27 @@ static int mak_segment_wait(int ms, AVIOInterruptCB *cb)
         int64_t left = end - av_gettime_relative();
         if (left <= 0)
             return 1;
+        if (s && mak_plays_out(s))
+            return 0;
         av_usleep(FFMIN(left, 50000));
     }
-    return 0;
+    return -1;
 }
 
 /* What a server refuses it may be about to have: it is asked for four times in
- * all, over 2.5 s, counted in *asked. Returns 1 to ask again, 0 when that is
- * done, -1 when the caller interrupts the wait. */
-static int mak_ask_again(int *asked, AVIOInterruptCB *cb)
+ * all, over 2.5 s, counted in *asked; with s only while that makes no silence.
+ * Returns 1 to ask again, 0 when that is done, -1 when the caller interrupts
+ * the wait. */
+static int mak_ask_again(AVFormatContext *s, int *asked, AVIOInterruptCB *cb)
 {
     static const int wait_ms[] = { 500, 1000, 1000 };
+    int again = 0;
 
     if (*asked < FF_ARRAY_ELEMS(wait_ms))
-        return mak_segment_wait(wait_ms[(*asked)++], cb) ? 1 : -1;
-    *asked = 0;
-    return 0;
+        again = mak_segment_wait(s, wait_ms[(*asked)++], cb);
+    if (!again)
+        *asked = 0;
+    return again;
 }
 
 /* What the segments cannot do without failed to open with *err, asked for
@@ -190,7 +215,7 @@ static int mak_needed_failed(void *log, const char *what, MAKSegments *m, int *a
         mak_segment_hold(m, 0, 0, err, 1);
         return 0;
     }
-    if ((again = mak_ask_again(asked, cb)) > 0)
+    if ((again = mak_ask_again(NULL, asked, cb)) > 0)
         return 1;
     if (again < 0) {
         *err = AVERROR_EXIT;
@@ -233,20 +258,59 @@ static int mak_segment_follows(const MAKSegments *m, int64_t seq)
     return m->begun && seq > m->reached && mak_segment_skips(m, seq - 1);
 }
 
+/* With nothing read yet segment *seq is refused. The client opens the file again
+ * with may_skip: that open looks for the first one that is there, up to five
+ * further on, as a server that is still making the track has none of them.
+ * Without, this open fails at once. Returns 1 for the next one, 0 when there is
+ * none, with *seq the first refused again. more: the list has another one. */
+static int mak_segment_search(MAKSegments *m, int more, int64_t *seq)
+{
+    enum { HOLES = 5 };
+
+    if (!m->tried)
+        m->first = *seq;
+    if (more && m->tried >= 0 && m->tried < HOLES) {
+        m->tried++;
+        (*seq)++;
+        return 1;
+    }
+    *seq = m->first;
+    m->tried = -1;
+    return 0;
+}
+
+/* Segment seq opened, the first one: those that were not there are skipped. */
+static void mak_segment_found(void *log, MAKSegments *m, int64_t seq, int *may_skip,
+                              int64_t *skipped)
+{
+    if (m->begun || m->tried <= 0)
+        return;
+    *may_skip = 0;
+    av_log(log, AV_LOG_WARNING, "The first %d segments refused, skipping\n", m->tried);
+    *skipped += m->tried;
+    for (int64_t n = m->first; n < seq; n++)
+        mak_segment_add(m, n);
+}
+
 /* A segment of a list that is not live, or its init section, failed to open
- * with *err. A refused one is asked for again (mak_ask_again()), unless it
- * follows one just skipped (mak_segment_follows()); then the source is gone,
+ * with *err. A refused one is asked for again (mak_ask_again()), once the
+ * file is open only while something is left to play, unless it follows one
+ * just skipped (mak_segment_follows()); then the source is gone,
  * and the reading stops there. It goes on past the segment only when that is
  * the last of several (last): the count of a manifest is often rounded up; or
- * when the client let this open skip one (*may_skip). With 2 it asked for the
- * first one just before, and that is skipped at the first refusal. Behind
- * what was read nothing is lost: it goes on at the first too.
+ * when the client let this seek skip one (*may_skip). After two skipped the
+ * last one is the rest of the track, lost with them: there is nothing to skip
+ * to, and the error is the one of a file that is gone. Behind what was read
+ * nothing is lost: it goes on at the first refusal. Before anything was read
+ * mak_segment_search() has the word (more), but for an init section (more is
+ * -1), which all of them need.
  * Returns 1 to open the segment *seq (the same or the next one), -1 to end
  * with *err, 0 when it was not refused. */
-static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_skip,
+static int mak_segment_refused(AVFormatContext *s, MAKSegments *m, int last, int more, int *may_skip,
                                int64_t *seq, int64_t *skipped, int *err, AVIOInterruptCB *cb)
 {
-    int again;
+    int opens = !m->begun;
+    int again, rest = last && mak_segment_skips(m, *seq - 1) && mak_segment_skips(m, *seq - 2);
 
     if (mak_segment_class(*err, 1) != MAK_SEGMENT_REFUSED)
         return 0;
@@ -255,25 +319,27 @@ static int mak_segment_refused(void *log, MAKSegments *m, int last, int *may_ski
         mak_segment_add(m, (*seq)++);
         return 1;
     }
-    if ((*may_skip < 2 || m->begun) && !mak_segment_follows(m, *seq) &&
-        (again = mak_ask_again(&m->asked, cb))) {
+    if (opens && more >= 0 && *may_skip && mak_segment_search(m, more, seq))
+        return 1;
+    if ((!opens || more < 0 || *may_skip) && !mak_segment_follows(m, *seq) &&
+        (again = mak_ask_again(m->begun ? s : NULL, &m->asked, cb))) {
         if (again < 0)
             *err = AVERROR_EXIT;
         return again;
     }
-    if (last || *may_skip) {
+    if (!opens && !rest && (last || *may_skip)) {
         if (!last)
             *may_skip = 0;
-        av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, skipping: %s\n",
+        av_log(s, AV_LOG_WARNING, "Segment %"PRId64" refused, skipping: %s\n",
                *seq, av_err2str(*err));
         mak_segment_add(m, (*seq)++);
         (*skipped)++;
         return 1;
     }
-    av_log(log, AV_LOG_WARNING, "Segment %"PRId64" refused, the source is gone: %s\n",
+    av_log(s, AV_LOG_WARNING, "Segment %"PRId64" refused, the source is gone: %s\n",
            *seq, av_err2str(*err));
     m->stopped = *seq;
-    m->error   = *err = AVERROR_MAK_SOURCE_GONE;
+    m->error   = *err = rest ? AVERROR_HTTP_NOT_FOUND : AVERROR_MAK_SOURCE_GONE;
     m->told    = 0;
     return -1;
 }

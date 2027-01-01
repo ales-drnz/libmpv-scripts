@@ -59,16 +59,17 @@ static int mak_hold(struct playlist *v, HLSContext *c, int *err, int open)
            mak_segment_hold(&v->mak, !mak_live(v) && !mak_last(v), v->cur_seq_no, err, open);
 }
 
-static int mak_refused(struct playlist *v, HLSContext *c, int *err)
+static int mak_refused(struct playlist *v, HLSContext *c, int init, int *err)
 {
+    int more = v->cur_seq_no < v->start_seq_no + v->n_segments - 1;
     int64_t seq = v->cur_seq_no;
     int ret;
 
     if (!c->mak_network_hold || mak_live(v))
         return 0;
-    ret = mak_segment_refused(v->parent, &v->mak, mak_last(v), &c->mak_may_skip,
-                              &v->cur_seq_no, &c->skipped_segments, err,
-                              c->interrupt_callback);
+    ret = mak_segment_refused(v->parent, &v->mak, mak_last(v), init ? -1 : more,
+                              &c->mak_may_skip, &v->cur_seq_no, &c->skipped_segments,
+                              err, c->interrupt_callback);
     mak_pass(v, seq);
     return ret;
 }
@@ -77,7 +78,7 @@ static int mak_refused(struct playlist *v, HLSContext *c, int *err)
 static int mak_init_refused(struct playlist *v, HLSContext *c, int *err)
 {
     if (!c->mak_network_hold || !mak_live(v))
-        return mak_refused(v, c, err);
+        return mak_refused(v, c, 1, err);
     return mak_needed_failed(v->parent, "init section", &v->mak, &v->mak.asked, err,
                              c->interrupt_callback);
 }
@@ -130,8 +131,9 @@ static void mak_ahead_failed(struct playlist *v, HLSContext *c, int err)
 
 /* MAK_SEGMENT_SKIPS_V5: a segment opened. The time of the file starts where
  * the list does, before the first one that is read. */
-static void mak_opened(struct playlist *v)
+static void mak_opened(struct playlist *v, HLSContext *c)
 {
+    mak_segment_found(v->parent, &v->mak, v->cur_seq_no, &c->mak_may_skip, &c->skipped_segments);
     if (!v->mak.begun) {
         v->mak_passed = 0;
         if (!mak_live(v))

@@ -85,7 +85,10 @@ the option off.
     the other 4xx that say nothing else) is asked for four times in all, over
     2.5 s: a server that converts the track may be about to have it. V4
     skipped it at once, and a session that had ended on the server lost the
-    whole rest of the track, segment after segment. Still refused, the
+    whole rest of the track, segment after segment. Once a segment was read it
+    asks only while the client has half a second left to play, when that
+    tells (control_message_cb): what a track lacks for good makes no silence.
+    Still refused, the
     reading ends before it with AVERROR_MAK_SOURCE_GONE. A seek asks again;
     with the option mak_may_skip set, it is skipped and counted. A seek with
     mak_read_on, which reads on from where the reading stopped, passes over
@@ -93,11 +96,17 @@ the option off.
     place it reached at the first refusal; any other asks for all. The segment
     after one that the caller skipped is asked for once: refused too, the
     reading ends at once, and the caller may open the source again where the
-    first one was missing. A read on with no skip asks four times there. Set
-    for the open, mak_may_skip skips one segment refused there; set to 2, the
-    first one at its first refusal, for a caller that asked for it just before.
+    first one was missing. A read on with no skip asks four times there. A
+    first segment refused fails the open at once. With mak_may_skip the open
+    looks for the first one that is there, up to five further on, and skips
+    those before it: a track without its beginning starts with no wait. With
+    none there it asks for the first one again, as above, since the server may
+    still be making the track. So it does for an init section in any open.
     The last of several in a finished list is skipped with no question: the
-    count of a manifest is often rounded up. A live list goes on past it, as before.
+    count of a manifest is often rounded up. After two that the caller skipped
+    it is the rest of the track: the reading ends with AVERROR_HTTP_NOT_FOUND,
+    the error of a file, as there is nothing to skip to. A live list goes on
+    past it, as before.
   - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
     end) the reading ends at the first one, whatever seg_max_retry says, and
     a request refused on a connection kept open is not sent again on a new
@@ -173,8 +182,8 @@ OPTION = (
     '    /* ' + MARKER + ' */\n'
     '    {"mak_network_hold", "Hand on the error of what the network lost instead of skipping it",\n'
     '        OFFSET(mak_network_hold), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
-    '    {"mak_may_skip", "Skip one refused segment: at the open (2: the first one at once), or the one a seek goes back to",\n'
-    '        OFFSET(mak_may_skip), AV_OPT_TYPE_INT, {.i64 = 0}, 0, 2, FLAGS},\n'
+    '    {"mak_may_skip", "Skip refused segments: at the open the first ones, or the one a seek goes back to",\n'
+    '        OFFSET(mak_may_skip), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
     '    {"mak_read_on", "A seek reads on from where the reading stopped: what was skipped stays so",\n'
     '        OFFSET(mak_read_on), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, FLAGS},\n'
     '    {"skipped_segments", "Segments lost to an error, in whole or in part (exported)",\n'
@@ -436,7 +445,7 @@ HLS_RETRIES = '            if (segment_retries >= c->seg_max_retry) {\n'
 HLS_RETRIES_NEW = (
     '            /* ' + MARKER + ': seg_max_retry is for a request that no\n'
     '             * server answered. */\n'
-    '            int again = mak_refused(v, c, &ret);\n'
+    '            int again = mak_refused(v, c, 0, &ret);\n'
     '            if (again < 0)\n'
     '                return ret;\n'
     '            if (again > 0)\n'
@@ -468,7 +477,7 @@ HLS_OPENED = (
 )
 
 HLS_OPENED_NEW = HLS_OPENED + (
-    '        mak_opened(v); /* ' + MARKER + ' */\n'
+    '        mak_opened(v, c); /* ' + MARKER + ' */\n'
 )
 
 # The next segment, asked for while the one before it is read: upstream asks
@@ -784,7 +793,7 @@ DASH_SKIP_WARNING = (
 
 # Before the count of the fragment, in both forms below.
 DASH_HOLD_OPEN = (
-    '            int again = mak_refused(v, c, &ret); /* ' + MARKER + ' */\n'
+    '            int again = mak_refused(v, c, 0, &ret); /* ' + MARKER + ' */\n'
     '            if (again > 0)\n'
     '                goto restart;\n'
     '            if (again < 0)\n'

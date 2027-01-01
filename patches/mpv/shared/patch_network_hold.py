@@ -115,10 +115,12 @@ is refused now is no missing file:
     there. It works with nothing read yet too, as in a file opened at that
     place. It is refused in any other state, for a file without segments, and
     when the list is what was refused.
+  - The HLS and DASH demuxers ask how much is left to play (mak_demux_left(),
+    through control_message_cb), and stop to ask the server again for a segment
+    it refuses before that makes a silence.
   - A file that could not open for a refused segment is opened once more after
     the on_load_fail hook, also when the hook left the URL alone, and that
-    open may skip one segment: one of another URL is asked for as often as the
-    first, and the same URL skips it at its first refusal. Refused again, it
+    open may skip the first segments, up to five. With none of them there it
     fails as the content.
   - An HLS or DASH list whose requests fail is not tried as another format: a
     server that refused the segments had their URLs taken for a playlist of
@@ -154,7 +156,8 @@ Files patched
                                   the open after on_load_fail
     demux/demux.h, demux.c        the wait on a read error and its
                                   cause, mak_demux_read_retry(),
-                                  mak_demux_set_network_hold()
+                                  mak_demux_set_network_hold(),
+                                  mak_demux_left()
     demux/demux_lavf.c            mak_network_hold, mak_may_skip and
                                   mak_read_on of HLS and DASH
 
@@ -194,8 +197,8 @@ CORE_OPEN = '    int open_url_flags;\n'
 CORE_OPEN_NEW = CORE_OPEN + (
     '    // ' + MARKER + ': network-hold for the demuxer being opened.\n'
     '    bool mak_open_hold;\n'
-    '    // Set for the one open that may skip a refused segment (demux.h).\n'
-    '    int mak_open_may_skip;\n'
+    '    // Set for the one open that may skip refused segments (demux.h).\n'
+    '    bool mak_open_may_skip;\n'
 )
 
 CORE_PROTO = 'void mp_wait_events(struct MPContext *mpctx);\n'
@@ -222,6 +225,7 @@ DEMUX_PROTO_NEW = DEMUX_PROTO + (
     'void mak_demux_set_network_hold(struct demuxer *demuxer, bool hold);\n'
     '// Whether the demuxer is that of the player, and it is not paused.\n'
     'void mak_demux_set_attended(struct demuxer *demuxer, bool attended);\n'
+    'double mak_demux_left(struct demuxer *demuxer);\n'
 )
 
 READER_FIELD = (
@@ -542,10 +546,8 @@ PARAMS_HOLD = '    bool allow_playlist_create;\n'
 
 PARAMS_HOLD_NEW = PARAMS_HOLD + (
     '    // ' + MARKER + ': network-hold during the open; whether it may skip\n'
-    '    // one segment that the server refuses (HLS, DASH), 2 for the first one\n'
-    '    // at its first refusal: the open before this one asked for it.\n'
-    '    bool mak_hold;\n'
-    '    int mak_may_skip;\n'
+    '    // the first segments that the server refuses (HLS, DASH).\n'
+    '    bool mak_hold, mak_may_skip;\n'
 )
 
 DEMUXER_FIELD = '    int mak_read_err;\n} demuxer_t;\n'
@@ -554,12 +556,11 @@ DEMUXER_FIELD_NEW = (
     '    int mak_read_err;\n'
     '    // ' + MARKER + ': network-hold, set by demux.c before each read and\n'
     '    // seek. mak_nested: the demuxer reads from the network by itself, not\n'
-    '    // through its stream (HLS, DASH, RTSP). mak_may_skip: the open, or\n'
-    '    // the seek, may skip one refused segment (demuxer_params). mak_read_on:\n'
+    '    // through its stream (HLS, DASH, RTSP). mak_may_skip: the open may\n'
+    '    // skip the first segments refused, the seek one (demuxer_params). mak_read_on:\n'
     '    // the seek goes on from the end of what was read, the segments skipped\n'
     '    // stay so.\n'
-    '    bool mak_hold, mak_nested, mak_read_on;\n'
-    '    int mak_may_skip;\n'
+    '    bool mak_hold, mak_nested, mak_read_on, mak_may_skip;\n'
     '    // mak_growing: an HLS playlist the server goes on adding to, whose\n'
     '    // duration is that of what was in it at the open.\n'
     '    bool mak_growing;\n'
@@ -592,6 +593,20 @@ LAVF_OPEN_FUNC_NEW = (
     '                   AV_OPT_SEARCH_CHILDREN);\n'
     '}\n'
     '\n'
+    '// What they ask: how much is left to play, in milliseconds. They ask the\n'
+    '// server again for a segment it refused only while that leaves time.\n'
+    'static int mak_control_message(struct AVFormatContext *s, int type, void *data,\n'
+    '                               size_t size)\n'
+    '{\n'
+    '    if (type != MKTAG(\'m\', \'k\', \'l\', \'f\') || size != sizeof(int64_t))\n'
+    '        return AVERROR(ENOSYS);\n'
+    '    double left = mak_demux_left(s->opaque);\n'
+    '    if (left < 0)\n'
+    '        return AVERROR(EAGAIN);\n'
+    '    *(int64_t *)data = left * 1000;\n'
+    '    return 0;\n'
+    '}\n'
+    '\n'
     '// Whether they may skip a segment the server refuses, from here on.\n'
     'static void mak_set_may_skip(struct demuxer *demuxer, bool may_skip)\n'
     '{\n'
@@ -616,6 +631,12 @@ LAVF_OPTS_NEW = (
     '    }\n'
     '\n'
     + LAVF_OPTS
+)
+
+LAVF_OPAQUE = '    avfc->opaque = demuxer;\n'
+
+LAVF_OPAQUE_NEW = LAVF_OPAQUE + (
+    '    avfc->control_message_cb = mak_control_message; // ' + MARKER + '\n'
 )
 
 LAVF_OPENED = '    for (int i = 0; i < avfc->nb_chapters; i++) {\n'
@@ -820,8 +841,7 @@ OPEN_CAUSE_NEW = OPEN_CAUSE + (
 
 # A server that refuses a segment while the file opens leaves nothing to hold.
 # The hook gives the client its chance of another URL; the one open after it,
-# of the same URL if nobody changed it, may do without one segment. That URL
-# refused it four times just now, and is not asked as often again.
+# of the same URL if nobody changed it, may do without the first segments.
 LOAD_FAIL = (
     '        process_hooks(mpctx, "on_load_fail");\n'
     '        if (strcmp(mpctx->stream_open_filename, mpctx->filename) != 0 &&\n'
@@ -834,18 +854,16 @@ LOAD_FAIL = (
 
 LOAD_FAIL_NEW = (
     '        // ' + MARKER + ': a segment was refused, not the file. Opened once\n'
-    '        // more in any case, and that open may skip one.\n'
+    '        // more in any case, and that open may skip the first ones.\n'
     '        bool mak_gone = mpctx->mak_open_error == AVERROR_MAK_SOURCE_GONE;\n'
-    '        const char *mak_url = mpctx->stream_open_filename; // kept when it is set\n'
     '        process_hooks(mpctx, "on_load_fail");\n'
     '        if ((mak_gone || strcmp(mpctx->stream_open_filename, mpctx->filename) != 0) &&\n'
     '            !mpctx->stop_play)\n'
     '        {\n'
     '            mpctx->error_playing = MPV_ERROR_LOADING_FAILED;\n'
-    '            mpctx->mak_open_may_skip = !mak_gone ? 0 :\n'
-    '                strcmp(mpctx->stream_open_filename, mak_url) ? 1 : 2;\n'
+    '            mpctx->mak_open_may_skip = mak_gone;\n'
     '            open_demux_reentrant(mpctx);\n'
-    '            mpctx->mak_open_may_skip = 0;\n'
+    '            mpctx->mak_open_may_skip = false;\n'
     '        }\n'
 )
 
@@ -980,6 +998,7 @@ def apply(p):
         ('lavf_priv_t', LAVF_PRIV, LAVF_PRIV_NEW),
         ('demux_open_lavf', LAVF_OPEN_FUNC, LAVF_OPEN_FUNC_NEW),
         ('demux_open_lavf options', LAVF_OPTS, LAVF_OPTS_NEW),
+        ('demux_open_lavf opaque', LAVF_OPAQUE, LAVF_OPAQUE_NEW),
         ('demux_lavf_read_packet', LAVF_READ, LAVF_READ_NEW),
         ('demux_lavf_read_packet tries', LAVF_TRIES, LAVF_TRIES_NEW),
         ('demux_seek_lavf', LAVF_SEEK, LAVF_SEEK_NEW),
