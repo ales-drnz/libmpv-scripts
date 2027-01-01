@@ -16,6 +16,9 @@
 //   tail     as quick, and the stream lasts the 120 s of its audio: a large
 //            tag at the end is not more audio.
 //   length   as same, and the 120 s of tail.
+//   last     as same, and close to the end the seek starts at the frame of
+//            the target, or at the one before it for the last frame, which
+//            may be shorter and so does not tell its own time.
 //   same     whatever it reads: what a seek must not trust.
 //   place    a file damaged in the middle: after the damage a packet has the
 //            timestamp of its place in the track, not of its count.
@@ -37,6 +40,7 @@
 #define QUICK_KIB 160
 #define SECONDS 120 // of seek_fixtures.py
 #define AFTER 8   // packets compared after a seek
+#define TAIL 16   // frames at the end that get a seek each
 
 struct source { FILE *f; int64_t size, bytes; };
 struct packet { int64_t pts, pos; uint32_t sum; };
@@ -141,7 +145,7 @@ int main(int argc, char **argv)
         return 2;
     const char *mode = argv[1];
     int tail = !strcmp(mode, "tail");
-    int quick = tail || !strcmp(mode, "quick"), place = !strcmp(mode, "place");
+    int quick = tail || !strcmp(mode, "quick"), place = !strcmp(mode, "place"), exact = !strcmp(mode, "last");
     av_log_set_level(AV_LOG_QUIET);
     if (!strcmp(mode, "list"))
         return seek_list(argv[2]);
@@ -176,9 +180,14 @@ int main(int argc, char **argv)
     close_input(&src, fmt);
 
     int64_t most = 0;
-    for (int i = 0; i < 60; i++) {
-        // From the first frame to the last one, never on a boundary only.
+    for (int i = 0; i < 60 + TAIL; i++) {
+        // From the first frame to the last one, never on a boundary only, and
+        // then the middle of each of the last ones: a parser that looks ahead
+        // has less to go by there.
         double target = i ? last * i / 60 + 0.0071 * (i % 5) : 0;
+        int64_t early = exact && i >= 60 ? (i == 59 + TAIL ? 2 : 1) * frame : INT64_MAX;
+        if (i >= 60)
+            target = last + (i - 60 - TAIL + 1.5) * frame * av_q2d(tb);
         int64_t ts = (int64_t)(target / av_q2d(tb));
         fmt = open_input(&src, argv[2]);
         if (!fmt)
@@ -205,7 +214,7 @@ int main(int argc, char **argv)
                 break;
             }
             double before = (ts - p.pts) * av_q2d(tb);
-            if (!n && (before < 0 || (quick && before > 15.1))) {
+            if (!n && (before < 0 || (quick && before > 15.1) || ts - p.pts >= early)) {
                 printf("FAIL %.3f s: starts %.3f s before\n", target, before);
                 fails++;
             }

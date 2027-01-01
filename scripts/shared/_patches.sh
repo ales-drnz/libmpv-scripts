@@ -74,6 +74,10 @@ apply_ffmpeg_patches() {
   # crashed two players. Defect fix, not user-gated.
   python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_dash_threads.py" "$ffmpeg_dir"
 
+  # A seek close to the end of a FLAC without a seek table no longer fails,
+  # which ended the file. Defect fix, not user-gated.
+  python3 "$LIBMPV_SCRIPTS_ROOT/patches/ffmpeg/patch_ffmpeg_flac_tail.py" "$ffmpeg_dir"
+
   # libsmb2 patch (toggleable): copies libavformat/libsmb2.c and edits
   # configure, Makefile and protocols.c. Idempotent, and every platform
   # extracts a fresh FFmpeg tree, so it runs on every build. When the user

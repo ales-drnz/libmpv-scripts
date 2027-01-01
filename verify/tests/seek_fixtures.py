@@ -88,6 +88,8 @@ def flac_files():
     out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'packet=pts,pos', '-of', 'csv=p=0',
                           str(D / 'no_table.flac')], check=True, capture_output=True, text=True).stdout
     frames = [tuple(int(v) for v in line.split(',')[:2]) for line in out.split()]
+    # One frame fewer: what the parser skips at the end falls elsewhere.
+    put('no_table_odd.flac', flac[:frames[-1][1]])
     first = frames[0][1]
     # A point every 10 s or so, as the flac command writes them.
     points = [(ts, pos - first) for ts, pos in frames[::108]]
