@@ -76,6 +76,7 @@ SYSTEMS = ('tvos', 'tizen-emulator', 'webos-headless', 'ohos-emulator')
 # line the log marks as an error counts, and never beside a test.
 MACHINE = {
     'redroid': (1, r'Android did not stay up in three starts'),
+    'carplay': (1, r'the simulator of CarPlay did not open'),
     'download': (2, r'did not download in three tries'),
     'apt': (2, r'apt-get \w+ failed three times'),
     'runner': (2, r'The runner has received a shutdown signal|The hosted runner lost communication'),
