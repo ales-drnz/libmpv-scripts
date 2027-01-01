@@ -39,6 +39,7 @@
 //   hlsnear   the same within the first second, and back to the start: what
 //             there is of it is still the start of the track, once the player
 //             asked for the rest of that segment
+//   hlsover   the same a little past the first second
 //   hlsrestart
 //             the same in the middle of a segment, and back to the start: the
 //             server encodes that segment again, from another start. No
@@ -391,7 +392,8 @@ int main(int argc, char **argv)
         {"hlsaac", "hlsaac.m3u8", "hlsaac"}, {"hlsmp3", "hlsmp3.m3u8", "hlsmp3"},
         {"hlsfmp4", "hlsfmp4.m3u8", "hlsfmp4"}, {"hlsflac", "hlsflac.m3u8", "hlsflac"},
         {"dashaac", "dashaac.mpd", "dashaac"}, {"dashopus", "dashopus.mpd", "dashopus"},
-        {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsnear", "hlsaac.m3u8", "hlsaac"},
+        {"hlsaway", "hlsaac.m3u8", "hlsaac"}, {"hlsnear", "hlsflac.m3u8", "hlsflac"},
+        {"hlsover", "hlsflac.m3u8", "hlsflac"},
         {"hlsrestart", "hlsaac.m3u8", "hlsaac"},
         {"hlsjump", "hlsjump.m3u8", "hlsaac"}, {"hlspage", "hlsaac.m3u8", "hlsaac"},
         {"hlsevent", "hlsevent.m3u8", "hlsaac"}, {"nexthlsevent", "hlsevent.m3u8", "hlsaac"},
@@ -413,6 +415,7 @@ int main(int argc, char **argv)
         name = files[i][2];
         whole = strncmp(mode, "measure", 7) && strcmp(mode, "backaac") &&
                 strcmp(mode, "hlsaway") && strcmp(mode, "hlsnear") &&
+                strcmp(mode, "hlsover") &&
                 strcmp(mode, "hlsrestart") &&
                 strcmp(mode, "hlsjump") && strcmp(mode, "hlspage") &&
                 strcmp(mode, "hlsevent") && strcmp(mode, "hint") &&
@@ -555,17 +558,28 @@ int main(int argc, char **argv)
         an_wait_event(h, MPV_EVENT_PLAYBACK_RESTART, 10);
         mt_check(read_on(&t, 0, 20000) == 20000 && !t.bad, "its start still (%s)", t.status);
         mt_check(logged("GET /hlsaac0.ts") == 1, "which the player had: not asked again");
-    } else if (!strcmp(mode, "hlsnear")) {
-        int64_t n = read_on(&t, 0, 15000);
+    } else if (!strcmp(mode, "hlsnear") || !strcmp(mode, "hlsover")) {
+        int over = !strcmp(mode, "hlsover"), seeking = 0;
+        int64_t n = read_on(&t, 0, 10000), had = -1;
+        // All that the server sends until the player left.
+        mt_wait_until(20, logged("WAIT at"), usleep(20000));
+        for (struct reply g; (g = t_growth(h, t.id)).samples != had; usleep(500000))
+            had = g.samples;
         mt_cmd(h, "seek", "20", "absolute", NULL);
-        mt_wait_until(20, logged("GET /hlsaac9.ts"), an_pump(h, 0.02, 0));
+        mt_wait_until(10, mpv_get_property(h, "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && seeking,
+                      an_pump(h, 0.02, 0));
+        up();
+        mt_wait_until(20, logged("GET /hlsflac9.m4s"), an_pump(h, 0.02, 0));
         n += read_on(&t, n, t.total - n);
-        mt_check(!strcmp(t.status, "not_kept") && n >= 15000 && n < 44100 && !t.bad,
-                 "ends within the first second (%s, %lld, %d wrong)", t.status,
-                 (long long)n, t.bad);
+        mt_check(!strcmp(t.status, "not_kept") && !t.bad && (over ? n > 46000 && n < 86000 : n < 43000),
+                 "ends %s the first second (%s, %lld, %d wrong)", over ? "past" : "within",
+                 t.status, (long long)n, t.bad);
         mt_cmd(h, "seek", "0", "absolute", NULL);
-        mt_wait_until(20, logged("GET /hlsaac0.ts") > 1, an_pump(h, 0.02, 0));
-        mt_check(logged("GET /hlsaac0.ts") == 2, "the player asks for the rest of it");
+        double to = 0;
+        mt_wait_until(20, mpv_get_property(h, "demuxer-cache-time", MPV_FORMAT_DOUBLE, &to) >= 0 &&
+                      to > 5 && to < 19, an_pump(h, 0.02, 0));
+        mt_check(to > 5 && to < 19, "the player goes on from there (%.3f)", to);
+        mt_check(logged("GET /hlsflac0.m4s") == 2, "and asks for the rest of that segment");
         int64_t again = 0;
         do
             again += read_on(&t, again, 30011);

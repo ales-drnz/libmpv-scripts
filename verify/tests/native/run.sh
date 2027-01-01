@@ -189,7 +189,8 @@ CASES=(
   "lib track_reader_test reader 400000 inexactfile"
   "lib track_reader_test reader 60000 cancel loading"
   "lib track_cache_test download 100000 hlsaac hlsmp3 hlsfmp4 dashaac dashopus hlsaway hlsjump nexthls nexthlsdrop nexthlsstart wavehls wavedash"
-  "lib track_cache_test download 30000 hlsnear"
+  "lib track_cache_test download 400000::wait=hlsflac0.m4s:70000 hlsnear"
+  "lib track_cache_test download 400000::wait=hlsflac0.m4s:160000 hlsover"
   "lib track_cache_test download 100000::page=hlsaac5.ts hlspage"
   "lib track_cache_test download 100000::chunked hint nexthint nextradio"
   "lib track_cache_test download 400000 hlsflac"
@@ -360,6 +361,10 @@ PATCHED=(
   "analysis_gone_test gone gonedash late latedash off offdash back backdash blocked blockeddash paused pauseddash file file403 file503 +filedown +filepause +fileplay +oncepause next +oncenext"
   # An EVENT playlist that a server still adds to says so: mak_growing.
   "source_live_test event"
+  # It goes on from a second before the end of the cache, before the start of
+  # the file: FFmpeg 6.1 (Ubuntu 24.04) refuses that seek, and reads on from
+  # where it was.
+  "track_cache_test hlsnear"
   # alimiter gives what it holds without latency=1:
   # patch_ffmpeg_alimiter_drain.py.
   "af_switch_test off"

@@ -73,6 +73,9 @@ with Content-Length 0 (a download cut short for good). The options:
   html=<pattern>  the files whose name matches the regular expression are
                   served as text/html, whatever they are
   loop=<name>     that file answers with a redirect to itself
+  wait=<name>:<byte>
+                  the first response for that file stops at that byte, and goes
+                  on after a request for /up: the amount that came is known
   cutfile=<name>  every response for that file stops at half of it
   badchunk=<name> that file is sent chunked, in chunks of a quarter of it,
                   and the third chunk says a size of 2^64 - 1, which http.c
@@ -133,6 +136,7 @@ SEEKFAIL = 'seekfail' in OPTS
 CUTFROM = int(OPTS.get('cutfrom', 0))
 REFUSE = int(OPTS['refuse']) if OPTS.get('refuse') else 0
 LIVE_WINDOW = 6
+WAIT = OPTS['wait'].partition(':') if 'wait' in OPTS else None
 DENY = OPTS['deny'].partition(':') if 'deny' in OPTS else None
 live_start = 0.0
 counts = {}
@@ -168,7 +172,7 @@ class H(http.server.BaseHTTPRequestHandler):
             sys.stderr.write(f'GET {self.path} key {self.headers.get("X-Key")} 403\n')
             self.send_response(403); self.send_header('Content-Length', '0'); self.end_headers()
             return
-        if (OUTAGE or SEEKFAIL or REFUSE or DENY) and self.path == '/up':
+        if (OUTAGE or SEEKFAIL or REFUSE or DENY or WAIT) and self.path == '/up':
             outage_over = True
             sys.stderr.write('GET /up: outage over\n')
             self.send_response(204); self.send_header('Content-Length', '0'); self.end_headers()
@@ -291,11 +295,19 @@ class H(http.server.BaseHTTPRequestHandler):
                          TYPES.get(os.path.splitext(name)[1], 'application/octet-stream'))
         self.end_headers()
         sys.stderr.write(f'GET {self.path} range={start}-{end}\n')
+        wait = int(WAIT[2]) if WAIT and name == WAIT[0] and counts[name] == 1 else 0
         with open(p, 'rb') as f:
             f.seek(start); left = end - start + 1; pos = start
             try:
                 while left > 0:
                     n = min(16384, left)
+                    if pos < wait:
+                        n = min(n, wait - pos)
+                    elif wait:
+                        sys.stderr.write(f'WAIT at {pos}\n')
+                        while not outage_over:
+                            time.sleep(0.01)
+                        wait = 0
                     if stop and pos < stop <= pos + n:
                         cut_done = cut_done or stop == CUT
                         self.wfile.write(f.read(stop - pos))
