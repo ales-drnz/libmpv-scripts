@@ -107,6 +107,11 @@ the option off.
     that the caller skipped it is the rest of the track: the reading ends with
     AVERROR_HTTP_NOT_FOUND, the error of a file, as there is nothing to skip
     to. A live list goes on past it, as before.
+  - A variant of an HLS stream that the server does not have, or refuses for
+    another reason, is left out when another one with audio opens. Upstream
+    the whole open fails, which mpv made up for with a playlist of the
+    variants. Of one whose segments are not there only the open with
+    mak_may_skip knows. Once another one is open nothing is waited for.
   - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
     end) the reading ends at the first one, whatever seg_max_retry says, and
     a request refused on a connection kept open is not sent again on a new
@@ -214,6 +219,8 @@ HLS_CONTEXT_NEW = (
     '    int mak_network_hold;\n'
     '    int mak_may_skip;\n'
     '    int mak_may_open; /* as it was set at the open, for each variant */\n'
+    '    int mak_plays;    /* a playlist with audio opened */\n'
+    '    int mak_left_out; /* the error of the first one left out, or 0 */\n'
     '    int mak_read_on;\n'
     '    int64_t skipped_segments;\n'
     '    int64_t gap_segments;\n'
@@ -230,6 +237,56 @@ HLS_VARIANT = (
 
 HLS_VARIANT_NEW = HLS_VARIANT + (
     '        c->mak_may_skip = c->mak_may_open |= c->mak_may_skip; /* ' + MARKER + ' */\n'
+)
+
+# One that its server does not have is left out (mak_leave_out() of
+# segment_skips/hls_hold_insert.c).
+HLS_PROBED = (
+    '                pls->ctx = NULL;\n'
+    '                av_free(url);\n'
+    '                return ret;\n'
+)
+
+HLS_PROBED_NEW = (
+    '                pls->ctx = NULL;\n'
+    '                av_free(url);\n'
+    '                if (mak_leave_out(pls, c, ret)) /* ' + MARKER + ' */\n'
+    '                    continue;\n'
+    '                return ret;\n'
+)
+
+HLS_SUB_OPEN = (
+    '        ret = avformat_open_input(&pls->ctx, pls->segments[0]->url, in_fmt, &options);\n'
+    '        av_dict_free(&options);\n'
+    '        if (ret < 0)\n'
+    '            return ret;\n'
+)
+
+HLS_SUB_OPEN_NEW = (
+    '        ret = avformat_open_input(&pls->ctx, pls->segments[0]->url, in_fmt, &options);\n'
+    '        av_dict_free(&options);\n'
+    '        if (ret < 0 && mak_leave_out(pls, c, ret)) /* ' + MARKER + ' */\n'
+    '            continue;\n'
+    '        if (ret < 0)\n'
+    '            return ret;\n'
+)
+
+HLS_ALL_OPEN = (
+    '        add_metadata_from_renditions(s, pls, AVMEDIA_TYPE_SUBTITLE);\n'
+    '    }\n'
+    '\n'
+)
+
+HLS_ALL_OPEN_NEW = (
+    '        add_metadata_from_renditions(s, pls, AVMEDIA_TYPE_SUBTITLE);\n'
+    '        /* ' + MARKER + ': its streams can come later. */\n'
+    '        c->mak_plays |= pls->has_noheader_flag && !pls->n_main_streams;\n'
+    '        for (int n = 0; n < pls->n_main_streams; n++)\n'
+    '            c->mak_plays |= pls->main_streams[n]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;\n'
+    '    }\n'
+    '    if (c->mak_left_out && !c->mak_plays) /* ' + MARKER + ' */\n'
+    '        return c->mak_left_out;\n'
+    '\n'
 )
 
 HLS_DURATION = (
@@ -1139,6 +1196,9 @@ def apply(p):
         ('first segment', HLS_LIVE_START, HLS_LIVE_START_NEW),
         ('duration of the playlist', HLS_DURATION, HLS_DURATION_NEW),
         ('a playlist opened', HLS_VARIANT, HLS_VARIANT_NEW),
+        ('a playlist that is not read', HLS_PROBED, HLS_PROBED_NEW),
+        ('a playlist that does not open', HLS_SUB_OPEN, HLS_SUB_OPEN_NEW),
+        ('the playlists opened', HLS_ALL_OPEN, HLS_ALL_OPEN_NEW),
         ('hls_options end', HLS_OPTIONS_END, HLS_OPTION + HLS_OPTIONS_END),
     ]):
         p.optional(HLS, [(HLS_END_903, HLS_COUNT + HLS_END_903),

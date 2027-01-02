@@ -67,6 +67,9 @@ static int mak_refused(struct playlist *v, HLSContext *c, int init, int *err)
 
     if (!c->mak_network_hold || mak_live(v))
         return 0;
+    /* Another variant plays, or the one before this was waited for. */
+    if (!v->mak.begun && (c->mak_plays || c->mak_left_out))
+        v->mak.asked = MAK_ASKS;
     ret = mak_segment_refused(v->parent, &v->mak, mak_last(v), init ? -1 : more,
                               &c->mak_may_skip, &v->cur_seq_no, &c->skipped_segments,
                               err, c->interrupt_callback);
@@ -81,6 +84,26 @@ static int mak_init_refused(struct playlist *v, HLSContext *c, int *err)
         return mak_refused(v, c, 1, err);
     return mak_needed_failed(v->parent, "init section", &v->mak, &v->mak.asked, err,
                              c->interrupt_callback);
+}
+
+/* A playlist failed to open with err. When the server answered so, the stream
+ * opens without it, if another one has audio (mak_plays); when the network did
+ * not work, the open fails and the client tries again. */
+static int mak_leave_out(struct playlist *v, HLSContext *c, int err)
+{
+    if (!c->mak_network_hold || !mak_segment_answered(v->mak.error, c->mak_may_open))
+        return 0;
+    av_log(c->ctx, AV_LOG_WARNING, "Playlist %d does not open, left out: %s\n",
+           v->index, av_err2str(v->mak.error));
+    ff_format_io_close(c->ctx, &v->input);
+    v->input_read_done = 0;
+    ff_format_io_close(c->ctx, &v->input_next);
+    v->input_next_requested = 0;
+    v->broken = 1;
+    v->needed = 0;
+    if (!c->mak_left_out)
+        c->mak_left_out = err;
+    return 1;
 }
 
 /* Loads the playlist again. */

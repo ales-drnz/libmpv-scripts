@@ -107,6 +107,25 @@ static int mak_segment_retry(int hold, int err)
     return !hold || mak_segment_class(err, 1) != MAK_SEGMENT_REFUSED;
 }
 
+/* Whether the server answered, with an error, and not the network. A segment
+ * that is not there says so only for an open that looked further on (searched):
+ * the others may be there. */
+static int mak_segment_answered(int err, int searched)
+{
+    switch (err) {
+    case AVERROR_HTTP_UNAUTHORIZED:
+    case AVERROR_HTTP_FORBIDDEN:
+    case AVERROR_HTTP_TOO_MANY_REQUESTS:
+    case AVERROR_HTTP_SERVER_ERROR:
+    case AVERROR_MAK_HTTP_LATER:
+    case AVERROR_MAK_REDIRECTS:
+        return 1;
+    case AVERROR_MAK_SOURCE_GONE:
+        return searched;
+    }
+    return searched && mak_segment_class(err, 1) == MAK_SEGMENT_REFUSED;
+}
+
 /* Whether what opened in place of a segment or a playlist is a web page, of a
  * login or of a captive portal: the type and the text both say so, since some
  * servers call good audio text/html. The text stays to be read. */
@@ -186,13 +205,15 @@ static int mak_segment_wait(AVFormatContext *s, int ms, AVIOInterruptCB *cb)
     return -1;
 }
 
+enum { MAK_ASKS = 3 };
+
 /* What a server refuses it may be about to have: it is asked for four times in
  * all, over 2.5 s, counted in *asked; with s only while that makes no silence.
  * Returns 1 to ask again, 0 when that is done, -1 when the caller interrupts
  * the wait. */
 static int mak_ask_again(AVFormatContext *s, int *asked, AVIOInterruptCB *cb)
 {
-    static const int wait_ms[] = { 500, 1000, 1000 };
+    static const int wait_ms[MAK_ASKS] = { 500, 1000, 1000 };
     int again = 0;
 
     if (*asked < FF_ARRAY_ELEMS(wait_ms))
@@ -283,9 +304,11 @@ static int mak_segment_search(MAKSegments *m, int more, int64_t *seq)
 static void mak_segment_found(void *log, MAKSegments *m, int64_t seq, int *may_skip,
                               int64_t *skipped)
 {
-    if (m->begun || m->tried <= 0)
+    if (m->begun)
         return;
     *may_skip = 0;
+    if (m->tried <= 0)
+        return;
     av_log(log, AV_LOG_WARNING, "The first %d segments refused, skipping\n", m->tried);
     *skipped += m->tried;
     for (int64_t n = m->first; n < seq; n++)
