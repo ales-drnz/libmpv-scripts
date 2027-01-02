@@ -25,6 +25,8 @@
 //   after      a filter that reads the times gets ones that go on with the
 //              samples: aresample leaves nothing out, afade has no step
 //   branches   a tempo in each of two branches counts once
+//   told       an observer of audio-params is told a new rate that the output
+//              does not follow (patch_audio_params.py)
 //   tap        the tap after asetrate gives the samples that are heard
 #include <math.h>
 #include <stdlib.h>
@@ -379,6 +381,29 @@ static void tap(const char *dir)
     mpv_terminate_destroy(h);
 }
 
+static void told(const char *dir)
+{
+    // One file of two parts, at 48 and at 44.1 kHz: no output is opened again.
+    char edl[4096];
+    snprintf(edl, sizeof edl, "edl://%s/g_a.flac,0,1;%s/r44.flac,0,3", dir, dir);
+    mpv_handle *h = pb_create();
+    mpv_set_option_string(h, "af", "lavfi-aresample=sample_rate=48000");
+    mt_check(mpv_initialize(h) >= 0, "initialized");
+    mpv_observe_property(h, 1, "audio-params/samplerate", MPV_FORMAT_INT64);
+    mt_cmd(h, "loadfile", edl, NULL, NULL);
+    int64_t rate = 0, real = 0;
+    mt_wait_until(10, pos(h) > 2.5, {
+        mpv_event *e = mpv_wait_event(h, 0.01);
+        mpv_event_property *p = e->data;
+        if (e->event_id == MPV_EVENT_PROPERTY_CHANGE && p->format == MPV_FORMAT_INT64)
+            rate = *(int64_t *)p->data;
+    });
+    mpv_get_property(h, "audio-params/samplerate", MPV_FORMAT_INT64, &real);
+    mt_check(real == 44100 && rate == real, "the rate is %d, the observer was told %d",
+             (int)real, (int)rate);
+    mpv_terminate_destroy(h);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4)
@@ -418,6 +443,8 @@ int main(int argc, char **argv)
         exact(dir, argv[3]);
     else if (!strcmp(mode, "after"))
         after(dir, argv[3]);
+    else if (!strcmp(mode, "told"))
+        told(dir);
     else if (!strcmp(mode, "tap"))
         tap(dir);
     else

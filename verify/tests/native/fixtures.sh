@@ -82,6 +82,7 @@
 #   dc20.flac     +0.25, 20 s, stereo, 48 kHz
 #   dcm20.flac    -0.25, 20 s, stereo, 48 kHz
 #   dc2.mka       dc20.flac then dcm20.flac as two audio tracks
+#   r44.flac      3 s sine, stereo, 44.1 kHz
 #   sine60.flac   60 s sine, stereo, 48 kHz
 #   sine1.flac    1 s of it in frames of 1024 samples, the last one of 896
 #   g_full.flac   4 s pink noise with a fixed seed, stereo, 48 kHz; g_a.flac
@@ -435,6 +436,7 @@ dc pn_st48.flac "if(lt(t\,2)\,0.25\,-0.5)|if(lt(t\,2)\,0.25\,-0.5)" 48000 6
 dc dc20.flac "0.25|0.25" 48000 20
 dc dcm20.flac "-0.25|-0.25" 48000 20
 [[ -f "$d/dc2.mka" ]] || ff -i "$d/dc20.flac" -i "$d/dcm20.flac" -map 0 -map 1 -c copy "$d/dc2.mka"
+[[ -f "$d/r44.flac" ]] || ff -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=3" -ac 2 "$d/r44.flac"
 [[ -f "$d/sine60.flac" ]] || ff -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=60" -ac 2 -c:a flac "$d/sine60.flac"
 [[ -f "$d/sine1.flac" ]] || ff -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=1" -ac 2 -c:a flac -frame_size 1024 "$d/sine1.flac"
 if [[ ! -f "$d/g_b.flac" ]]; then
