@@ -1,4 +1,4 @@
-/* MAK_TAP_PATCH_V6 ─── the rings of the per-filter tap and what its parts
+/* MAK_TAP_PATCH_V7 ─── the rings of the per-filter tap and what its parts
  * share: mak_tap.c (the slots and the writer), mak_tap_convert.c (samples to
  * Float32, and the fold of the waveform) and mak_tap_read.c (the reader). Not
  * an API: only these include it. */
@@ -70,6 +70,9 @@ struct tap_ring {
      * after every successful write. NaN until the first write
      * with a valid frame PTS. */
     double  end_pts_secs;
+    /* Seconds of the track in a second of the samples (the speed of the
+     * last frame): not 1 after asetrate or atempo (patch_effect_time.py). */
+    double  speed;
     size_t  write_pos;     /* next byte to write (wraps) */
     size_t  valid_bytes;   /* total valid bytes in ring */
     /* Allocated and effective capacity in bytes. The buf is

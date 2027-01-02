@@ -1,4 +1,4 @@
-/* MAK_TAP_PATCH_V6 ─── per-filter tap: the audio-tap-frames node. See
+/* MAK_TAP_PATCH_V7 ─── per-filter tap: the audio-tap-frames node. See
  * mak_tap.c. */
 #include "audio/mak_tap_internal.h"
 
@@ -59,6 +59,7 @@ static void build_ring_node(struct mpv_node *out, void *parent_list,
         size_t capacity    = ring->capacity;
         uint8_t *buf       = ring->buf;
         double end_pts     = ring->end_pts_secs;
+        double speed       = ring->speed;
 
         if (rate <= 0 || channels <= 0 || valid_bytes == 0 ||
             capacity == 0 || buf == NULL)
@@ -85,7 +86,7 @@ static void build_ring_node(struct mpv_node *out, void *parent_list,
          * an old end, and its distance in bytes from the playhead can
          * pass what a size_t holds (three hours at 48 kHz stereo where
          * it has 32 bits). Past the ring it is the fallback below. */
-        double delta_bytes_f = delta_secs * rate * (double)frame_bytes;
+        double delta_bytes_f = delta_secs / speed * rate * (double)frame_bytes;
         size_t delta_bytes_unaligned = delta_bytes_f < (double)valid_bytes
             ? (size_t)delta_bytes_f : valid_bytes;
         size_t delta_bytes =
@@ -125,7 +126,7 @@ static void build_ring_node(struct mpv_node *out, void *parent_list,
             if (!isnan(end_pts)) {
                 double slice_end_secs = end_pts -
                     ((double)delta_bytes / (double)frame_bytes /
-                     (double)rate);
+                     (double)rate) * speed;
                 /* A timestamp no int64 of nanoseconds holds reads 0. */
                 if (fabs(slice_end_secs) < 9e9)
                     pts_ns = (int64_t)(slice_end_secs * 1e9);

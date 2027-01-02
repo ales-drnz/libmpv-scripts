@@ -1,4 +1,4 @@
-/* MAK_TAP_PATCH_V6 ─── public API for the per-filter audio tap.
+/* MAK_TAP_PATCH_V7 ─── public API for the per-filter audio tap.
  *
  * mak_tap keeps, for each core, a table of "active taps" (a tap
  * being a combination of chain label + side). For each active
@@ -45,7 +45,7 @@ bool mak_tap_label_active(struct mak_core *core, const char *name);
 void mak_tap_write(struct mak_core *core, const char *name, bool is_post,
                    struct mp_aframe *aframe);
 
-/* MAK_TAP_PATCH_V6 ─── pre-DSP waveform fold. Called from the af chain
+/* MAK_TAP_PATCH_V7 ─── pre-DSP waveform fold. Called from the af chain
  * user_wrapper_process PRE hook for every audio frame; self-gates to
  * the "in" filter and to an active progressive analysis. Converts +
  * mono-downmixes the source frame and folds it into the progressive

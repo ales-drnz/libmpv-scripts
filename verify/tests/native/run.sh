@@ -253,6 +253,7 @@ CASES=(
   "lib exclusive_output_test playback - property observe"
   "lib soft_volume_test playback - u8 s16 s24 full clip"
   "lib position_test playback - pause resume abloop loopfile speed speedpitch"
+  "lib effect_time_test playback - rate24 rate96 tempo05 tempo2 chain kit graph speed plain command change next exact tap"
   "lib start_preroll_test playback - mp3 low adts opus flac m4a seek echo cue playing playing-echo cached"
   "lib af_switch_test playback - control off offlatency onlatency change format preset apad aecho"
   "lib keep_open_park_test playback - pause park nopause stop unload afterend seekend position"
