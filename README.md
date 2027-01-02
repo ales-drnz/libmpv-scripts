@@ -23,7 +23,7 @@ On Windows use `build.cmd`. You need [Go](https://go.dev/dl/), and the toolchain
 
 ## What it produces
 
-<picture><source media="(max-width: 640px)" srcset="imgs/figures/libraries_phone.svg"><img src="imgs/figures/libraries.svg" width="100%" alt="The 16 files of builds/release, in MB: libmpv_macos.xcframework.zip 6.96, libmpv_ios.xcframework.zip 10.33, libmpv_tvos.xcframework.zip 10.33, libmpv_android-arm64-v8a.so 6.36, libmpv_android-armeabi-v7a.so 6.69, libmpv_android-x86_64.so 6.92, libmpv_linux-x86_64.so 7.58, libmpv_linux-aarch64.so 8.05, libmpv_windows-x86_64.dll 6.99, libmpv_windows-arm64.dll 6.71, libmpv_ohos-arm64-v8a.so 7.37, libmpv_ohos-x86_64.so 7.77, libmpv_tizen-armv7l.so 5.55, libmpv_tizen-x86_64.so 7.76, libmpv_webos-armv7l.so 5.48, libmpv_web.zip 2.01"></picture>
+<picture><source media="(max-width: 640px)" srcset="imgs/figures/libraries_phone.svg"><img src="imgs/figures/libraries.svg" width="100%" alt="The 16 files of builds/release, in MB: libmpv_macos.xcframework.zip 6.97, libmpv_ios.xcframework.zip 10.36, libmpv_tvos.xcframework.zip 10.35, libmpv_android-arm64-v8a.so 6.37, libmpv_android-armeabi-v7a.so 6.70, libmpv_android-x86_64.so 6.93, libmpv_linux-x86_64.so 7.59, libmpv_linux-aarch64.so 8.07, libmpv_windows-x86_64.dll 7.00, libmpv_windows-arm64.dll 6.72, libmpv_ohos-arm64-v8a.so 7.38, libmpv_ohos-x86_64.so 7.78, libmpv_tizen-armv7l.so 5.57, libmpv_tizen-x86_64.so 7.78, libmpv_webos-armv7l.so 5.49, libmpv_web.zip 2.02"></picture>
 
 <picture><source media="(max-width: 640px)" srcset="imgs/figures/needs_phone.svg"><img src="imgs/figures/needs.svg" width="100%" alt="What each platform needs, and its audio outputs. macOS: macOS 12.0; CoreAudio, AVFoundation. iOS: iOS 15.0; AudioUnit, AVFoundation. tvOS: tvOS 15.0; AudioUnit, AVFoundation. Android: API 24; AudioTrack, AAudio, OpenSL ES. Linux: glibc 2.31, ALSA; ALSA, PulseAudio, PipeWire. Windows: Windows 10; WASAPI. OHOS: API 12; OHAudio. Tizen: Tizen 6.0; capi-media-audio-io. webOS: webOS 26; ALSA. Web: COOP and COEP; Web Audio"></picture>
 
@@ -33,7 +33,7 @@ What each file exports and links against is in [Libraries](doc/libraries.md).
 
 ## How a build works
 
-<picture><source media="(max-width: 640px)" srcset="imgs/figures/build_flow_phone.svg"><img src="imgs/figures/build_flow.svg" width="100%" alt="A build in six steps. Download the pinned sources, checked by SHA-256 or commit. Apply the patch scripts. Build each target in its own toolchain: Xcode and the emsdk on the host, the others in a Docker image. Record manifest.json and licenses.zip. Verify every library. Release libmpv-r37 for mpv_audio_kit."></picture>
+<picture><source media="(max-width: 640px)" srcset="imgs/figures/build_flow_phone.svg"><img src="imgs/figures/build_flow.svg" width="100%" alt="A build in six steps. Download the pinned sources, checked by SHA-256 or commit. Apply the patch scripts. Build each target in its own toolchain: Xcode and the emsdk on the host, the others in a Docker image. Record manifest.json and licenses.zip. Verify every library. Release libmpv-r38 for mpv_audio_kit."></picture>
 
 Every patch finds its place by exact text, and stops the build when upstream has changed underneath it. The versions are in `scripts/shared/_versions.sh`, the checksum of every source in `scripts/shared/_sources.sha256`.
 

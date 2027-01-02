@@ -1,4 +1,4 @@
-## [0.7.1] - 31-12-2026
+## [0.7.1] - 02-01-2027
 
 **Added**
 - `mak-track-open` reads a live stream too, from what the player keeps of it, for a client that asks with its fourth argument.
