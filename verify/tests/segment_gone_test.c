@@ -39,7 +39,13 @@
 //               *-firsttwo and two of them; *-firstnone with none there the
 //               first one is asked for as any other, *-firstlate and can come
 //   dash-again-end  nothing refused: read to its end, then again from the
-//               start after a seek
+//               start after a seek; dash-one-end the same with one fragment
+//               and its init section
+//   dash-switch-end  two representations, one read to its end, then the other
+//               in its place from the start: no request for the first;
+//               dash-switch in the middle, where the first is refused now
+//   dash-seekonce  a seek into a fragment that gets a 503: one request
+//   dash-liveseek  a seek in a live manifest ends when the caller interrupts
 //   *-init      the init section, refused twice, then served; *-initgone for
 //               good
 //   *-lost      an outage first, and the refusal once the server is back
@@ -92,6 +98,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
 #include <libavutil/adler32.h>
@@ -176,6 +183,7 @@ static const struct mode {
     {"hls-listhtml", "event.m3u8", HOLD, "ru", 2, AVERROR_HTTP_FORBIDDEN, AVERROR_EOF, 0, 345, "event.m3u8", 4, 1},
     {"dash-again", "d.mpd", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "chunk3.m4s", 3, 1.5},
     {"dash-again-end", "d.mpd", HOLD, "e", 0, 0, AVERROR_EOF, 0, 346, "chunk3.m4s", 2, 0},
+    {"dash-one-end", "one.mpd", HOLD, "e", 0, 0, AVERROR_EOF, 0, 346, "one_1.m4s", 2, 0},
     {"dash-gone", "d.mpd", HOLD, "r", 2, GONE, GONE, 0, 86, "chunk3.m4s", 8, 5},
     {"dash-back", "d.mpd", HOLD, "ru", 2, GONE, AVERROR_EOF, 0, 173, "chunk3.m4s", 9, 5},
     {"dash-skip", "d.mpd", HOLD, "s", 1, GONE, AVERROR_EOF, 1, 130, "chunk3.m4s", 4, 2.5},
@@ -507,6 +515,116 @@ static void livelist(const char *list, int seek)
     avformat_close_input(&fc);
 }
 
+// The seek of mpv (demux_seek_lavf): a failed one again in the other direction.
+static int mpv_seek(AVFormatContext *fc, double at)
+{
+    int64_t ts = at * AV_TIME_BASE + (fc->start_time == AV_NOPTS_VALUE ? 0 : fc->start_time);
+    int r = av_seek_frame(fc, -1, ts, AVSEEK_FLAG_BACKWARD);
+    return r < 0 ? av_seek_frame(fc, -1, ts, 0) : r;
+}
+
+static AVFormatContext *open_dash(const char *name)
+{
+    AVFormatContext *fc = NULL;
+    AVDictionary *opts = NULL;
+    char url[128];
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/%s", port, name);
+    av_dict_set(&opts, "mak_network_hold", "1", 0);
+    int r = avformat_open_input(&fc, url, NULL, &opts);
+    av_dict_free(&opts);
+    if (r < 0 || avformat_find_stream_info(fc, NULL) < 0) {
+        CHECK(0, "%s opens", name);
+        avformat_close_input(&fc);
+    }
+    return fc;
+}
+
+// The time of the packet, from the start of the file.
+static double packet_time(const AVFormatContext *fc, const AVPacket *pkt)
+{
+    return pkt->pts * av_q2d(fc->streams[pkt->stream_index]->time_base) -
+           (fc->start_time == AV_NOPTS_VALUE ? 0 : fc->start_time / 1e6);
+}
+
+// As mpv switches from track 1 to track 0: the discards, then a seek.
+static void switched(int to_end)
+{
+    AVFormatContext *fc = open_dash("two.mpd");
+    AVPacket *pkt = av_packet_alloc();
+    int r, n[2] = {0}, had, now;
+    double at = -1, first = -1;
+    if (!fc)
+        return;
+    fc->streams[0]->discard = AVDISCARD_ALL;
+    while ((r = av_read_frame(fc, pkt)) >= 0 && (to_end || at < 2.5)) {
+        if (pkt->stream_index == 1)
+            at = packet_time(fc, pkt);
+        av_packet_unref(pkt);
+    }
+    av_packet_unref(pkt);
+    CHECK(to_end ? r == AVERROR_EOF && at > 3.8 : at >= 2.5, "track 1 is read (%.2f s)", at);
+    had = asked("two1_3.m4s");
+    fc->streams[1]->discard = AVDISCARD_ALL;
+    fc->streams[0]->discard = AVDISCARD_DEFAULT;
+    r = mpv_seek(fc, to_end ? 0 : 2.1);
+    CHECK(r >= 0, "the seek of the switch (%s)", r < 0 ? av_err2str(r) : "done");
+    while ((r = av_read_frame(fc, pkt)) >= 0) {
+        n[pkt->stream_index]++;
+        at = packet_time(fc, pkt);
+        if (first < 0)
+            first = at;
+        av_packet_unref(pkt);
+    }
+    CHECK(r == AVERROR_EOF && at > 3.8, "track 0 plays to its end (%.2f s, %s)", at, av_err2str(r));
+    CHECK(first <= (to_end ? 0.1 : 2.1), "from where the switch was (%.2f s)", first);
+    CHECK(n[0] && !n[1], "track 0 alone (%d packets, %d of track 1)", n[0], n[1]);
+    now = asked("two1_3.m4s");
+    CHECK(had >= 1 && now == had, "no more requests for track 1 (%d, then %d)", had, now);
+    av_packet_free(&pkt);
+    avformat_close_input(&fc);
+}
+
+static void seek_once(void)
+{
+    AVFormatContext *fc = open_dash("d.mpd");
+    AVPacket *pkt = av_packet_alloc();
+    if (!fc)
+        return;
+    mpv_seek(fc, 2.3);
+    int r = av_read_frame(fc, pkt), n = asked("chunk3.m4s");
+    CHECK(r == AVERROR_HTTP_SERVER_ERROR, "the read gives the error (%s)", av_err2str(r));
+    CHECK(n == 1, "one request for it (%d)", n);
+    av_packet_free(&pkt);
+    avformat_close_input(&fc);
+}
+
+static int64_t quit_at;
+static int quit(void *ctx)
+{
+    return quit_at && av_gettime_relative() > quit_at;
+}
+
+// libavformat seeks there by reading on, until an error. The caller interrupts
+// from the start: between two packets, where no request is under way to fail.
+static void live_seek(void)
+{
+    AVFormatContext *fc = avformat_alloc_context();
+    char url[128];
+    fc->interrupt_callback.callback = quit;
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/dyn.mpd", port);
+    if (avformat_open_input(&fc, url, NULL, NULL) < 0) {
+        CHECK(0, "dyn.mpd opens");
+        return;
+    }
+    avformat_find_stream_info(fc, NULL);
+    alarm(15);  // the seek never came back
+    quit_at = av_gettime_relative() - 1;
+    int r = mpv_seek(fc, 100);
+    double late = (av_gettime_relative() - quit_at) / 1e6;
+    CHECK(r < 0 && late < 1, "the seek ends with the interrupt (%.2f s after, %d)", late, r);
+    avformat_close_input(&fc);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) {
@@ -526,6 +644,12 @@ int main(int argc, char **argv)
         livelist("live.m3u8", 1);
     } else if (!strcmp(argv[1], "hls-liveinit")) {
         livelist("livef.m3u8", 0);
+    } else if (!strncmp(argv[1], "dash-switch", 11)) {
+        switched(!strcmp(argv[1], "dash-switch-end"));
+    } else if (!strcmp(argv[1], "dash-seekonce")) {
+        seek_once();
+    } else if (!strcmp(argv[1], "dash-liveseek")) {
+        live_seek();
     } else if (!m->name) {
         fprintf(stderr, "no mode %s\n", argv[1]);
         return 2;

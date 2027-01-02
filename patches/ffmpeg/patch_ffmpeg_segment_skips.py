@@ -907,8 +907,9 @@ DASH_INIT_NEW = (
 DASH_RECHECK = '        if (needed && !pls->ctx) {\n'
 
 DASH_RECHECK_NEW = (
-    '        /* ' + MARKER + ': one lost to the network is no new choice. */\n'
-    '        if (needed && !pls->ctx && !pls->mak.error) {\n'
+    '        /* ' + MARKER + ': one lost to the network, or read to its end, is\n'
+    '         * no new choice. */\n'
+    '        if (needed && !pls->ctx && !pls->mak.error && !pls->mak_ended) {\n'
 )
 
 DASH_READ_PACKET = 'static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)\n'
@@ -971,36 +972,54 @@ DASH_READ_SEEK = (
 )
 
 DASH_READ_SEEK_NEW = (
-    '/* ' + MARKER + ': a representation lost to the network has no demuxer\n'
-    ' * when its fragment did not open, and still opens again. */\n'
+    '/* ' + MARKER + ': a representation lost to the network, or read to its\n'
+    ' * end, has no demuxer and opens again. One whose streams are all discarded\n'
+    ' * by now is closed, as the next read would do: it asks for nothing. An error\n'
+    ' * of the network is the one of the next read, as in hls.c: a caller that\n'
+    ' * seeks again after a failed seek would ask once more. */\n'
     'static int mak_seek(AVFormatContext *s, struct representation *pls, int64_t seek_pos_msec, int flags)\n'
     '{\n'
     '    DASHContext *c = s->priv_data;\n'
-    '    int dry_run = !pls->ctx && !pls->mak.error && !pls->mak_ended;\n'
+    '    int lost = pls->mak.error || pls->mak_ended;\n'
+    '    int needed = !pls->nb_assoc_stream;\n'
     '\n'
-    '    /* Its end closed it and had its streams discarded, by nobody\'s choice:\n'
-    '     * a seek back found no stream, and the end again. */\n'
-    '    if (pls->mak_ended) {\n'
-    '        pls->mak_ended = 0;\n'
-    '        for (int i = 0; i < pls->nb_assoc_stream; i++)\n'
-    '            pls->assoc_stream[i]->discard = AVDISCARD_DEFAULT;\n'
-    '    }\n'
-    '    if (pls->mak.error)\n'
+    '    for (int i = 0; i < pls->nb_assoc_stream; i++)\n'
+    '        needed |= pls->assoc_stream[i]->discard < AVDISCARD_ALL;\n'
+    '    if (!needed && pls->ctx)\n'
+    '        close_demux_for_component(pls);\n'
+    '    if (lost || !needed)\n'
     '        mak_forget_error(pls);\n'
     '    else\n'
     '        mak_segment_reset(&pls->mak, c->mak_read_on, &c->mak_may_skip, &c->skipped_segments);\n'
-    '    return dash_seek(s, pls, seek_pos_msec, flags, dry_run);\n'
+    '    pls->mak_ended = 0;\n'
+    '    int ret = dash_seek(s, pls, seek_pos_msec, flags, !needed || (!pls->ctx && !lost));\n'
+    '    return pls->mak.error ? 0 : ret;\n'
     '}\n'
     '\n'
     + DASH_READ_SEEK
 )
 
 
-DASH_ENDED = '            // prevent recheck_discard_flags() from re-enabling the component\n'
+# mak_ended is what keeps recheck_discard_flags() from opening it again. With
+# its streams discarded instead, a seek back found none of them, and the end.
+DASH_ENDED = (
+    '            // prevent recheck_discard_flags() from re-enabling the component\n'
+    '            for (int i = 0; i < cur->nb_assoc_stream; i++)\n'
+    '                cur->assoc_stream[i]->discard = AVDISCARD_ALL;\n'
+    '            return FFERROR_REDO;\n'
+    '        }\n'
+    '    }\n'
+    '    return ret;\n'
+)
 
 DASH_ENDED_NEW = (
     '            cur->mak_ended = 1; /* ' + MARKER + ' */\n'
-    + DASH_ENDED
+    '            return FFERROR_REDO;\n'
+    '        }\n'
+    '    }\n'
+    '    /* ' + MARKER + ': interrupted. Without an error the seek of a live\n'
+    '     * manifest, which reads until one, never ended. */\n'
+    '    return ret ? ret : AVERROR_EXIT;\n'
 )
 
 HLS_LIVE_START = (

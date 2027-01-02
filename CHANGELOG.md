@@ -21,16 +21,17 @@
 - An MP3 with a large tag at its end no longer shows a longer duration.
 - Two DASH streams that open or read their manifest at the same moment no longer crash the process.
 - A seek back in a DASH stream that was read to its end no longer ends the file.
+- A seek in a live DASH stream that is interrupted ends, and no longer keeps the process from closing.
 - The analysis of an HLS stream ends at a segment that the playlist marks with EXT-X-GAP, however short, and no longer joins the audio around it.
 - A seek close to the end of a FLAC file without a seek table no longer ends the file.
 - With `network-hold`, an HLS stream of type `EVENT` no longer ends when the server stops answering near the end of what it had listed at the start.
-- An HLS stream whose segments are refused no longer fills the playlist with its segments.
+- With `network-hold`, an HLS stream whose segments are refused no longer fills the playlist with its segments.
 - A seek in an HLS stream of MPEG-TS with AAC goes to its target instead of the start of the segment.
 - After `demuxer-read-retry`, an HLS stream of MPEG-TS with AAC opened in the middle no longer plays seconds of sound again.
 - After `demuxer-read-retry`, an HLS stream whose timestamps go back at an `EXT-X-DISCONTINUITY` no longer plays seconds of sound again.
 - A web page that a server sends in place of a segment, a playlist or a manifest no longer ends the track in silence: the entry waits, as with a 403.
 - A 401 while a file is read again is reported as `blocked`, and the login in the URL is sent.
-- A segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
+- With `network-hold`, a segment that an HLS playlist marks with `EXT-X-GAP` is passed over without a request.
 - An HLS or DASH stream without its first segments starts at the position the playlist gives to what is left, and no longer at 0.
 - An HLS stream of bare AAC or MP3 segments keeps its position when segments are missing, and no sound plays twice.
 - An HLS stream of bare AAC segments with timestamps in their ID3 tags no longer starts at the time of a later segment.
