@@ -43,7 +43,9 @@
 //               a 503: the other plays; -deadonce without mak_may_skip the
 //               open fails at once, as it may be the first segment alone;
 //               -deadall both; -deadhole no more than holes: the first of one
-//               is skipped, the second of the other is no first one
+//               is skipped, the second of the other is no first one;
+//               -deadskip the other lacks a segment too, and skips it at
+//               the first time the client says so
 //   dash-again-end  nothing refused: read to its end, then again from the
 //               start after a seek; dash-one-end the same with one fragment
 //               and its init section
@@ -163,6 +165,7 @@ static const struct mode {
     {"hls-dead503", "mixed.m3u8", HOLD, "", 0, 0, AVERROR_EOF, 0, 173, "seg0.ts", 1, 0},
     {"hls-deadall", "mixed.m3u8", HOLD, "", 0, 0, AVERROR_HTTP_SERVER_ERROR, -1, 0, "seg0.ts", 1, 0},
     {"hls-deadhole", "tinies.m3u8", HOLD | MAY_SKIP, "", 1, GONE, GONE, 1, 4, "tiny1.ts", 4, 2.5},
+    {"hls-deadskip", "mixed.m3u8", HOLD | MAY_SKIP, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 5},
     {"hls-firstnone", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "seg0.ts", 4, 2.5},
     {"hls-firstlate", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 0, 173, "seg0.ts", 2, 0.5},
     {"hls-400", "hls.m3u8", HOLD | RETRIES, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},

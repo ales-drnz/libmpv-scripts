@@ -95,6 +95,7 @@ static int mak_leave_out(struct playlist *v, HLSContext *c, int err)
         return 0;
     av_log(c->ctx, AV_LOG_WARNING, "Playlist %d does not open, left out: %s\n",
            v->index, av_err2str(v->mak.error));
+    v->mak.error = 0;  /* or a seek would take the permission to skip for it */
     ff_format_io_close(c->ctx, &v->input);
     v->input_read_done = 0;
     ff_format_io_close(c->ctx, &v->input_next);
