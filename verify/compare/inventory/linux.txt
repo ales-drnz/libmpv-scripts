@@ -74,6 +74,7 @@ list command-list: "commentary"]}
 list command-list: "dci-p3"
 list command-list: "default"
 list command-list: "default-precise"
+list command-list: "default-value":""}
 list command-list: "default-value":""}]
 list command-list: "default-value":"all"}]
 list command-list: "default-value":"auto"
@@ -261,6 +262,7 @@ list command-list: {"name":"keyup"
 list command-list: {"name":"lang"
 list command-list: {"name":"legacy"
 list command-list: {"name":"level"
+list command-list: {"name":"live"
 list command-list: {"name":"load-config-file"
 list command-list: {"name":"load-input-conf"
 list command-list: {"name":"load-script"
