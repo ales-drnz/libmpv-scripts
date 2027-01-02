@@ -197,7 +197,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ needs.plan.outputs.flutter }}
-          cache: true
+          cache: ${{ runner.os == 'Linux' }}
       - name: flutter test
         working-directory: kit
         run: |
@@ -277,7 +277,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ needs.plan.outputs.flutter }}
-          cache: true
+          cache: ${{ runner.os == 'Linux' }}
       - name: The whole suite in one run
         working-directory: kit
         run: |
@@ -386,7 +386,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ needs.plan.outputs.flutter }}
-          cache: true
+          cache: ${{ runner.os == 'Linux' }}
       - name: Disable Swift Package Manager
         if: matrix.swiftpm == 'off'
         run: flutter config --no-enable-swift-package-manager
@@ -453,7 +453,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ needs.plan.outputs.flutter }}
-          cache: true
+          cache: ${{ runner.os == 'Linux' }}
       - name: Disable Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
       - name: App from the current template with the test app's integration tests
@@ -549,7 +549,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ needs.plan.outputs.flutter }}
-          cache: true
+          cache: ${{ runner.os == 'Linux' }}
       - name: Diagnostic
         working-directory: kit
         env:
