@@ -1,4 +1,4 @@
-/* MAK_TAP_PATCH_V6 ─── per-filter pre / post audio tap.
+/* MAK_TAP_PATCH_V7 ─── per-filter pre / post audio tap.
  *
  * Concurrency model
  * -----------------
@@ -103,6 +103,7 @@ static void reset_ring(struct tap_ring *r)
     r->sample_rate  = 0;
     r->channels     = 0;
     r->end_pts_secs = NAN;
+    r->speed        = 1;
     r->write_pos    = 0;
     r->valid_bytes  = 0;
     atomic_store_explicit(&r->seq, s + 2, memory_order_release);
@@ -334,12 +335,13 @@ void mak_tap_write(struct mak_core *core, const char *name, bool is_post,
     }
 
     /* Advance the playback-PTS coordinate of the ring tail. */
+    double secs = mp_aframe_duration(aframe);
+    ring->speed = mp_aframe_get_speed(aframe);
     if (frame_pts > -1e18 && frame_size > 0 && rate > 0) {
-        ring->end_pts_secs =
-            frame_pts + (double)frame_size / (double)rate;
+        ring->end_pts_secs = frame_pts + secs;
     } else if (!isnan(ring->end_pts_secs) &&
                rate > 0 && frame_size > 0) {
-        ring->end_pts_secs += (double)frame_size / (double)rate;
+        ring->end_pts_secs += secs;
     }
 
     /* SEQLOCK END — increment to even, ring is stable again. */

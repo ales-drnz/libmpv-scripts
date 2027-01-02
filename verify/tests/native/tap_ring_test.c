@@ -71,6 +71,8 @@ int mp_aframe_get_channels(struct mp_aframe *f) { return f->channels; }
 int mp_aframe_get_rate(struct mp_aframe *f) { return f->rate; }
 int mp_aframe_get_size(struct mp_aframe *f) { return f->size; }
 double mp_aframe_get_pts(struct mp_aframe *f) { return f->pts; }
+double mp_aframe_get_speed(struct mp_aframe *f) { (void)f; return 1; }
+double mp_aframe_duration(struct mp_aframe *f) { return f->size / (double)f->rate; }
 uint8_t **mp_aframe_get_data_ro(struct mp_aframe *f) { return f->planes; }
 bool af_fmt_is_pcm(int format) { return format == AF_FORMAT_FLOAT; }
 bool af_fmt_is_planar(int format) { (void)format; return false; }

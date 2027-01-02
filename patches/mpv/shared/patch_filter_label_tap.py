@@ -102,7 +102,7 @@ import property_seam as seam  # noqa: E402
 # V4 keys the taps on chain labels (V3 keyed them on filter names). A tree
 # patched by an older version fails in check_stale_marker instead of being
 # skipped as already patched.
-MARKER = 'MAK_TAP_PATCH_V6'
+MARKER = 'MAK_TAP_PATCH_V7'
 MARKER_RE = re.compile(r'MAK_TAP_PATCH_V\d+')
 
 # Wire-protocol limits. Keep in sync with the Dart parser.

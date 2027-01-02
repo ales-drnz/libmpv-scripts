@@ -398,12 +398,12 @@ def apply(p):
                 "    mp_filter_set_error_handler(u->f, f);\n",
             ),
             (
-                "        /* MAK_TAP_PATCH_V6 */\n"
+                "        /* MAK_TAP_PATCH_V7 */\n"
                 "        if (frame.type == MP_FRAME_AUDIO && u->label &&\n"
                 "            mak_tap_label_active(f->global->mak_core, u->label))\n"
                 "            mak_tap_write(f->global->mak_core, u->label, false, frame.data);\n",
                 f"        mak_move_time(frame, -mak_shift); // {MARKER}\n"
-                "        /* MAK_TAP_PATCH_V6 */\n"
+                "        /* MAK_TAP_PATCH_V7 */\n"
                 "        if (frame.type == MP_FRAME_AUDIO && u->label &&\n"
                 "            mak_tap_label_active(f->global->mak_core, u->label))\n"
                 "            mak_tap_write(f->global->mak_core, u->label, false, frame.data);\n",

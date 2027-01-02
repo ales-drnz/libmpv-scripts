@@ -350,6 +350,9 @@ apply_mpv_patches_common() {
   elif patch_on filter_drain; then
     warn "Skipping filter_drain: it requires chain_eof (disabled)"
   fi
+  # effect_time: the position, a seek, an A-B loop, start and end are right
+  # with an effect that changes how long the audio lasts (asetrate, atempo).
+  _mpv_patch effect_time      patch_effect_time.py        "$mpv_dir"
   # network_hold: with network-hold on, a read error holds the file at the
   # end of what it read, and a failed open for the network holds the
   # playlist, instead of the next entry. A source the server no longer has is
