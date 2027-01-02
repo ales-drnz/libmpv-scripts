@@ -99,14 +99,14 @@ the option off.
     first one was missing. A read on with no skip asks four times there. A
     first segment refused fails the open at once. With mak_may_skip the open
     looks for the first one that is there, up to fifty further on, and skips
-    those before it: a track without its beginning starts with no wait. With
-    none there it asks for the first one again, as above, since the server may
-    still be making the track. So it does for an init section in any open.
-    The last of several in a finished list is skipped with no question: the
-    count of a manifest is often rounded up. After two that the caller skipped
-    it is the rest of the track: the reading ends with AVERROR_HTTP_NOT_FOUND,
-    the error of a file, as there is nothing to skip to. A live list goes on
-    past it, as before.
+    those before it, in each variant: a track without its beginning starts
+    with no wait. With none there it asks for the first one again, as above,
+    since the server may still be making the track. So it does for an init
+    section in any open. The last of several in a finished list is skipped
+    with no question: the count of a manifest is often rounded up. After two
+    that the caller skipped it is the rest of the track: the reading ends with
+    AVERROR_HTTP_NOT_FOUND, the error of a file, as there is nothing to skip
+    to. A live list goes on past it, as before.
   - After any other answer (401, 403, 408, 425, 429, 5xx, redirects without
     end) the reading ends at the first one, whatever seg_max_retry says, and
     a request refused on a connection kept open is not sent again on a new
@@ -213,11 +213,23 @@ HLS_CONTEXT_NEW = (
     '    /* ' + MARKER + ': the options. */\n'
     '    int mak_network_hold;\n'
     '    int mak_may_skip;\n'
+    '    int mak_may_open; /* as it was set at the open, for each variant */\n'
     '    int mak_read_on;\n'
     '    int64_t skipped_segments;\n'
     '    int64_t gap_segments;\n'
     '    int mak_growing;\n'
     '} HLSContext;\n'
+)
+
+# Each variant looks for its first segment: the one before it may have used
+# mak_may_skip.
+HLS_VARIANT = (
+    '        pls->needed = 1;\n'
+    '        pls->parent = s;\n'
+)
+
+HLS_VARIANT_NEW = HLS_VARIANT + (
+    '        c->mak_may_skip = c->mak_may_open |= c->mak_may_skip; /* ' + MARKER + ' */\n'
 )
 
 HLS_DURATION = (
@@ -755,9 +767,22 @@ DASH_CONTEXT_NEW = (
     '    /* ' + MARKER + ': the options. */\n'
     '    int mak_network_hold;\n'
     '    int mak_may_skip;\n'
+    '    int mak_may_open; /* as it was set at the open, for each variant */\n'
     '    int mak_read_on;\n'
     '    int64_t skipped_segments;\n'
     + DASH_CONTEXT
+)
+
+# As HLS_VARIANT.
+DASH_VARIANT = (
+    '    pls->parent = s;\n'
+    '    pls->cur_seq_no = calc_cur_seg_no(s, pls);\n'
+)
+
+DASH_VARIANT_NEW = (
+    '    DASHContext *c = s->priv_data; /* ' + MARKER + ' */\n'
+    '    c->mak_may_skip = c->mak_may_open |= c->mak_may_skip;\n'
+    + DASH_VARIANT
 )
 
 # The flag that counts a fragment once: after a read error read_data() can
@@ -1113,6 +1138,7 @@ def apply(p):
         ('reset of a playlist on a seek', HLS_SEEK_RESET, HLS_SEEK_RESET_NEW),
         ('first segment', HLS_LIVE_START, HLS_LIVE_START_NEW),
         ('duration of the playlist', HLS_DURATION, HLS_DURATION_NEW),
+        ('a playlist opened', HLS_VARIANT, HLS_VARIANT_NEW),
         ('hls_options end', HLS_OPTIONS_END, HLS_OPTION + HLS_OPTIONS_END),
     ]):
         p.optional(HLS, [(HLS_END_903, HLS_COUNT + HLS_END_903),
@@ -1147,6 +1173,7 @@ def apply(p):
         ('fragment opened again', DASH_REOPENED, DASH_REOPENED_NEW),
         ('seek in a single fragment', DASH_SEEK_SINGLE, DASH_SEEK_SINGLE_NEW),
         ('dash_read_seek', DASH_READ_SEEK, DASH_READ_SEEK_NEW),
+        ('a representation opened', DASH_VARIANT, DASH_VARIANT_NEW),
         dash_seek_call('videos'),
         dash_seek_call('audios'),
         dash_seek_call('subtitles'),

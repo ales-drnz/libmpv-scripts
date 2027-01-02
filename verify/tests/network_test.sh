@@ -124,7 +124,7 @@ CASES=(
   "hls_keepalive_test custom-pb custom-pb-multiple custom-io"
   "open_errors_test tls https dns dns-reconnect refused denied later dot"
   "read_errors_test http-refused http-gone http-retryafter http-retryafter-huge http-openrefused http-resume http-nolength http-nolength-norange http-nolength-cut http-nolength-norange-cut http-nolength-fakerange http-nolength-fakerange-reset http-nolength-503body http-nolength-outage chunked-ok chunked-between chunked-mid ranged-between ranged-mid ranged-resume ranged-ok ranged-seek gzip-ok gzip-header gzip-bad gzip-raw gzip-mid gzip-members gzip-trailing gzip-ranges gzip-rangedmembers gzip-seek hls-ok hls-404 hls-badchunk hls-cut hls-skip hls-outage hls-fmp4-outage hls-aac-ok hls-aac-outage hls-event hls-live hls-live-fmp4 hls-live-adts hls-live-503 hls-live-403 dash-ok dash-404 dash-cut dash-hold dash-outage"
-  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-nextread hls-nextseek hls-nextlast hls-rest hls-apart hls-apartseek hls-apartback hls-behind hls-last hls-first hls-firstskip hls-firstapart hls-firstseek hls-firsttwo hls-firstnone hls-firstlate hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-adts-firstapart hls-adts-firstseek hls-adts-apart hls-adts-next hls-adts-cut hls-mp3-firstapart hls-mp3-firstseek hls-mp3-apart hls-mp3-next hls-id3-firstapart hls-id3-firstseek hls-id3-apart hls-id3-next hls-init hls-initgone hls-fmp4-skip hls-fmp4-firstapart hls-fmp4-firstseek hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-listhtml hls-liveinit hls-livelist hls-listgrown dash-again dash-again-end dash-one-end dash-switch-end dash-switch dash-seekonce dash-liveseek dash-gone dash-back dash-skip dash-next dash-nextread dash-nextseek dash-nextlast dash-rest dash-apart dash-apartseek dash-apartback dash-behind dash-last dash-first dash-firstskip dash-firstapart dash-firstseek dash-firsttwo dash-firstnone dash-firstlate dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503 dash-listhtml dash-listlabel dash-liveinit"
+  "segment_gone_test hls-again hls-gone hls-back hls-skip hls-next hls-nextread hls-nextseek hls-nextlast hls-rest hls-apart hls-apartseek hls-apartback hls-behind hls-last hls-first hls-firstskip hls-firstapart hls-firstseek hls-firsttwo hls-firstboth hls-firstnone hls-firstlate hls-400 hls-ahead hls-403 hls-503 hls-429 hls-loop hls-html hls-htmlinit hls-label hls-gap hls-gaptwo hls-gapfirst hls-gaplast hls-aac-gap hls-gapoff hls-off hls-lost hls-abort hls-aac-skip hls-adts-firstapart hls-adts-firstseek hls-adts-apart hls-adts-next hls-adts-cut hls-mp3-firstapart hls-mp3-firstseek hls-mp3-apart hls-mp3-next hls-id3-firstapart hls-id3-firstseek hls-id3-apart hls-id3-next hls-init hls-initgone hls-fmp4-skip hls-fmp4-firstapart hls-fmp4-firstseek hls-eventlast hls-live hls-list hls-listgone hls-listback hls-listskip hls-list503 hls-listhtml hls-liveinit hls-livelist hls-listgrown dash-again dash-again-end dash-one-end dash-switch-end dash-switch dash-seekonce dash-liveseek dash-gone dash-back dash-skip dash-next dash-nextread dash-nextseek dash-nextlast dash-rest dash-apart dash-apartseek dash-apartback dash-behind dash-last dash-first dash-firstskip dash-firstapart dash-firstseek dash-firsttwo dash-firstboth dash-firstnone dash-firstlate dash-403 dash-503 dash-html dash-label dash-off dash-lost dash-abort dash-init dash-initgone dash-list dash-listgone dash-listback dash-list503 dash-listhtml dash-listlabel dash-liveinit"
 )
 # The modes that mostly wait, started first and in the background.
 LONG_MODES=" open-hang pause-read close-hang "
@@ -554,6 +554,12 @@ errors_fixtures() {
       BEGIN { split(list, a, " "); for (i in a) gap[a[i]] }
       /^#EXTINF/ { if (n++ in gap) print "#EXT-X-GAP" } { print }' "$d/$of.m3u8" > "$d/$name.m3u8"
   done
+  # Two variants: a playlist named twice would be one.
+  [[ -f "$d/both.m3u8" ]] || {
+    cp "$d/hls.m3u8" "$d/hls2.m3u8"
+    printf '%s\n' '#EXTM3U' '#EXT-X-STREAM-INF:BANDWIDTH=140000' hls.m3u8 \
+      '#EXT-X-STREAM-INF:BANDWIDTH=150000' hls2.m3u8 > "$d/both.m3u8"
+  }
   # A transcode under way: six segments so far, and no end.
   [[ -f "$d/event.m3u8" ]] || { sed -n '1,/^l5\.ts/p' "$d/live.m3u8" | sed 's/PLAYLIST-TYPE:VOD/PLAYLIST-TYPE:EVENT/' > "$d/event.m3u8"; }
   # The same once it is done, with two more, for the restarted option.
@@ -629,6 +635,7 @@ segment_gone_opts() {
     hls-adts-cut) echo 'badchunk=r1.aac' ;;
     hls-last) echo 'deny=404:seg4\.ts' ;;
     dash-last) echo 'deny=404:chunk5\.m4s' ;;
+    dash-firstboth) echo 'deny=404:two[01]_1\.m4s' ;;
     *-firsttwo) echo "deny=404:$(some 0 1)" ;;
     *-firstnone) echo "deny=404:$(some 0 1 2 3 4)" ;;
     *-firstlate) echo "deny=404:$(some 0 1 2 3 4) denytimes=1" ;;

@@ -36,7 +36,8 @@
 //   *-last      the last of the list: skipped with no stop
 //   *-first     refused while the demuxer opens: the open fails at once
 //   *-firstskip the same, with mak_may_skip: the open skips it with no wait,
-//               *-firsttwo and two of them; *-firstnone with none there the
+//               *-firsttwo and two of them; *-firstboth one of each of two
+//               variants; *-firstnone with none there the
 //               first one is asked for as any other, *-firstlate and can come
 //   dash-again-end  nothing refused: read to its end, then again from the
 //               start after a seek; dash-one-end the same with one fragment
@@ -149,6 +150,7 @@ static const struct mode {
     {"hls-first", "hls.m3u8", HOLD, "", 0, 0, GONE, -1, 0, "seg0.ts", 1, 0},
     {"hls-firstskip", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "seg0.ts", 1, 0},
     {"hls-firsttwo", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 2, 87, "seg1.ts", 1, 0},
+    {"hls-firstboth", "both.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 2, 130, "seg0.ts", 2, 0},
     {"hls-firstnone", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "seg0.ts", 4, 2.5},
     {"hls-firstlate", "hls.m3u8", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 0, 173, "seg0.ts", 2, 0.5},
     {"hls-400", "hls.m3u8", HOLD | RETRIES, "s", 1, GONE, AVERROR_EOF, 1, 130, "seg2.ts", 4, 2.5},
@@ -200,6 +202,7 @@ static const struct mode {
     {"dash-first", "d.mpd", HOLD, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 1, 0},
     {"dash-firstskip", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 1, 130, "chunk1.m4s", 1, 0},
     {"dash-firsttwo", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 2, 87, "chunk2.m4s", 1, 0},
+    {"dash-firstboth", "two.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 2, 130, "two1_1.m4s", 1, 0},
     {"dash-firstnone", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, GONE, -1, 0, "chunk1.m4s", 4, 2.5},
     {"dash-firstlate", "d.mpd", HOLD | MAY_SKIP, "", 0, 0, AVERROR_EOF, 0, 173, "chunk1.m4s", 2, 0.5},
     {"dash-403", "d.mpd", HOLD, "", 1, AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_FORBIDDEN, 0, 86, "chunk3.m4s", 1, 0},
