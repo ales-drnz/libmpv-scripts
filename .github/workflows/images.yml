@@ -10,7 +10,7 @@ name: Images
 # on our machines only.
 on:
   push:
-    branches: [main]
+    branches: [wip/images-probe]
   workflow_dispatch:
 
 concurrency:
