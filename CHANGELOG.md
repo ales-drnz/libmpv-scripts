@@ -1,3 +1,16 @@
+## [0.7.2] - 03-01-2027
+
+**Changed**
+- The libraries say `mpv v0.42.0+r39`, on the mpv 0.42.0 and FFmpeg 9.0.3 of r38.
+
+**Fixed**
+- With `asetrate` or `atempo`, the position is the one of the track and moves at the speed you hear.
+- With `asetrate`, a seek, an A-B loop, `start` and `end` go where they say, and a seek no longer ends the file.
+- With `atempo` or `asetrate`, an A-B loop lasts as long as the part it repeats.
+- With `atempo`, the position of the next file of a gapless change starts from its own beginning.
+- The tap of a filter with `asetrate` or `atempo` gives the samples of the instant that is heard.
+- An observer of `audio-params` is told each new format, also when the output stays as it is.
+
 ## [0.7.1] - 02-01-2027
 
 **Added**
