@@ -265,6 +265,13 @@ in the TUI job of `checks.yml`.
   lint as warnings, `go vet` and `go test` of the TUI with the tests of
   `verify/tests`, the native tests with AddressSanitizer, and the outputs of
   iOS and tvOS in a simulator. It needs no secret, so a pull request from a fork runs it too.
+  The native tests and the simulators are skipped when they passed in the
+  last week on the same files: `.github/not-tested.txt` names the files they
+  do not read, and they delete them first. By hand
+  (`gh workflow run checks.yml --ref <branch>`) everything runs.
+- `images.yml` makes the Docker images of `build.yml` on every push to
+  `main`, so that the first Build of a release finds their layers in the
+  Actions cache: a branch reads its own cache and the one of `main` alone.
 - Every workflow installs Ubuntu packages with `.github/ci/apt_install.sh`,
   which gives up on a slow mirror and tries again. `apt_install_test.sh`
   fails on a direct `apt-get`.

@@ -769,6 +769,10 @@ jobs:
   # test there does not hold back the binaries, it only shows next to them.
   checks:
     name: Checks
+    # What the Changes job of checks.yml asks for, which a call skips.
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/checks.yml
     with:
       only: static
@@ -779,6 +783,10 @@ jobs:
   native:
     name: Native
     needs: release-branch
+    # What the Changes job of checks.yml asks for, which a call skips.
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/checks.yml
     with:
       only: native

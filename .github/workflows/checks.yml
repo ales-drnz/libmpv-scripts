@@ -7,7 +7,10 @@ name: Checks
 # push to any branch but release/ and ci/, on every pull request, and from
 # the workflows that call them: Build on a release branch, and Check
 # mpv_audio_kit for its '[native]' tag. A commit that changes only the
-# documents starts nothing: by hand, it runs them all. The release gate asks
+# documents starts nothing. The native tests and the audio session are
+# skipped when they passed in the last week on the same files, whatever the
+# commit and the branch (.github/not-tested.txt): by hand, it runs them all,
+# and so does a call, or a run that is started again. The release gate asks
 # for a green run on the commit of the Build, so the commit that starts a
 # Build is pushed to a wip/ branch too, and the two run side by side.
 #
@@ -55,6 +58,24 @@ permissions:
   contents: read
 
 jobs:
+  # Whether the native tests have anything to check.
+  changes:
+    name: Changes
+    if: ${{ !inputs.only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: changes
+        uses: ales-drnz/ci-actions/changes@352d477ae143a1837a509d16f43ad77b4fc667f5 # main
+        with:
+          scope: ${{ github.event_name == 'workflow_dispatch' && 'full' || 'auto' }}
+
   # ruff on the Python (ruff.toml) and shellcheck on the shell scripts, as
   # warnings beside the run: neither fails it nor holds back the release.
   lint:
@@ -135,6 +156,8 @@ jobs:
         run: bash verify/tests/fetch_libs_test.sh
       - name: The parts of the native tests are the whole
         run: bash verify/tests/native_parts_test.sh
+      - name: The images of main and the files not tested
+        run: bash verify/tests/images_test.sh
       - name: The native tests in lanes
         run: bash verify/tests/lanes_test.sh
       - name: Patch literals and the native tests of a change
@@ -158,11 +181,13 @@ jobs:
   # what runs on FFmpeg alone. A failure uploads native-1-test-logs.
   native-first:
     name: Native tests (ASan 1/2)
-    if: ${{ !inputs.only || inputs.only == 'native' }}
+    needs: changes
+    if: ${{ !cancelled() && (inputs.only == 'native' || !inputs.only && needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ales-drnz/ci-actions/without-docs@352d477ae143a1837a509d16f43ad77b4fc667f5 # main
       - name: Install meson, ninja, cmake, FFmpeg and OpenSSL
         run: |
           mapfile -t packages < .github/ci/native_packages.txt
@@ -191,11 +216,13 @@ jobs:
   # native-test-logs.
   native:
     name: Native tests (ASan 2/2)
-    if: ${{ !inputs.only || inputs.only == 'native' }}
+    needs: changes
+    if: ${{ !cancelled() && (inputs.only == 'native' || !inputs.only && needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ales-drnz/ci-actions/without-docs@352d477ae143a1837a509d16f43ad77b4fc667f5 # main
       # mpv includes the libplacebo headers (video/csputils.h) even with
       # libplacebo optional, and mpv 0.42 wants 7.387.0, newer than Ubuntu's:
       # run.sh builds the pinned tag from source, as the release builds do.
@@ -252,11 +279,13 @@ jobs:
   # native. A failure uploads the logs as network-test-logs.
   network:
     name: Native tests (patched FFmpeg)
-    if: ${{ !inputs.only || inputs.only == 'native' }}
+    needs: changes
+    if: ${{ !cancelled() && (inputs.only == 'native' || !inputs.only && needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ales-drnz/ci-actions/without-docs@352d477ae143a1837a509d16f43ad77b4fc667f5 # main
       - name: Install meson, ninja, cmake, FFmpeg and OpenSSL
         run: |
           mapfile -t packages < .github/ci/native_packages.txt
@@ -291,7 +320,8 @@ jobs:
   # release gate does.
   apple-session:
     name: Audio session (iOS and tvOS simulators)
-    if: ${{ !inputs.only }}
+    needs: changes
+    if: ${{ !cancelled() && (!inputs.only && needs.changes.outputs.code == 'true') }}
     runs-on: macos-26
     timeout-minutes: 20
     env:
@@ -299,6 +329,7 @@ jobs:
       XCODE_VERSION: '26.6'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ales-drnz/ci-actions/without-docs@352d477ae143a1837a509d16f43ad77b4fc667f5 # main
       - name: Select Xcode
         run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
       - name: The outputs in the iOS simulator
@@ -317,7 +348,8 @@ jobs:
   # only 'sanitizers'. A failure uploads the logs as <mode>-test-logs.
   sanitizers:
     name: Native tests (${{ matrix.name }})
-    if: ${{ !inputs.only || inputs.only == 'sanitizers' }}
+    needs: changes
+    if: ${{ !cancelled() && (inputs.only == 'sanitizers' || !inputs.only && needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -375,6 +407,7 @@ jobs:
             timeout: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ales-drnz/ci-actions/without-docs@352d477ae143a1837a509d16f43ad77b4fc667f5 # main
       - name: Install meson, ninja, FFmpeg and the tools
         env:
           EXTRA: ${{ matrix.extra }}

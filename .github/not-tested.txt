@@ -1,0 +1,32 @@
+# The files that the native tests of checks.yml do not read: a path, or a
+# folder with a slash at its end. They are not run again when these alone
+# changed since a green run of the last week. Everything else counts, a new
+# file too. Those jobs delete these files first, so a test that starts to
+# read one fails. Lint and the TUI job read them, and always run.
+CHANGELOG.md
+LICENSE
+LICENSE.LGPL-2.1
+NOTICE
+README.md
+doc/
+docker/
+imgs/
+tools/screenshots/
+tui/
+verify/README.md
+verify/compare/
+verify/web/
+.github/ci/case_table.py
+.github/ci/device_files.py
+.github/ci/fetch_libs.sh
+.github/ci/kit_content.sh
+.github/ci/release_checks.py
+.github/ci/release_gate.sh
+.github/ci/resolve_build_run.sh
+.github/ci/resolve_kit.sh
+.github/diag/
+.github/ohos/
+.github/workflows/build.yml
+.github/workflows/check-mpv-audio-kit.yml
+.github/workflows/images.yml
+.github/workflows/ohos-emulator.yml
